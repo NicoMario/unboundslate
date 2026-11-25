@@ -189,7 +189,8 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
     let vault = state.vault();
     let context = vault.node_context(&reference)?;
     let raw = if context.node.kind == "markdown" {
-        Some(std::fs::read_to_string(vault.abs_path(&context.node.path)?)?)
+        // --- fidelity --- non-UTF-8 files open (lossily); saving them is refused below
+        Some(String::from_utf8_lossy(&std::fs::read(vault.abs_path(&context.node.path)?)?).into_owned())
     } else {
         None
     };
@@ -203,6 +204,7 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
 // to it as a conflict copy (see core/safe_save.rs). Never overwritten.
 #[tauri::command]
 fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String, base: Option<String>) -> CmdResult<crate::core::safe_save::SaveOutcome> {
+    // --- fidelity --- save_note_text refuses to overwrite a non-UTF-8 file (current_text)
     state.vault().save_note_text(&path, &raw, base.as_deref())
 }
 
@@ -369,6 +371,13 @@ fn create_database(state: State<'_, SlateState>, title: String, folder: Option<S
 fn update_fields(state: State<'_, SlateState>, reference: String, fields: serde_json::Map<String, serde_json::Value>) -> CmdResult<Option<NodeSummary>> {
     let input = crate::core::agent::NoteInput { r#ref: Some(reference), fields: Some(fields), ..Default::default() };
     Ok(state.vault().write_note(&input)?.0.node)
+}
+
+// --- fidelity ---
+/// Files that could not be read as they are (shown as a notice in the UI).
+#[tauri::command]
+fn index_problems(state: State<'_, SlateState>) -> CmdResult<Vec<crate::core::index::IndexProblem>> {
+    state.vault().index.problems()
 }
 
 #[tauri::command]
@@ -988,6 +997,7 @@ pub fn run() {
             create_database,
             update_fields,
             list_templates,
+            index_problems,
             create_from_template,
             link_mention,
             // --- canvas (Mural) ---

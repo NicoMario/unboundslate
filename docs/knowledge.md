@@ -144,6 +144,62 @@ sequenceDiagram
 - **Path to:** with a node selected, type another title to see the shortest chain of links between them, drawn in Signal.
 - Telemetry: nodes, links and how many nodes have no link at all.
 
+### Opening an existing Obsidian vault in place (fidelity, November 2026)
+
+**Before.** The Rust core was written against its own demo vault. Frontmatter was parsed strictly, so a note with `created: {{date}}`, a duplicate key, a tab, `title: 2024` or a non-UTF-8 byte vanished from the index without notice (24 real notes). Every write, even one that changed nothing, re-serialised the whole frontmatter: it injected `id` and `title`, reordered keys, re-quoted values and dropped comments and the BOM (569 of 569 real notes). Ids were hashed from the file name, so 52 notes called `00 Übersicht` shared one id. Links compared bytes, so the decomposed (NFD) umlauts macOS stores did not match the composed (NFC) ones people type, and a reference shared by ten notes silently picked the shortest path. Templates were only notes with `type: template`, so a user's Obsidian templates were invisible. See [audit-2026-11.md](audit-2026-11.md), P0 11, 12 and 14.
+
+**Now.** Opening a vault never changes a byte, and a write changes only what it is asked to change.
+
+```mermaid
+flowchart TB
+    file[("note.md<br/>bytes on disk")]
+    subgraph read["Reading (core/markdown.rs, core/frontmatter.rs)"]
+        spans["spans(): BOM · frontmatter · body"]
+        lenient["parse_lenient(): placeholders quoted for the parser,<br/>tabs → spaces, last duplicate wins,<br/>broken entries read one by one"]
+        coerce["coerce_typed(): 2024 → '2024', tags in any shape;<br/>a value that does not fit is left out and reported"]
+    end
+    subgraph index["Index (core/index.rs)"]
+        keys["key_path / key_stem / key_title: NFC + lowercase"]
+        probs["index_problems"]
+        ids["id: own `id:` or path_id(path);<br/>a moved file keeps its id"]
+    end
+    subgraph write["Writing (render_node)"]
+        diff["diff old vs new fields"]
+        edit["frontmatter::edit(): only the changed key's lines"]
+        check["read back = intended node, else refuse"]
+    end
+    file --> spans --> lenient --> coerce --> keys & probs & ids
+    coerce --> diff --> edit --> check --> file
+```
+
+- **Reading never fails.** Every regular Markdown file becomes a node. What cannot be read is kept in the file and listed as an index problem: `kind` is `frontmatter` (an entry that is not valid YAML, a typed value such as `priority_score: high`, a duplicate key, tabs, an unclosed block), `encoding` (not UTF-8: indexed with replacement characters and read-only), or `skipped` (a symlink or named pipe with a `.md` name). Agents see the list in `get_vault_overview.index_problems`, the UI through `api.indexProblems()` and `stats.index_problems`.
+- **Minimal-diff writes.** `markdown::render_node(original, node, path)` compares the fields of the file with the fields of the node. A changed scalar or list replaces only its own line(s) and keeps the key spelling, quoting style (`'…'`, `"…"`, plain), an inline comment (`customer: # nur bei Kundenbezug`) and the list style (`[a, b]` or an indented block list). A new key is one appended line; a removed key loses only its lines. A file without frontmatter gets a block with only the new key. `id` and `title` are never injected, keys never reordered, the BOM and CRLF stay. Nested values (lists of maps such as `relations`) are re-serialised as one entry, and the write result says so in `notes`. The text is read back before it is written; if it would not read as the intended node, the write is refused. An unchanged node writes nothing at all.
+- **Body edits keep bytes.** `append_text`, `append_in_section` and `replace_section_content` splice into the body and never trim or re-join lines; a CRLF body gets CRLF lines.
+- **Identity without writing.** A note without `id:` gets `path_id(path)`, a hash of its normalised path: unique per file and stable across restarts. When a file moves (watcher remove + create in either order, or an offline move found by a scan), the new path takes over the old id if exactly one vanished note had the same content; byte-identical copies never swap ids. Duplicate explicit ids are still indexed as `id~hash`, and writes never write an id back.
+- **Names like Obsidian.** The note's name is its file name. `display_title` is the frontmatter title, else the first `# H1`, else the file name. `label` adds the folder when several notes show the same title, for lists and agent answers (`00 Übersicht (20 Kunden/Muster)`).
+- **Ambiguity is an error.** `Index::resolve` tries id, exact path, path (NFC, case-insensitive), path suffix (`folder/note`), file name, title, display title. The first kind that matches decides; if it matches several notes, the call fails with `ambiguous reference … (candidates)` instead of picking one. Body links still resolve like Obsidian (a note in the linking note's folder first, then the shortest path) through `resolve_links` and `Index::resolve_link`.
+- **Link forms.** `[[folder/note|alias]]`, `[[note#heading]]`, `[[note#^block]]`, `[[#heading]]` (the note itself), `[[note\|alias]]` in tables, `![[img.png|300]]`, Markdown links `[x](<file with spaces.md>)`, `[x](file%20name.md#Part)`, `![](pic.png)` and `./` / `../` paths. All of Obsidian's accepted file formats are indexed (Markdown, canvas, images, audio, video, PDF), so links to them resolve; links to other types stay unresolved, exactly as in Obsidian with *Detect all file extensions* off.
+- **Obsidian templates.** Templates are notes with `type: template`, notes in the folder set in `.obsidian/templates.json` or Templater's settings, notes in any folder named like *Templates* / *Vorlagen* (`40 Vorlagen`, `_VORLAGE Kunde`), and notes with `status: template`. `create_from_template` copies an Obsidian template as it is, fills `{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD.MM.YYYY}}` (Moment.js tokens) and the basic Templater commands (`<% tp.file.title %>`, `<% tp.date.now("YYYY-MM-DD", 1) %>`, `tomorrow`, `yesterday`), leaves Templater scripts (`<%* … %>`) as they are, drops the template's own `id:` and a `status: template` marker, and names the file after the title like Obsidian (`Title.md`, then `Title 1.md`) in Obsidian's folder for new notes. When several templates share a name, one in a template folder at the top of the vault wins over copies deeper down; otherwise the name is ambiguous.
+
+**How to check it.** `cargo test --lib fidelity` runs the synthetic regression fixtures (`core/fidelity_tests.rs`, plus the shape table in `core/markdown.rs`). On a copy of a real vault:
+
+```bash
+FIDELITY_VAULT=/path/to/copy FIDELITY_OUT=/tmp/report.json \
+  cargo test --lib acceptance_on_vault_copy -- --ignored   # writes to the copy, then restores it
+```
+
+Results on copies of a user's two vaults (November 2026):
+
+| Gate | Consulting | SaaS |
+| --- | --- | --- |
+| Regular Markdown files indexed | 458 of 458 | 135 of 135 |
+| Files reported as problems | 19 (7 non-UTF-8, 8 symlinks, 4 named pipes) | 0 |
+| No-op `write_note` on every note | 0 bytes changed (7 non-UTF-8 refused) | 0 bytes changed |
+| One-field write (`status`) | 388 notes: exactly one line; 63 without frontmatter: one 3-line block; 0 other | 130 + 5; 0 other |
+| Unresolved links | 194, the same 194 as Obsidian's rule computed independently | 0 (Obsidian: 0) |
+| Name references that matched several notes | 414 ambiguous errors, 0 silent picks | 70, 0 |
+| Colliding (`~`) ids | 0 (before: 46 groups, 198 notes) | 0 |
+
 ### New Rust commands
 
 | Command | Module | Purpose |
@@ -156,6 +212,7 @@ sequenceDiagram
 | `move_note(reference, folder)` | `core/pages.rs` | Moves a page into a notebook section and rewrites path links (MCP `move_note`). |
 | `get_folds(note)` · `set_folds(note, keys)` | `core/pages.rs` | Folded list items of a page (MCP `get_page_state`). |
 | `template_body(template, title, client)` | `core/templates.rs` | A template's filled body for `/template`. |
+| `index_problems()` | `Index::problems` | Files that could not be read as they are (frontmatter, encoding, skipped). |
 | `database_row(note)` | `core/database.rs` | The database a page is a row of, with schema and computed values (MCP `get_page_state`). |
 
 ### Files
@@ -187,6 +244,7 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 - **Moving a page out of a database's folder** makes it stop being a row of that database, as in any folder-based source.
 - **Fold keys** follow an item through moves and edits in the editor; renaming a folded item in another editor unfolds it.
 - **Templates are plain notes.** They appear in the page list under `templates/`; renaming a placeholder in a template only affects new pages.
+- **Fidelity limits.** Symlinked notes are reported, not followed (the data-safety work decides whether to follow links inside the vault). Non-UTF-8 notes are read-only. Obsidian's *Detect all file extensions* setting is not read yet, so links to `.xlsx`, `.csv` or `.json` stay unresolved even when that setting is on. Links inside frontmatter properties (`up: "[[Note]]"`) are not indexed as links yet. A move keeps its id only when the content did not change in the same step; without that, the moved note gets the id of its new path. Templater scripts and commands other than `tp.file.title` and `tp.date.*` stay as written. Two files whose names differ only in Unicode form or case are treated as the same name (as on macOS). The ambiguity check makes `[[Name]]`-style references in agent calls fail where they used to guess; agents must pass a path from the error's candidates. Weekday and month names in Moment patterns are English.
 
 - **No OCR yet.** Pen strokes are stored and drawn, but handwriting is not recognised. Type what a stroke says into its note; agents read that note exactly like OCR text (`ocr_text` stays reserved for the OCR pipeline). Apple Pencil works through pointer events, but nothing is tuned for pressure or palm rejection yet.
 - **Highlights reach agents only through embedding notes.** If no note contains `![[assets/x.pdf]]`, the layer is still saved and readable via `get_pdf_highlights`, but no Markdown section is written. The right column says so.
@@ -204,6 +262,12 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 - CommonMark 0.31 specification (emphasis and intraword underscores, escapes): https://spec.commonmark.org/0.31.2/
 - Pandoc manual, `tex_math_dollars` (rule for inline `$…$`): https://pandoc.org/MANUAL.html#extension-tex_math_dollars
 - Obsidian help: internal links, embeds, block references and callouts (syntax compatibility): https://help.obsidian.md/links, https://help.obsidian.md/callouts
+- Obsidian help: properties, accepted file formats, core Templates plugin (`{{date}}`, `{{time}}`, `{{title}}`, Moment formats): https://help.obsidian.md/properties, https://help.obsidian.md/file-formats, https://help.obsidian.md/plugins/templates
+- Templater documentation (`tp.date`, `tp.file` and command syntax): https://silentvoid13.github.io/Templater/
+- Moment.js format tokens: https://momentjs.com/docs/#/displaying/format/
+- YAML 1.2.2 specification (indentation without tabs, plain scalars, flow collections): https://yaml.org/spec/1.2.2/
+- Unicode Standard Annex #15, normalization forms NFC and NFD: https://unicode.org/reports/tr15/
+- SQLite application-defined SQL functions (`slate_key`): https://www.sqlite.org/appfunc.html
 - KaTeX API: https://katex.org/docs/api
 - PDF.js API and examples (`getDocument`, `TextLayer`, worker, CMaps, standard fonts, WASM): https://mozilla.github.io/pdf.js/api/, https://github.com/mozilla/pdf.js/tree/master/examples
 - d3-force (simulation, link, many-body, collide): https://d3js.org/d3-force

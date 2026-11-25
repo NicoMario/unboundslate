@@ -68,8 +68,8 @@ impl Vault {
         let stem = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_string();
         markdown::parse_node(raw, &stem)?;
         let _guard = self.write_lock()?;
-        let abs = self.abs_path(path)?;
-        let disk = std::fs::read_to_string(&abs).ok();
+        // --- fidelity --- refuses to overwrite a non-UTF-8 file
+        let disk = self.current_text(path)?;
         let write = |text: &str| -> CoreResult<String> {
             let abs = self.write_file(path, text)?;
             Ok(self.index_file(&abs)?.unwrap_or_default())

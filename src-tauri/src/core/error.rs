@@ -25,6 +25,10 @@ pub enum CoreError {
     /// The vault write lock could not be taken in time; nothing was written.
     #[error("vault busy: {0}")]
     Busy(String),
+    // --- fidelity ---
+    /// A reference matches several notes; nothing was picked.
+    #[error("ambiguous reference `{reference}`: {} notes match ({}); use the path", candidates.len(), candidates.join(", "))]
+    Ambiguous { reference: String, candidates: Vec<String> },
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;

@@ -110,6 +110,13 @@ pub struct TaskInput {
     pub append: Option<String>,
     /// Folder for new tasks (vault-relative). Default: `tasks/` or `clients/<client>/tasks/`.
     pub folder: Option<String>,
+    // --- work (Trello/Jira) ---
+    /// Story points (number ≥ 0); a negative value clears them.
+    #[serde(default)]
+    pub story_points: Option<f64>,
+    /// Recurrence rule (`every 2 weeks`, `after completion 3 days`); empty string clears it.
+    #[serde(default)]
+    pub repeat: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +166,9 @@ pub struct Vault {
     recognizer: std::sync::RwLock<Option<Arc<dyn super::ocr::TextRecognizer>>>,
     /// Serializes writes of annotation layers (viewer saves vs. background OCR).
     pub(crate) annotation_lock: std::sync::Mutex<()>,
+    // --- work (Trello/Jira) ---
+    /// Events waiting for the automation rules (see core/automation.rs).
+    pub(crate) automation: super::automation::AutomationState,
 }
 
 struct Journal {
@@ -222,7 +232,7 @@ impl Vault {
         }
         let index = Index::open(&meta.join("index.sqlite"))?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default() }))
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default() }))
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -231,7 +241,7 @@ impl Vault {
         std::fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default() }))
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default() }))
     }
 
     pub fn root(&self) -> &Path {
@@ -451,7 +461,12 @@ impl Vault {
                     .map(|n| n.to_string_lossy().trim_end_matches(".md").trim_end_matches(".markdown").to_string())
                     .unwrap_or_default();
                 let node = markdown::parse_node(&text, &stem)?;
+                // --- work (Trello/Jira) --- what the automation rules compare against
+                let before = if emit { self.index.resolve(&rel)?.filter(|b| b.path == rel).or(self.index.get_summary(&node.frontmatter.id)?) } else { None };
                 let id = self.index.upsert_markdown(&rel, &node, &hash)?;
+                if emit {
+                    self.observe_indexed(before.as_ref(), &id, &node);
+                }
                 // Live cards on boards show this node's title: refresh their topology.
                 for canvas_path in self.index.canvases_referencing(&id)? {
                     if canvas_path != rel {
@@ -541,6 +556,13 @@ impl Vault {
             .filter(|c| c.before.as_deref().map(content_hash) != c.after_hash)
             .collect();
         (result, changes)
+    }
+
+    // --- work (Trello/Jira) ---
+    /// Whether a journaled write is running on this thread.
+    pub(crate) fn journal_active(&self) -> bool {
+        let thread = std::thread::current().id();
+        self.journal.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|j| j.thread == thread)
     }
 
     fn journal_before(&self, rel: &str, abs: &Path) {
@@ -745,6 +767,26 @@ impl Vault {
             }
             node.body.push_str(&a);
             node.body.push('\n');
+        }
+        // --- work (Trello/Jira) ---
+        if let Some(p) = input.story_points {
+            if !p.is_finite() || p > 1000.0 {
+                return Err(CoreError::Invalid(format!("`story_points` must be a number from 0 to 1000, got {p}")));
+            }
+            if p < 0.0 {
+                node.frontmatter.extra.remove("story_points");
+            } else {
+                let v = if p.fract() == 0.0 { serde_yaml::Value::from(p as u64) } else { serde_yaml::Value::from(p) };
+                node.frontmatter.extra.insert("story_points".into(), v);
+            }
+        }
+        if let Some(r) = input.repeat {
+            if r.trim().is_empty() {
+                node.frontmatter.extra.remove("repeat");
+            } else {
+                super::recurrence::parse(&r)?;
+                node.frontmatter.extra.insert("repeat".into(), serde_yaml::Value::String(r.trim().to_string()));
+            }
         }
         let id = self.write_node(&rel, &node)?;
         self.index.get_summary(&id)?.ok_or_else(|| CoreError::NotFound(id))

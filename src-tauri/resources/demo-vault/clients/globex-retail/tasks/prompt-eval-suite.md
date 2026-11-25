@@ -15,6 +15,7 @@ relations:
   target: Support Agent v1
 - type: blocked_by
   target: Build RAG index
+story_points: 5
 demo: true
 ---
 # Prompt evaluation suite

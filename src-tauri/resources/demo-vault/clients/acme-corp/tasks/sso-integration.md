@@ -16,8 +16,19 @@ relations:
   target: Event Platform MVP
 deal:
 - SSO roll-out
+story_points: 5
+assignee: dana
+github_prs:
+- number: 158
+  title: SAML metadata endpoint
+  state: merged
+  url: https://github.com/acme/event-platform/pull/158
 demo: true
 ---
 # SSO integration with Azure AD
 
 Requirement R2 from the [[RFP Review]]. Waiting for the tenant questionnaire.
+
+- [x] Tenant questionnaire sent
+- [ ] App registration in Azure AD
+- [ ] Group claims mapping

@@ -642,6 +642,69 @@ async fn export_board_pdf(path: String, pages: Vec<String>) -> CmdResult<()> {
     .map_err(|e| CoreError::Invalid(e.to_string()))?
 }
 
+// --- work (Trello/Jira) ---
+// Checklists, recurrence, automation rules and GitHub issue creation
+// (core/checklist.rs, core/recurrence.rs, core/automation.rs, core/github.rs).
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChecklistEdit {
+    pub task: NodeSummary,
+    pub items: Vec<crate::core::checklist::ChecklistItem>,
+    /// The body before the edit (the UI's Undo writes it back).
+    pub before: String,
+}
+
+#[tauri::command]
+fn checklist_items(state: State<'_, SlateState>, reference: String) -> CmdResult<Vec<crate::core::checklist::ChecklistItem>> {
+    state.vault().checklist(&reference)
+}
+
+#[tauri::command]
+fn checklist_edit(state: State<'_, SlateState>, reference: String, op: crate::core::checklist::ChecklistOp) -> CmdResult<ChecklistEdit> {
+    let vault = state.vault();
+    let (_, node) = vault.read_node(&reference)?;
+    let (task, items) = vault.edit_checklist(&reference, &op)?;
+    Ok(ChecklistEdit { task, items, before: node.body })
+}
+
+#[tauri::command]
+fn parse_repeat(rule: String, due: Option<String>) -> crate::core::recurrence::RepeatPreview {
+    crate::core::recurrence::preview(&rule, due.as_deref(), chrono::Local::now().date_naive())
+}
+
+#[tauri::command]
+fn list_automations(state: State<'_, SlateState>) -> CmdResult<crate::core::automation::AutomationFile> {
+    state.vault().automations()
+}
+
+#[tauri::command]
+fn save_automation(state: State<'_, SlateState>, rule: crate::core::automation::Rule) -> CmdResult<crate::core::automation::Rule> {
+    state.vault().upsert_automation(rule)
+}
+
+#[tauri::command]
+fn delete_automation(state: State<'_, SlateState>, id: String) -> CmdResult<crate::core::automation::Rule> {
+    state.vault().delete_automation(&id)
+}
+
+#[tauri::command]
+fn automation_runs(state: State<'_, SlateState>, limit: Option<usize>) -> Vec<crate::core::automation::RunRecord> {
+    state.vault().automation_runs(limit.unwrap_or(30).clamp(1, 100))
+}
+
+/// Create a GitHub issue for a local task in its mapped repository.
+#[tauri::command]
+async fn github_create_issue(app: AppHandle, reference: String, repo: Option<String>) -> CmdResult<NodeSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = github_token().ok_or_else(|| CoreError::Invalid("no GitHub token: add one under Agents → GitHub".into()))?;
+        let state = app.state::<SlateState>();
+        let _guard = state.github_lock.lock().unwrap_or_else(|p| p.into_inner());
+        state.vault().github_create_issue(&gh::RestApi::new(token), &reference, repo.as_deref())
+    })
+    .await
+    .map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
 // --- pages (Notion/OneNote) ---
 /// The database a page is a row of, with schema and computed values (row page properties).
 #[tauri::command]
@@ -766,6 +829,15 @@ pub fn run() {
             get_folds,
             set_folds,
             template_body,
+            // --- work (Trello/Jira) ---
+            checklist_items,
+            checklist_edit,
+            parse_repeat,
+            list_automations,
+            save_automation,
+            delete_automation,
+            automation_runs,
+            github_create_issue,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

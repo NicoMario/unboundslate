@@ -193,6 +193,8 @@ impl Vault {
                 conflicts.join(", ")
             )));
         }
+        // --- work (Trello/Jira) --- an undo is not a change for the automation rules
+        let _quiet = super::automation::QuietGuard::enter();
         for c in log[pos].changes.iter().rev() {
             match &c.before {
                 Some(text) => {
@@ -1159,6 +1161,13 @@ impl Vault {
     /// fields with types, node types, statuses, relations, canvas elements,
     /// folders, and the values in use (clients, statuses, tags).
     pub fn schema(&self) -> CoreResult<Value> {
+        // --- work (Trello/Jira) ---
+        let mut v = self.schema_base()?;
+        super::automation::extend_schema(&mut v);
+        Ok(v)
+    }
+
+    fn schema_base(&self) -> CoreResult<Value> {
         let all = self.index.list(&NodeFilter { limit: Some(10_000), ..Default::default() })?;
         let mut types: BTreeMap<String, usize> = BTreeMap::new();
         let mut statuses: BTreeMap<String, usize> = BTreeMap::new();

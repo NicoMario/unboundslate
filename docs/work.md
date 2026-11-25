@@ -55,10 +55,12 @@ Durations come from `duration_minutes` (8 h = one calendar day, at least one day
 | View | What it does |
 | --- | --- |
 | **Outline** | The hierarchy per client with progress (done / total leaves). ↑↓ move, ← collapse or jump to the parent, → expand, ⏎ open the document, double-click opens. Collapsed state is remembered. |
-| **Board** | Status columns with drag and drop, swimlanes by client or parent, WIP limits: click a column's count to set its limit; over the limit the count turns Amber. |
+| **Board** | Columns by status (editable), priority band, client, assignee, tag or any frontmatter key, with drag and drop; swimlanes by client or parent; WIP limits: click a status column's count to set its limit; over the limit the count turns Amber. Trello-style cards with cover, tags, checklist progress, PR state, due date, story points and assignee ([work-automation.md](work-automation.md)). |
 | **Gantt** | Bars are planned work from the schedule; the tick on each row is the due date. Critical bars have an Amber outline, late bars are Amber, blocker lines are arrows (Amber along the critical path). Parents without their own estimate show a summary bar over their children. Drag a bar to move its start, drag its right edge to change the estimate. Days / Weeks zoom, weekends shaded, today in Signal. |
 | **Table** | Sortable columns (task, state, start, due, slack, priority), filters (text, state, overdue, critical, blocked, no dates) and saved views. |
 | **Matrix** | Cross-client priority matrix: urgency (deadline component of the score) against importance (60 % manual priority + 40 % client tier), quadrants Do now / Plan / Fit in / Later. Overlapping labels are hidden until hover. |
+
+The Outline and Table also show story points, and the Gantt draws milestones as diamonds. A sixth tab, **Automations**, holds the no-code rules; recurring tasks, checklists in the Inspector and the GitHub additions are described in [work-automation.md](work-automation.md).
 
 "Show N done" brings done items into the views. The inspector edits start date, due date and estimate in place; every change is one Undo step (⌘Z or the toast). **My Day** is the Today screen: the running time block or the top-ranked task, today's sequence and what needs attention.
 
@@ -122,7 +124,7 @@ A status change on a linked task in the app (board drag, Mark done, ⌘K `done �
 - **Calendar days, not working days.** The scheduler ignores weekends, holidays and people's capacity; 8 h of estimate is one day. Two tasks on the same day for the same person are not levelled.
 - **The critical path is relative to the whole plan in scope.** With one client in scope it is that client's plan; across all clients it is the longest chain overall.
 - **WIP limits and saved table views are stored per machine** (localStorage), not in the vault.
-- **GitHub sync needs network access and runs only while the app is open.** There are no webhooks (the app is local and not reachable from GitHub). Rate limits: 5 000 requests per hour per token; each sync costs one request per 100 changed issues plus one per pushed change. Linked pull-request status, issue comments, assignee changes from the vault and creating issues from local tasks are not synced yet. A task linked by hand (only `github_issue_url`) is not pushed until it has been pulled once.
+- **GitHub sync needs network access and runs only while the app is open.** There are no webhooks (the app is local and not reachable from GitHub). Rate limits: 5 000 requests per hour per token; each sync costs one request per 100 changed issues plus one per pushed change. Assignee changes from the vault are not pushed yet. Linked pull-request status, issue comments and creating issues from local tasks are described in [work-automation.md](work-automation.md). A task linked by hand (only `github_issue_url`) is not pushed until it has been pulled once.
 - **The ⌥Space shortcut** can be taken by another app (Spotlight alternatives, input-source switching). Registration failures are logged and ⌘K → `quick capture` still works. The window hides when it loses focus.
 - **Quick capture is English-only** and rule-based; it does not call a language model.
 

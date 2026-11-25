@@ -235,6 +235,8 @@ pub fn recognize_layer(layer: &mut AnnotationLayer, rec: &dyn TextRecognizer) ->
             Ok(lines) => Some(lines.join(" ").trim().to_string()),
             Err(e) => {
                 tracing::warn!("handwriting: {e}");
+                #[cfg(test)]
+                eprintln!("OCR error: {e}");
                 None
             }
         });

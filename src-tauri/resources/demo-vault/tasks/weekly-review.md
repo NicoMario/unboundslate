@@ -9,6 +9,7 @@ duration_minutes: 45
 gcal_event_id: demo-gcal-weekly-review
 tags:
 - internal
+repeat: every friday
 demo: true
 ---
 # Weekly review

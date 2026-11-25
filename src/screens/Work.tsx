@@ -13,14 +13,16 @@ import { NO_CLIENT } from "../work/model";
 
 const Gantt = lazy(() => import("../work/Gantt").then((m) => ({ default: m.Gantt })));
 const Matrix = lazy(() => import("../work/Matrix").then((m) => ({ default: m.Matrix })));
+const Automations = lazy(() => import("../work/Automations").then((m) => ({ default: m.Automations })));
 
-type View = "outline" | "board" | "gantt" | "table" | "matrix";
+type View = "outline" | "board" | "gantt" | "table" | "matrix" | "automations";
 const VIEWS: { id: View; label: string }[] = [
   { id: "outline", label: "Outline" },
   { id: "board", label: "Board" },
   { id: "gantt", label: "Gantt" },
   { id: "table", label: "Table" },
   { id: "matrix", label: "Matrix" },
+  { id: "automations", label: "Automations" },
 ];
 
 export function Work() {
@@ -91,7 +93,7 @@ export function Work() {
               options={VIEWS}
             />
           </div>
-          {view !== "matrix" && done > 0 && (
+          {view !== "matrix" && view !== "automations" && done > 0 && (
             <button
               aria-pressed={showDone}
               onClick={() => {
@@ -105,7 +107,11 @@ export function Work() {
           )}
         </div>
 
-        {!items.length ? (
+        {view === "automations" ? (
+          <Suspense fallback={null}>
+            <Automations />
+          </Suspense>
+        ) : !items.length ? (
           <Empty>No work here yet. Capture a task in the line below or with ⌥Space.</Empty>
         ) : (
           <Suspense fallback={null}>

@@ -33,6 +33,10 @@ pub mod watcher;
 pub mod work;
 // --- pages (Notion/OneNote) ---
 pub mod pages;
+// --- work (Trello/Jira) ---
+pub mod automation;
+pub mod checklist;
+pub mod recurrence;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

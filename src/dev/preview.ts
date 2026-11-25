@@ -7,6 +7,8 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import fixtures from "./fixtures.json";
 import samplePdf from "./acme-rfp.pdf?url";
 import { plan } from "../lib/planner";
+// --- work (Trello/Jira) ---
+import { workMock } from "./preview-work";
 
 type Any = Record<string, any>;
 const fx = fixtures as unknown as Any;
@@ -353,8 +355,9 @@ mockIPC((cmd, args) => {
         .replace(/\{\{(\w+)\}\}/g, (_: string, k: string) => values[k] ?? "")
         .trimEnd() + "\n";
     }
+    // --- work (Trello/Jira) ---
     default:
-      return null;
+      return workMock(cmd, a, fx) ?? null;
   }
 });
 

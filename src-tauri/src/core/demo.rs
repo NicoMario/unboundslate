@@ -27,8 +27,47 @@ pub fn write_demo_vault(target: &Path) -> CoreResult<usize> {
         std::fs::write(&pdf, sample_pdf())?;
         written += 1;
     }
+    // --- work (Trello/Jira) --- example automation rules (`.unboundslate/` is not in git)
+    let rules = target.join(super::vault::META_DIR).join(super::automation::FILE);
+    if !rules.exists() {
+        std::fs::create_dir_all(rules.parent().expect("meta dir"))?;
+        std::fs::write(&rules, DEMO_AUTOMATIONS)?;
+        written += 1;
+    }
     Ok(written)
 }
+
+// --- work (Trello/Jira) ---
+const DEMO_AUTOMATIONS: &str = r#"{
+  "rules": [
+    {
+      "id": "r-demo-merged",
+      "name": "Merged PR closes the task",
+      "enabled": true,
+      "trigger": { "kind": "pr_merged" },
+      "actions": [{ "kind": "set_status", "value": "done" }]
+    },
+    {
+      "id": "r-demo-shipped",
+      "name": "Done Acme work is shipped",
+      "enabled": true,
+      "trigger": { "kind": "status_changed", "to": "done" },
+      "conditions": { "client": "Acme Corp" },
+      "actions": [
+        { "kind": "add_tag", "value": "shipped" },
+        { "kind": "append_checklist", "text": "Mention in the weekly client update" }
+      ]
+    },
+    {
+      "id": "r-demo-late",
+      "name": "Flag late work",
+      "enabled": false,
+      "trigger": { "kind": "due_passed" },
+      "actions": [{ "kind": "add_tag", "value": "late" }]
+    }
+  ]
+}
+"#;
 
 fn write_dir(dir: &Dir<'_>, target: &Path) -> CoreResult<usize> {
     let mut n = 0;

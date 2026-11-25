@@ -14,8 +14,12 @@ tags:
 relations:
 - type: parent
   target: Event Platform MVP
+story_points: 5
+assignee: alex
 demo: true
 ---
 # Deploy EU cluster
+
+![[eu-region.svg]]
 
 Frankfurt region, see ![[Architecture Workshop#^eu-hosting]]

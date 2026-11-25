@@ -14,6 +14,8 @@ tags:
 relations:
 - type: parent
   target: Support Agent v1
+story_points: 8
+assignee: alex
 demo: true
 ---
 # Build RAG index

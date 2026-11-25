@@ -53,6 +53,13 @@ pub enum CanvasNodeKind {
     NodeCard,
     /// Freehand ink stroke.
     Ink,
+    /// Grid of cells (`cells`, first row is the header).
+    Table,
+    /// A named icon (`icon`) with an optional caption (`text`).
+    Icon,
+    /// A free line or arrow (`points`, relative to x/y). Lines whose ends
+    /// touch two items are read as a connection between them.
+    Line,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,6 +95,12 @@ pub struct CanvasNode {
     pub votes: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Table cells, row by row (tables).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<Vec<String>>,
+    /// Icon name (icons), e.g. `database`, `user`, `cloud`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -125,6 +138,18 @@ impl CanvasNode {
 
     fn area(&self) -> f64 {
         self.width * self.height
+    }
+
+    /// Absolute end points of a line (first and last point).
+    pub fn line_ends(&self) -> Option<((f64, f64), (f64, f64))> {
+        let pts = self.extra.get("points")?.as_array()?;
+        let get = |v: &serde_json::Value| Some((v.get(0)?.as_f64()? + self.x, v.get(1)?.as_f64()? + self.y));
+        Some((get(pts.first()?)?, get(pts.last()?)?))
+    }
+
+    /// A value of the `style` object (stroke, strokeWidth, dash, fill, ...).
+    pub fn style(&self, key: &str) -> Option<&serde_json::Value> {
+        self.extra.get("style")?.get(key)
     }
 }
 
@@ -179,6 +204,20 @@ pub struct TopologyNode {
     pub color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub votes: Option<u32>,
+    /// Shape drawn (`decision`, `database`, `terminator`, ...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    /// What the element means in a process chart (`decision`, `start/end`,
+    /// `process`, `data store`, `input/output`, ...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Table cells (tables), first row is the header.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Vec<Vec<String>>>,
+    /// Position and size on the board: x, y, width, height.
+    pub bounds: [f64; 4],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -188,6 +227,12 @@ pub struct TopologyEdge {
     pub label: Option<String>,
     pub directed: bool,
     pub bidirectional: bool,
+    /// `dashed`, `dotted` or `thick` when drawn that way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Drawn as a free line between the two items rather than a connector.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +244,10 @@ pub struct Topology {
     pub nodes: Vec<TopologyNode>,
     pub edges: Vec<TopologyEdge>,
     pub mermaid: String,
+    /// The board described in Markdown for language models: frames, items,
+    /// tables, process flows and connections in reading order.
+    #[serde(default)]
+    pub markdown: String,
 }
 
 /// Human-readable label of a canvas node. `resolve` maps a `node_ref` id to
@@ -230,7 +279,19 @@ pub fn node_label(node: &CanvasNode, resolve: &dyn Fn(&str) -> Option<String>) -
                 _ => base,
             }),
         CanvasNodeKind::Link => node.label.clone().or_else(|| node.url.clone()),
-        CanvasNodeKind::Ink => Some(node.label.clone().unwrap_or_else(|| "Ink sketch".into())),
+        CanvasNodeKind::Ink => Some(
+            node.label
+                .clone()
+                .or_else(|| node.extra.get("ocr_text").and_then(|v| v.as_str()).filter(|t| !t.trim().is_empty()).map(|t| format!("Handwriting: {t}")))
+                .unwrap_or_else(|| "Ink sketch".into()),
+        ),
+        CanvasNodeKind::Table => node.label.clone().or_else(|| node.text.clone()).or_else(|| {
+            let rows = node.cells.len();
+            let cols = node.cells.iter().map(Vec::len).max().unwrap_or(0);
+            Some(format!("Table {rows}×{cols}"))
+        }),
+        CanvasNodeKind::Icon => node.text.clone().or_else(|| node.label.clone()).or_else(|| node.icon.clone().map(|i| format!("{i} icon"))),
+        CanvasNodeKind::Line => node.text.clone().or_else(|| node.label.clone()).or_else(|| Some("Arrow".into())),
         _ => node.label.clone().or_else(|| node.text.clone()),
     };
     let raw = raw.unwrap_or_else(|| node.id.clone());
@@ -257,7 +318,39 @@ fn kind_name(kind: &CanvasNodeKind) -> &'static str {
         CanvasNodeKind::Shape => "shape",
         CanvasNodeKind::NodeCard => "node_card",
         CanvasNodeKind::Ink => "ink",
+        CanvasNodeKind::Table => "table",
+        CanvasNodeKind::Icon => "icon",
+        CanvasNodeKind::Line => "line",
     }
+}
+
+/// What a shape means in a process chart (flowchart conventions, ISO 5807).
+pub fn shape_role(shape: &str) -> Option<&'static str> {
+    Some(match shape {
+        "rect" | "rounded" => "process",
+        "decision" | "diamond" => "decision",
+        "terminator" | "pill" => "start/end",
+        "parallelogram" => "input/output",
+        "database" | "cylinder" => "data store",
+        "document" => "document",
+        "service" | "predefined" => "predefined process",
+        "hexagon" => "preparation",
+        "trapezoid" => "manual operation",
+        "circle" => "connector",
+        "actor" => "actor",
+        "cloud" => "external system",
+        "callout" => "comment",
+        "triangle" | "star" | "arrow" => "marker",
+        _ => return None,
+    })
+}
+
+fn edge_style(e: &CanvasEdge) -> Option<String> {
+    let style = e.extra.get("style")?;
+    if let Some(d) = style.get("dash").and_then(|v| v.as_str()).filter(|d| *d == "dashed" || *d == "dotted") {
+        return Some(d.to_string());
+    }
+    (style.get("width").and_then(|v| v.as_f64()).unwrap_or(1.0) >= 3.0).then(|| "thick".to_string())
 }
 
 /// Compute the semantic graph of a board: which items sit in which frame,
@@ -320,10 +413,44 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
         });
     }
 
+    // Free lines whose two ends touch items are connections; others are arrows on their own.
+    let touching = |p: (f64, f64), skip: &str| {
+        canvas
+            .nodes
+            .iter()
+            .filter(|n| n.id != skip && !matches!(n.kind, CanvasNodeKind::Group | CanvasNodeKind::Line | CanvasNodeKind::Ink))
+            .filter(|n| p.0 >= n.x - 24.0 && p.0 <= n.x + n.width + 24.0 && p.1 >= n.y - 24.0 && p.1 <= n.y + n.height + 24.0)
+            .min_by(|a, b| a.area().partial_cmp(&b.area()).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|n| n.id.clone())
+    };
+    let mut drawn_edges: Vec<TopologyEdge> = Vec::new();
+    let mut line_as_edge: HashSet<&str> = HashSet::new();
+    for l in canvas.nodes.iter().filter(|n| n.kind == CanvasNodeKind::Line) {
+        let Some((a, b)) = l.line_ends() else { continue };
+        if let (Some(from), Some(to)) = (touching(a, &l.id), touching(b, &l.id)) {
+            if from == to {
+                continue;
+            }
+            let end = l.extra.get("toEnd").and_then(|v| v.as_str()).unwrap_or("arrow") == "arrow";
+            let start = l.extra.get("fromEnd").and_then(|v| v.as_str()).unwrap_or("none") == "arrow";
+            let (from, to) = if start && !end { (to, from) } else { (from, to) };
+            drawn_edges.push(TopologyEdge {
+                from,
+                to,
+                label: l.text.clone().filter(|t| !t.trim().is_empty()),
+                directed: end || start,
+                bidirectional: end && start,
+                style: l.style("dash").and_then(|v| v.as_str()).filter(|d| *d != "solid").map(str::to_string),
+                drawn: true,
+            });
+            line_as_edge.insert(l.id.as_str());
+        }
+    }
+
     let nodes: Vec<TopologyNode> = canvas
         .nodes
         .iter()
-        .filter(|n| n.kind != CanvasNodeKind::Group)
+        .filter(|n| n.kind != CanvasNodeKind::Group && !line_as_edge.contains(n.id.as_str()))
         .map(|n| TopologyNode {
             id: n.id.clone(),
             label: node_label(n, resolve),
@@ -336,10 +463,18 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
             file: n.file.clone(),
             color: n.color.clone(),
             votes: n.votes,
+            shape: (n.kind == CanvasNodeKind::Shape).then(|| n.shape.clone().unwrap_or_else(|| "rect".into())),
+            role: match n.kind {
+                CanvasNodeKind::Shape => shape_role(n.shape.as_deref().unwrap_or("rect")).map(str::to_string),
+                _ => None,
+            },
+            icon: n.icon.clone(),
+            table: (n.kind == CanvasNodeKind::Table && !n.cells.is_empty()).then(|| n.cells.clone()),
+            bounds: [n.x.round(), n.y.round(), n.width.round(), n.height.round()],
         })
         .collect();
 
-    let edges: Vec<TopologyEdge> = canvas
+    let mut edges: Vec<TopologyEdge> = canvas
         .edges
         .iter()
         .map(|e| {
@@ -356,9 +491,12 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
                 label: e.label.clone().filter(|l| !l.trim().is_empty()),
                 directed: to_arrow || from_arrow,
                 bidirectional: to_arrow && from_arrow,
+                style: edge_style(e),
+                drawn: false,
             }
         })
         .collect();
+    edges.extend(drawn_edges);
 
     let mut topo = Topology {
         canvas_id: canvas.id.clone(),
@@ -368,8 +506,10 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
         nodes,
         edges,
         mermaid: String::new(),
+        markdown: String::new(),
     };
     topo.mermaid = to_mermaid(canvas, &topo);
+    topo.markdown = super::canvas_md::to_markdown(canvas, &topo);
     topo
 }
 
@@ -403,10 +543,15 @@ fn mermaid_node(id: &str, label: &str, kind: &str, shape: Option<&str>) -> Strin
     let id = sanitize_id(id);
     let l = escape_label(label);
     match (kind, shape) {
-        (_, Some("database")) => format!("{id}[(\"{l}\")]"),
-        (_, Some("decision")) => format!("{id}{{\"{l}\"}}"),
-        (_, Some("circle")) | (_, Some("actor")) => format!("{id}((\"{l}\"))"),
-        (_, Some("service")) => format!("{id}[[\"{l}\"]]"),
+        (_, Some("database" | "cylinder")) => format!("{id}[(\"{l}\")]"),
+        (_, Some("decision" | "diamond")) => format!("{id}{{\"{l}\"}}"),
+        (_, Some("circle" | "actor")) => format!("{id}((\"{l}\"))"),
+        (_, Some("service" | "predefined")) => format!("{id}[[\"{l}\"]]"),
+        (_, Some("terminator" | "pill")) => format!("{id}([\"{l}\"])"),
+        (_, Some("rounded")) => format!("{id}(\"{l}\")"),
+        (_, Some("parallelogram")) => format!("{id}[/\"{l}\"/]"),
+        (_, Some("trapezoid")) => format!("{id}[/\"{l}\"\\]"),
+        (_, Some("hexagon")) => format!("{id}{{{{\"{l}\"}}}}"),
         ("sticky", _) => format!("{id}>\"{l}\"]"),
         ("node_card", _) | ("file", _) => format!("{id}([\"{l}\"])"),
         _ => format!("{id}[\"{l}\"]"),
@@ -454,12 +599,13 @@ pub fn to_mermaid(canvas: &Canvas, topo: &Topology) -> String {
         out.push_str(&format!("    {}\n", mermaid_node(&n.id, &n.label, &n.kind, shape)));
     }
     for e in &topo.edges {
-        let arrow = if e.bidirectional {
-            "<-->"
-        } else if e.directed {
-            "-->"
-        } else {
-            "---"
+        let arrow = match (e.bidirectional, e.directed, e.style.as_deref()) {
+            (true, _, _) => "<-->",
+            (_, true, Some("dashed" | "dotted")) => "-.->",
+            (_, false, Some("dashed" | "dotted")) => "-.-",
+            (_, true, Some("thick")) => "==>",
+            (_, true, _) => "-->",
+            _ => "---",
         };
         match &e.label {
             Some(l) => out.push_str(&format!(
@@ -497,6 +643,8 @@ mod tests {
             author: None,
             votes: None,
             tags: vec![],
+            cells: vec![],
+            icon: None,
             extra: BTreeMap::new(),
         }
     }

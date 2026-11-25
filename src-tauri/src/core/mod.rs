@@ -8,6 +8,7 @@ pub mod annotations;
 pub mod assets;
 pub mod board;
 pub mod canvas;
+pub mod canvas_md;
 pub mod capture;
 pub mod demo;
 pub mod embedding;

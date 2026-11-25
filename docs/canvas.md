@@ -1,10 +1,49 @@
-# Canvas: interactive infinite canvas and Doc ↔ Canvas (Phase 4)
+# Canvas: interactive infinite canvas, Mural parity and boards agents can read (Phases 4 and 6)
 
 ## Before
 
 Since Phase 1 every `.canvas.json` board (JSON Canvas 1.0 plus stickies, shapes, live node cards and votes) has been compiled into a semantic topology and a Mermaid flowchart that agents read over MCP. The Canvas screen of Phase 2 only rendered that Mermaid diagram next to the "What agents read" column. Boards could not be edited in the app, and a note could not be turned into a board or the reverse. The specification (Epic 2) asks for an endless whiteboard with stickies, frames, labelled connectors with magnetic anchors, architecture shapes, live cards, mindmap shortcuts, facilitation tools (frames as slides, timer, voting, private mode), a Doc ↔ Canvas toggle on the same data, and 60 FPS with 3 000+ elements.
 
+**Before Phase 6** (end of Phase 4) the board had stickies, text, frames, five architecture shapes, ink and live cards. It lacked a shape library for process charts, tables, icons, images, templates, free lines, line widths and dash styles, connector routing, alignment guides and copy and paste. Agents got a graph and Mermaid, but no description that keeps the layout, tables or the order of a process. Mural itself exports boards only as PDF, PNG or HTML, where the relations between items are lost.
+
 ## Now
+
+### Phase 6: working like Mural
+
+| Feature | How |
+| --- | --- |
+| **Shape library** (Shapes ▾, R) | 17 shapes in three groups. **Basic:** box, rounded, circle, triangle, star, block arrow, callout. **Process:** start/end, decision, input/output, document, subprocess, preparation, manual step. **Systems:** database, cloud, actor. Click a shape and then the board, or drag it onto the board. Every shape carries its flowchart meaning (start/end, decision, data store, ...), which agents read. |
+| **Process charts that snap** | Drag a side dot of an item onto another item: the connector snaps to the nearest side (the target and the anchor light up). **Click** a side dot instead and the next step appears beside it, in the same shape, connected and ready for typing. If something is already there, it moves on to the next free spot. Connectors follow when items move. |
+| **Connectors** | Select a connector to set its route (**curved, straight, elbow** with right angles), width, line style (solid, dashed, dotted), colour and arrowheads at either end. Double-click to label it. Templates for processes use elbow routes. |
+| **Lines and arrows** (L) | Drag a free line or arrow (Shift snaps to 45°). From one item to another it becomes a real connector. Free lines keep their own ends: drag an end onto an item and it snaps to its side, and agents then read the line as a connection between the two. |
+| **Style** | A bar above the selection holds the controls that apply to it: colour, fill (none, tint, solid; frames as coloured areas), stroke width (1, 2, 4, 6), stroke style, text size (S M L XL), bold, alignment, shape, arrowheads, layer order (front, back, ⌘] / ⌘[) and lock (⌘L). |
+| **Tables** (B) | A hairline grid whose first row is the header. Double-click to edit; Tab moves to the next cell and selects its text. The style bar adds and removes rows and columns. Tab-separated text pasted on the board (from Excel, Numbers or Sheets) becomes a table. |
+| **Icons** (Icons ▾, I) | 194 icons (lucide, bundled), searchable, with a caption, colour and stroke width. |
+| **Images** | Use the Image tool, paste (⌘V) or drop files from Finder. Images are copied into `assets/` and their text is recognized and indexed, so a photo of a whiteboard becomes searchable. |
+| **Templates** (Templates ▾) | 14 templates: Kanban, Retrospective, SWOT, Impact/effort, Stakeholder map, Business Model Canvas, Empathy map, Customer journey (table), Flowchart, Swimlanes, System architecture, Brainstorm, Roadmap, Meeting agenda. A template is placed in free space next to the board and the view moves to it. Its frames carry the template name for agents. |
+| **Pen** (P) | Colour, width (1, 2, 4, 8) and solid or dashed. |
+| **Smart guides** | While moving, edges and centres snap to items nearby and an Amber line shows the alignment (⌥ turns it off). |
+| **Clipboard** | ⌘C / ⌘X / ⌘V copy items with the connectors between them, and paste lands at the pointer. Other apps receive the text of the items. Pasted text becomes stickies, one per paragraph. |
+| **Hand tool** (H) | Drag to pan, as with Space. |
+
+### What agents read: the board in words
+
+**Board description.** `get_canvas_topology` now returns a Markdown description next to the graph and Mermaid (format `markdown`, resource `slate://canvas/{id}/markdown`, the **Described** tab in the right column, **Copy for an AI**). It contains:
+
+- **Frames** with their position on the board (top left, centre, ...) and their template.
+- **Items** in reading order: kind, colour, votes, tags and author. Shapes are named by their process role ("Decision: Paid?"), icons by name, images by file, and live cards by the current title of their note.
+- **Tables** as Markdown tables.
+- **Process flows** following the arrows from each start: numbered steps, branches with their labels ("“yes” → Ship"), and loops ("continues at ..."). Dashed links and arrows into data stores count as data access, not steps.
+- **Every connection** with its label and style (dashed, thick), including free arrows drawn from one item to another.
+
+**Graph and Mermaid.**
+
+- The JSON topology carries per item its shape and role, icon, table cells and position (`bounds`).
+- Edges carry their style and whether they were drawn as a free line.
+- Mermaid uses the matching flowchart shapes: stadium for start/end, rhombus for decisions, cylinder for databases, parallelogram for input/output, hexagon, trapezoid, and dashed (`-.->`) and thick (`==>`) arrows.
+
+**Agents draw too.** `edit_canvas` accepts the new item types (table with `cells`, icon, image, every shape) and a `style` on items and connectors.
+
 
 ```mermaid
 flowchart LR
@@ -91,6 +130,10 @@ The Mermaid renderer (about 4 MB) is gone from the app; the Mermaid text stays i
 
 ## Watch out for
 
+- **Still missing compared to Mural:** live collaboration with several people, cursors and Follow-me (needs the CRDT sync of Phase 8), comments and emoji reactions on items, rotating items, grouping without a frame, a minimap, export as PDF or image, and an icon set beyond the 194 bundled icons. These are listed in [parity.md](parity.md).
+- **Pasted images land in `assets/`;** deleting the image on the board does not delete the file.
+- **Free lines are connections only for agents.** They do not follow when items move; use a connector (drag from a side dot) for links that should stay attached.
+
 - **One person per board.** There is no live multi-user editing, so Follow-me mode and anonymous voting across people are not built; votes and private stickies are stored in the file and work when people take turns or sync the vault. Real-time collaboration needs the CRDT sync of the specification.
 - **Not yet:** sticky author is not filled automatically, no emoji reactions, no automatic clustering action (colour clusters exist only in the topology), no web previews for links, ink is a simple stroke without pressure, and no image or PDF page cards.
 - **Card → document** works for stickies, text and shapes on boards made with "Open as canvas" (they carry the `doc` link). Undo of that step restores the board but leaves the paragraph in the note.
@@ -103,4 +146,8 @@ The Mermaid renderer (about 4 MB) is gone from the app; the Mermaid text stays i
 - Bézier curves for connectors (cubic curve point at t = 0.5): https://en.wikipedia.org/wiki/B%C3%A9zier_curve#Cubic_B%C3%A9zier_curves
 - Level of detail and view culling as used in canvas editors, e.g. tldraw's culling of off-screen shapes: https://tldraw.dev/docs/editor
 - Mural facilitation features as the reference for timer, voting, private mode and outline/presentation: https://support.mural.co/en/collections/2575355-facilitation-features
+- Flowchart symbol meanings (ISO 5807 conventions: terminator, process, decision, data, document, predefined process, preparation, manual operation): https://en.wikipedia.org/wiki/Flowchart#Common_symbols
+- Mermaid flowchart node shapes and link styles: https://mermaid.js.org/syntax/flowchart.html
+- Lucide icons (ISC licence): https://lucide.dev/
+- That Mural exports boards only as PDF or HTML, losing relations, is the user's own experience; it was not checked against Mural's documentation.
 - No studies or YouTube videos were used.

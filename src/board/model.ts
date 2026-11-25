@@ -89,15 +89,29 @@ export interface EdgeGeometry {
   to: Point;
 }
 
-/** A cubic Bézier between two anchors, leaving and entering perpendicular to the sides. */
-export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "toSide">): EdgeGeometry {
+/** A connector between two anchors: a cubic Bézier leaving and entering
+ * perpendicular to the sides (`curved`), a straight segment, or an
+ * orthogonal path with right angles (`elbow`, process charts). */
+export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "toSide"> & { style?: { route?: string } }): EdgeGeometry {
   const [fs, ts] = e.fromSide && e.toSide ? [e.fromSide, e.toSide] : facingSides(from, to);
-  const p1 = anchor(from, (e.fromSide ?? fs) as Side);
-  const p2 = anchor(to, (e.toSide ?? ts) as Side);
+  const sa = (e.fromSide ?? fs) as Side;
+  const sb = (e.toSide ?? ts) as Side;
+  const p1 = anchor(from, sa);
+  const p2 = anchor(to, sb);
+  const rd = (n: number) => Math.round(n * 10) / 10;
+  const route = e.style?.route ?? "curved";
+  if (route === "straight") {
+    return { d: `M${rd(p1.x)} ${rd(p1.y)} L${rd(p2.x)} ${rd(p2.y)}`, mid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, from: p1, to: p2 };
+  }
+  if (route === "elbow") {
+    const pts = elbowPoints(p1, sa, p2, sb);
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${rd(p.x)} ${rd(p.y)}`).join(" ");
+    return { d, mid: polylineMid(pts), from: p1, to: p2 };
+  }
   const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
   const c = Math.max(36, Math.min(160, dist / 2.5));
-  const d1 = DIR[(e.fromSide ?? fs) as Side];
-  const d2 = DIR[(e.toSide ?? ts) as Side];
+  const d1 = DIR[sa];
+  const d2 = DIR[sb];
   const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
   const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
   // Point at t = 0.5 on the curve, for the label.
@@ -105,8 +119,89 @@ export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "t
     x: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
     y: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
   };
-  const r = (n: number) => Math.round(n * 10) / 10;
-  return { d: `M${r(p1.x)} ${r(p1.y)} C${r(c1.x)} ${r(c1.y)} ${r(c2.x)} ${r(c2.y)} ${r(p2.x)} ${r(p2.y)}`, mid, from: p1, to: p2 };
+  return { d: `M${rd(p1.x)} ${rd(p1.y)} C${rd(c1.x)} ${rd(c1.y)} ${rd(c2.x)} ${rd(c2.y)} ${rd(p2.x)} ${rd(p2.y)}`, mid, from: p1, to: p2 };
+}
+
+/** Right-angled route: leave each side by a stub, then meet in the middle. */
+export function elbowPoints(p1: Point, s1: Side, p2: Point, s2: Side, stub = 24): Point[] {
+  const a = { x: p1.x + DIR[s1].x * stub, y: p1.y + DIR[s1].y * stub };
+  const b = { x: p2.x + DIR[s2].x * stub, y: p2.y + DIR[s2].y * stub };
+  const horizontal = s1 === "left" || s1 === "right";
+  const pts: Point[] = [p1, a];
+  if (horizontal === (s2 === "left" || s2 === "right")) {
+    if (horizontal) {
+      const mx = (a.x + b.x) / 2;
+      pts.push({ x: mx, y: a.y }, { x: mx, y: b.y });
+    } else {
+      const my = (a.y + b.y) / 2;
+      pts.push({ x: a.x, y: my }, { x: b.x, y: my });
+    }
+  } else if (horizontal) pts.push({ x: b.x, y: a.y });
+  else pts.push({ x: a.x, y: b.y });
+  pts.push(b, p2);
+  // Drop points that do not turn.
+  return pts.filter((p, i) => {
+    if (i === 0 || i === pts.length - 1) return true;
+    const prev = pts[i - 1];
+    const next = pts[i + 1];
+    return !((prev.x === p.x && p.x === next.x) || (prev.y === p.y && p.y === next.y));
+  });
+}
+
+function polylineMid(pts: Point[]): Point {
+  const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+  let half = lens.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < lens.length; i++) {
+    if (half <= lens[i] && lens[i] > 0) {
+      const t = half / lens[i];
+      return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
+    }
+    half -= lens[i];
+  }
+  return pts[0];
+}
+
+export interface Guides {
+  dx: number;
+  dy: number;
+  /** World x of vertical guide lines and y of horizontal ones. */
+  xs: number[];
+  ys: number[];
+}
+
+/** Smart guides: nudge a moving box so its edges or centre line up with
+ * another box when they come within `tol` (world units). */
+export function alignGuides(moving: Box, others: Box[], tol: number): Guides {
+  const mx = [moving.x, moving.x + moving.width / 2, moving.x + moving.width];
+  const my = [moving.y, moving.y + moving.height / 2, moving.y + moving.height];
+  let bestX: { d: number; at: number } | null = null;
+  let bestY: { d: number; at: number } | null = null;
+  for (const o of others) {
+    const ox = [o.x, o.x + o.width / 2, o.x + o.width];
+    const oy = [o.y, o.y + o.height / 2, o.y + o.height];
+    for (const a of mx)
+      for (const b of ox) {
+        const d = b - a;
+        if (Math.abs(d) <= tol && (!bestX || Math.abs(d) < Math.abs(bestX.d))) bestX = { d, at: b };
+      }
+    for (const a of my)
+      for (const b of oy) {
+        const d = b - a;
+        if (Math.abs(d) <= tol && (!bestY || Math.abs(d) < Math.abs(bestY.d))) bestY = { d, at: b };
+      }
+  }
+  return { dx: bestX?.d ?? 0, dy: bestY?.d ?? 0, xs: bestX ? [bestX.at] : [], ys: bestY ? [bestY.at] : [] };
+}
+
+/** Where a new connected element goes when a side handle is clicked. */
+export function besideSlot(n: Box, side: Side, gap = 96): Box {
+  const d = DIR[side];
+  return {
+    x: snap(n.x + d.x * (n.width + gap)),
+    y: snap(n.y + d.y * (n.height + gap)),
+    width: n.width,
+    height: n.height,
+  };
 }
 
 export function contains(frame: Box, b: Box): boolean {

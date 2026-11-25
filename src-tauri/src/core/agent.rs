@@ -629,9 +629,16 @@ pub struct NewCanvasNode {
     /// Your own id for this node, usable by later operations in the same call.
     pub id: Option<String>,
     /// sticky (default), text, frame (or group), shape, card (a live task or
-    /// note: `node`), file (a note or a section: `file` + `subpath`), link.
+    /// note: `node`), file (a note or a section: `file` + `subpath`), image
+    /// (an image file in the vault), table (`cells`), icon (`icon`), link.
     #[serde(rename = "type", default)]
     pub kind: Option<String>,
+    /// Table rows, first row is the header.
+    pub cells: Option<Vec<Vec<String>>>,
+    /// Icon name (see get_schema canvas.icons).
+    pub icon: Option<String>,
+    /// stroke, strokeWidth, dash (solid/dashed/dotted), fill, textColor, fontSize, align.
+    pub style: Option<Value>,
     pub text: Option<String>,
     /// Frame name, or the link label.
     pub label: Option<String>,
@@ -662,6 +669,8 @@ pub enum CanvasOp {
         to: String,
         label: Option<String>,
         id: Option<String>,
+        /// dash (solid/dashed/dotted), width, route (curved/straight/elbow).
+        style: Option<Value>,
     },
     Update {
         /// Node id, or its exact text / frame name.
@@ -674,6 +683,9 @@ pub enum CanvasOp {
         y: Option<f64>,
         width: Option<f64>,
         height: Option<f64>,
+        shape: Option<String>,
+        cells: Option<Vec<Vec<String>>>,
+        style: Option<Value>,
     },
     Remove {
         /// Node or connector id, or a node's exact text / frame name.
@@ -725,6 +737,9 @@ fn default_size(kind: &CanvasNodeKind) -> (f64, f64) {
         CanvasNodeKind::File => (320.0, 200.0),
         CanvasNodeKind::Link => (280.0, 80.0),
         CanvasNodeKind::Ink => (100.0, 100.0),
+        CanvasNodeKind::Table => (480.0, 160.0),
+        CanvasNodeKind::Icon => (96.0, 112.0),
+        CanvasNodeKind::Line => (160.0, 8.0),
     }
 }
 
@@ -851,8 +866,10 @@ impl Vault {
                         "frame" | "group" => CanvasNodeKind::Group,
                         "shape" => CanvasNodeKind::Shape,
                         "card" | "node_card" | "task" => CanvasNodeKind::NodeCard,
-                        "file" => CanvasNodeKind::File,
+                        "file" | "image" => CanvasNodeKind::File,
                         "link" => CanvasNodeKind::Link,
+                        "table" => CanvasNodeKind::Table,
+                        "icon" => CanvasNodeKind::Icon,
                         other => return Err(CoreError::Invalid(format!("op {k}: unknown node type `{other}`"))),
                     };
                     let (dw, dh) = default_size(&kind);
@@ -889,8 +906,13 @@ impl Vault {
                         author: n.author.clone(),
                         votes: None,
                         tags: n.tags.clone().unwrap_or_default(),
+                        cells: n.cells.clone().unwrap_or_default(),
+                        icon: n.icon.clone(),
                         extra: BTreeMap::new(),
                     };
+                    if let Some(st) = n.style.clone().filter(Value::is_object) {
+                        node.extra.insert("style".into(), st);
+                    }
                     match kind {
                         CanvasNodeKind::Group if node.label.is_none() => node.label = n.text.clone(),
                         CanvasNodeKind::NodeCard => {
@@ -905,6 +927,8 @@ impl Vault {
                             node.subpath = n.subpath.clone().map(|s| if s.starts_with('#') { s } else { format!("#{s}") });
                         }
                         CanvasNodeKind::Link if n.url.is_none() => return Err(CoreError::Invalid(format!("op {k}: a link needs `url`"))),
+                        CanvasNodeKind::Table if node.cells.is_empty() => return Err(CoreError::Invalid(format!("op {k}: a table needs `cells`"))),
+                        CanvasNodeKind::Icon if node.icon.is_none() => return Err(CoreError::Invalid(format!("op {k}: an icon needs `icon`"))),
                         CanvasNodeKind::Shape if node.shape.is_none() => node.shape = Some("rect".into()),
                         _ => {}
                     }
@@ -912,7 +936,7 @@ impl Vault {
                     c.nodes.push(node);
                     added += 1;
                 }
-                CanvasOp::Connect { from, to, label, id } => {
+                CanvasOp::Connect { from, to, label, id, style } => {
                     let a = c.nodes[self.find_canvas_node(&c, &ids, from)?].id.clone();
                     let b = c.nodes[self.find_canvas_node(&c, &ids, to)?].id.clone();
                     let eid = fresh("edge", id.as_deref(), &mut taken);
@@ -927,11 +951,11 @@ impl Vault {
                         to_end: None,
                         label: label.clone().filter(|l| !l.trim().is_empty()),
                         color: None,
-                        extra: BTreeMap::new(),
+                        extra: style.clone().filter(Value::is_object).map(|st| BTreeMap::from([("style".to_string(), st)])).unwrap_or_default(),
                     });
                     connected += 1;
                 }
-                CanvasOp::Update { target, text, label, color, frame, x, y, width, height } => {
+                CanvasOp::Update { target, text, label, color, frame, x, y, width, height, shape, cells, style } => {
                     let i = self.find_canvas_node(&c, &ids, target)?;
                     let spot = match frame {
                         Some(f) => {
@@ -962,6 +986,24 @@ impl Vault {
                     if let Some((px, py)) = spot {
                         n.x = px;
                         n.y = py;
+                    }
+                    if let Some(sh) = shape {
+                        n.shape = Some(sh.clone());
+                    }
+                    if let Some(c) = cells {
+                        n.cells = c.clone();
+                    }
+                    if let Some(st) = style.as_ref().and_then(Value::as_object) {
+                        let merged = n.extra.entry("style".to_string()).or_insert_with(|| json!({}));
+                        if let Some(obj) = merged.as_object_mut() {
+                            for (k2, v2) in st {
+                                if v2.is_null() {
+                                    obj.remove(k2);
+                                } else {
+                                    obj.insert(k2.clone(), v2.clone());
+                                }
+                            }
+                        }
                     }
                     n.x = x.unwrap_or(n.x);
                     n.y = y.unwrap_or(n.y);
@@ -1156,8 +1198,12 @@ impl Vault {
                 "highlights_section": "## Extracted Highlights & Annotations is generated from PDF layers; do not edit it by hand"
             },
             "canvas": {
-                "node_types": ["sticky", "text", "frame", "shape", "card", "file", "link", "ink"],
-                "shapes": ["rect", "database", "decision", "actor", "service", "circle"],
+                "node_types": ["sticky", "text", "frame", "shape", "card", "file", "image", "table", "icon", "link", "line", "ink"],
+                "shapes": {"rect": "process", "rounded": "process", "terminator": "start/end", "decision": "decision", "parallelogram": "input/output", "database": "data store", "document": "document", "service": "predefined process", "hexagon": "preparation", "trapezoid": "manual operation", "circle": "connector", "actor": "actor", "cloud": "external system", "callout": "comment", "triangle": "marker", "star": "marker", "arrow": "marker"},
+                "style": {"stroke": "#hex or colour preset", "strokeWidth": "1-12", "dash": "solid | dashed | dotted", "fill": "#hex, preset or none", "textColor": "#hex", "fontSize": "number", "align": "left | center | right", "route (connectors)": "curved | straight | elbow", "width (connectors)": "1-8"},
+                "tables": "cells: rows of strings, first row is the header",
+                "lines": "free lines (points relative to x/y) whose ends touch two items count as a connection",
+                "reading": "get_canvas_topology returns markdown (frames, items in reading order, tables, process flows with branches, connections) besides the graph and Mermaid",
                 "colors": {"1": "red", "2": "orange", "3": "amber", "4": "green", "5": "blue", "6": "purple"},
                 "meaning": "a node belongs to the innermost frame containing its centre; edges are directed from → to with an optional label"
             },
@@ -1333,6 +1379,46 @@ mod tests {
         assert_eq!(res2.topology.edges.len(), 1, "edges of a removed node go with it");
         let bad: CanvasEditInput = serde_json::from_value(json!({"canvas": res.path, "ops": [{"op": "connect", "from": "nope", "to": "b"}]})).unwrap();
         assert!(v.edit_canvas(&bad).is_err());
+    }
+
+    #[test]
+    fn canvas_tables_icons_shapes_and_styles() {
+        let (dir, v) = demo_vault();
+        let input: CanvasEditInput = serde_json::from_value(json!({
+            "title": "Order process",
+            "ops": [
+                {"op": "add", "type": "shape", "shape": "terminator", "text": "Order in", "id": "a"},
+                {"op": "add", "type": "shape", "shape": "decision", "text": "Paid?", "id": "b", "style": {"strokeWidth": 2}},
+                {"op": "add", "type": "icon", "icon": "truck", "text": "Carrier", "id": "c"},
+                {"op": "add", "type": "table", "label": "SLA", "cells": [["Step", "Hours"], ["Pick", "4"]], "id": "t"},
+                {"op": "connect", "from": "a", "to": "b", "style": {"route": "elbow"}},
+                {"op": "connect", "from": "b", "to": "c", "label": "yes", "style": {"dash": "dashed"}},
+                {"op": "update", "target": "Paid?", "style": {"fill": "4"}}
+            ]
+        }))
+        .unwrap();
+        let (res, _) = v.edit_canvas(&input).unwrap();
+        let m = &res.topology.markdown;
+        assert!(m.contains("| Step | Hours |"), "{m}");
+        assert!(m.contains("Decision: Paid?"), "{m}");
+        assert!(m.contains("Icon “truck”: Carrier"), "{m}");
+        assert!(m.contains("Paid? → Carrier: “yes” (dashed)"), "{m}");
+        let saved = std::fs::read_to_string(dir.path().join(&res.path)).unwrap();
+        assert!(saved.contains("\"fill\": \"4\"") && saved.contains("\"strokeWidth\": 2"), "styles merge: {saved}");
+        let bad: CanvasEditInput = serde_json::from_value(json!({"canvas": res.path, "ops": [{"op": "add", "type": "table"}]})).unwrap();
+        assert!(v.edit_canvas(&bad).is_err(), "a table needs cells");
+    }
+
+    #[test]
+    fn images_are_stored_as_assets() {
+        let (dir, v) = demo_vault();
+        let png = crate::core::ocr::render_strokes(&["M0 0 L10 10"]).unwrap();
+        let rel = v.add_asset("/Users/x/Desktop/Screen Shot.png", &png).unwrap();
+        assert_eq!(rel, "assets/screen-shot.png");
+        assert!(dir.path().join(&rel).exists());
+        assert_eq!(v.add_asset("Screen Shot.png", &png).unwrap(), "assets/screen-shot-1.png");
+        assert!(v.index.resolve(&rel).unwrap().is_some());
+        assert!(v.add_asset("evil.sh", b"x").is_err());
     }
 
     #[test]

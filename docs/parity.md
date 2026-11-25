@@ -73,16 +73,18 @@ flowchart LR
 | E2.2 | Author shown on stickies | ◐ | Field shown, not filled automatically |
 | E2.2 | Emoji reactions, tagging | ✗ | |
 | E2.2 | Automatic clustering by colour, tag or frame | ◐ | Clusters exist in the topology for agents; no clustering action |
-| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | |
+| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
+| E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 14 templates, tables, 194 icons, images via paste / drop / picker with OCR |
 | E2.2 | Frames as slides, outline | ✅ | |
 | E2.2 | Follow-me mode | ✗ | Needs real-time collaboration |
 | E2.2 | Timer | ✅ | |
 | E2.2 | Anonymous voting with evaluation | ◐ | Dot voting and ranking; not anonymous per person |
 | E2.2 | Private mode, revealed at once | ✅ | |
-| E2.3 | Semantic topology, Mermaid, MCP export | ✅ | |
+| E2.3 | Semantic topology, Mermaid, MCP export | ✅ | Plus a Markdown description with positions, tables, process flows and branches |
 | E2.4 | Live notes and tasks on the board | ✅ | |
 | E2.4 | GitHub issues, PDF pages, web previews on the board | ◐ | Issues as task cards; PDF pages and web previews are missing |
 | E2.x | Real-time multi-user editing | ✗ | |
+| E2.x | Comments, reactions, rotation, minimap, PDF/image export | ✗ | |
 
 ### Epic 3: Work (Jira, Linear, Trello, GitHub)
 

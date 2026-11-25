@@ -59,7 +59,9 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Interactive infinite canvas:** stickies, text, frames, architecture shapes, ink, live task and note cards, connectors with magnetic anchors and labels, mindmap shortcuts (Tab / ⏎), undo, about 60 FPS with 3 000 elements ([docs/canvas.md](docs/canvas.md)).
 - ✅ **Doc ↔ Canvas:** a note opens as a board with one frame per section; a sticky moves into the document as a live block.
 - ✅ **Facilitation:** frames as slides (Present), timer, dot voting, private mode with reveal.
-- 🛠️ Real-time multi-user boards, Follow-me mode, emoji reactions, web previews.
+- ✅ **Mural-style toolkit:** 17 shapes with process roles, connectors that snap (curved, straight, elbow), click a side dot for the next process step, free arrows, stroke width and dash, tables, 194 icons, images (paste, drop, OCR), 14 templates, smart guides, copy and paste.
+- ✅ **Boards in words:** agents get the board as Markdown (frames with positions, tables, numbered process flows with branches, every labelled connection), where Mural only exports PDF or HTML.
+- 🛠️ Real-time multi-user boards, Follow-me mode, comments and reactions, rotation, minimap, PDF/image export, web previews.
 
 ### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
 - ✅ **Client context:** every node can belong to a `client`; the scope in the top bar switches every screen between all clients and one client.

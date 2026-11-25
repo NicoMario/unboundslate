@@ -60,7 +60,8 @@ const agentLog: Any[] = [
 const semantic: Any = { available: true, installed: params.get("semantic") === "on", active: params.get("semantic") === "on", busy: false, model: "embeddinggemma-300m-q", download_mb: 330, embedded: 640, total: 640, error: null };
 
 // Vault files: only the sample PDF exists in the preview.
-(globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : `/${path}`);
+const pastedAssets = new Map<string, string>();
+(globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : pastedAssets.get(path) ?? `/${path}`);
 
 const nodes_canvas = () => nodes().find((n) => n.kind === "canvas")!;
 const bodyOf = (n: Any) => String(fx.docs[n.id]?.context.body ?? "");
@@ -253,6 +254,13 @@ mockIPC((cmd, args) => {
     case "install_semantic_model":
       Object.assign(semantic, { installed: true, active: true, embedded: 412, total: 640 });
       return semantic;
+    case "save_asset_bytes": {
+      const rel = `assets/${String(a.name).replace(/[^\w.-]+/g, "-")}`;
+      pastedAssets.set(rel, `data:image/png;base64,${a.data}`);
+      return rel;
+    }
+    case "import_asset":
+      throw "Choosing files needs the desktop app";
     case "trash_node":
       return ".unboundslate/trash/preview";
     case "save_node_raw": {

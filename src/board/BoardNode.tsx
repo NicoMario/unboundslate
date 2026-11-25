@@ -1,11 +1,16 @@
 // Visuals of one canvas node in world coordinates. Hairlines and tokens:
-// frames are outlines with a label, stickies are Carbon cards with a colour
-// rule, shapes are outlined forms, live cards carry a Signal rule.
-import { memo, useEffect, useRef, useState } from "react";
-import { api, type CanvasNode, type NodeSummary, type Transclusion } from "../lib/api";
+// frames are outlines with a label, stickies are tinted cards with a colour
+// rule, shapes are outlined forms from the shape catalogue, tables are
+// hairline grids, live cards carry a Signal rule. `style` (stroke width,
+// dash, fill, text size, alignment) applies wherever it makes sense.
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { api, assetUrl, type CanvasNode, type Dash, type NodeSummary, type Transclusion } from "../lib/api";
 import { cleanTitle, shortDate, statusLabel } from "../lib/format";
+import { useSlate } from "../lib/store";
 import { MarkdownView } from "../components/MarkdownView";
 import { colorOf } from "./model";
+import { shapeDef } from "./shapes";
+import { ICONS } from "./icons";
 
 interface Props {
   node: CanvasNode;
@@ -14,21 +19,51 @@ interface Props {
   live: NodeSummary | null;
   voting: boolean;
   onCommitText: (id: string, text: string) => void;
+  onCommitCells: (id: string, cells: string[][]) => void;
   onOpen: (reference: string) => void;
 }
 
-const SHAPE_LABEL: Record<string, string> = { database: "Database", decision: "Decision", actor: "Actor", service: "Service", circle: "Circle", rect: "Box" };
+export function dashArray(dash: Dash | undefined, width: number): string | undefined {
+  if (dash === "dashed") return `${6 * width} ${4 * width}`;
+  if (dash === "dotted") return `0.1 ${3 * width}`;
+  return undefined;
+}
 
-export const BoardNode = memo(function BoardNode({ node: n, selected, editing, live, voting, onCommitText, onOpen }: Props) {
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|heic)$/i;
+
+function textStyle(n: CanvasNode, base: number): CSSProperties {
+  const s = n.style ?? {};
+  return {
+    fontSize: s.fontSize ?? base,
+    textAlign: s.align ?? undefined,
+    color: s.textColor ? colorOf(s.textColor) ?? s.textColor : undefined,
+    fontWeight: s.bold ? 500 : undefined,
+  };
+}
+
+export const BoardNode = memo(function BoardNode({ node: n, selected, editing, live, voting, onCommitText, onCommitCells, onOpen }: Props) {
   const color = colorOf(n.color);
   const text = n.type === "group" ? n.label ?? "" : n.text ?? "";
   const base = "absolute";
   const style = { left: n.x, top: n.y, width: n.width, height: n.height };
   const ring = selected ? "outline outline-1 outline-offset-2 outline-signal" : "";
+  const st = n.style ?? {};
+  const fill = st.fill && st.fill !== "none" ? colorOf(st.fill) ?? st.fill : null;
 
   if (n.type === "group") {
+    const stroke = st.stroke ? colorOf(st.stroke) ?? st.stroke : null;
     return (
-      <div data-id={n.id} className={`${base} border ${selected ? "border-signal" : "border-rule"}`} style={style}>
+      <div
+        data-id={n.id}
+        className={`${base} ${selected ? "border-signal" : stroke ? "" : "border-rule"}`}
+        style={{
+          ...style,
+          borderWidth: st.strokeWidth ?? 1,
+          borderStyle: st.dash === "dashed" ? "dashed" : st.dash === "dotted" ? "dotted" : "solid",
+          borderColor: selected ? undefined : stroke ?? undefined,
+          background: fill ? `color-mix(in srgb, ${fill} 10%, transparent)` : undefined,
+        }}
+      >
         <div className="absolute -top-7 left-0 flex max-w-full items-center gap-2 text-[14px] whitespace-nowrap">
           {color && <span aria-hidden="true" className="size-2 shrink-0" style={{ background: color }} />}
           {editing ? (
@@ -36,6 +71,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
           ) : (
             <span className={`truncate ${selected ? "text-bone" : "text-steel"}`}>{text || "Frame"}</span>
           )}
+          {n.locked && <span className="text-[11px] text-dim">locked</span>}
         </div>
       </div>
     );
@@ -50,14 +86,16 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
         style={{ ...style, borderTopColor: color ?? "#5E6570", background: `color-mix(in srgb, ${color ?? "#8A919C"} 9%, #0C0E11)` }}
       >
         {editing ? (
-          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 text-[15px] leading-snug text-bone" />
+          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-snug text-bone" style={textStyle(n, 15)} />
         ) : hidden ? (
           <span className="flex flex-1 items-center justify-center text-[13px] text-dim">Private until revealed</span>
         ) : (
-          <span className="flex-1 overflow-hidden text-[15px] leading-snug whitespace-pre-wrap text-bone">{text}</span>
+          <span className="flex-1 overflow-hidden leading-snug whitespace-pre-wrap text-bone" style={textStyle(n, 15)}>
+            {text}
+          </span>
         )}
         <span className="flex items-center justify-between font-mono text-[11px] text-steel">
-          <span className="truncate">{n.author ?? ""}</span>
+          <span className="truncate">{n.author ?? (n.tags?.length ? `#${n.tags.join(" #")}` : "")}</span>
           {(n.votes || voting) && <span className={n.votes ? "text-bone" : "text-dim"}>{"●".repeat(Math.min(n.votes ?? 0, 9)) || "vote"}{(n.votes ?? 0) > 9 ? ` ${n.votes}` : ""}</span>}
         </span>
       </div>
@@ -68,9 +106,9 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     return (
       <div data-id={n.id} className={`${base} ${selected ? ring : "hover:outline hover:outline-1 hover:outline-dashed hover:outline-rule"}`} style={style}>
         {editing ? (
-          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="h-full text-[16px] leading-snug text-bone" />
+          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="h-full leading-snug text-bone" style={textStyle(n, 16)} />
         ) : (
-          <div className="h-full overflow-hidden">
+          <div className="h-full overflow-hidden" style={textStyle(n, 16)}>
             <MarkdownView body={text || "Text"} transclusions={[]} onOpen={onOpen} />
           </div>
         )}
@@ -79,20 +117,86 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   }
 
   if (n.type === "shape") {
-    const kind = n.shape ?? "rect";
-    const stroke = selected ? "#38BDF8" : color ?? "#3A414C";
+    const def = shapeDef(n.shape);
+    const stroke = selected ? "#38BDF8" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#3A414C";
+    const sw = st.strokeWidth ?? 1;
+    const bg = st.fill === "none" ? "none" : fill ?? (color ? `color-mix(in srgb, ${color} 10%, #0C0E11)` : "#0C0E11");
+    const actor = n.shape === "actor";
     return (
-      <div data-id={n.id} className={`${base} flex items-center justify-center`} style={style}>
-        <ShapeOutline kind={kind} w={n.width} h={n.height} stroke={stroke} />
-        <div className="relative z-[1] flex max-w-[86%] flex-col items-center gap-0.5 text-center">
+      <div data-id={n.id} className={`${base} flex ${actor ? "items-end pb-0" : "items-center"} justify-center`} style={style}>
+        <svg className="absolute inset-0 overflow-visible" width={n.width} height={n.height} viewBox={`0 0 ${n.width} ${n.height}`} aria-hidden="true">
+          <path d={def.path(n.width, n.height)} fill={bg} stroke={stroke} strokeWidth={sw} strokeDasharray={dashArray(st.dash, sw)} strokeLinecap="round" strokeLinejoin="round" />
+          {def.detail && <path d={def.detail(n.width, n.height)} fill="none" stroke={stroke} strokeWidth={sw} />}
+        </svg>
+        <div className={`relative z-[1] flex max-w-[86%] flex-col items-center gap-0.5 text-center ${actor ? "translate-y-7" : ""}`} style={{ width: st.align && st.align !== "center" ? "86%" : undefined }}>
           {editing ? (
-            <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-[14px] text-bone" />
+            <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-bone" style={textStyle(n, 14)} />
           ) : (
-            <span className="text-[14px] leading-snug text-bone">{text || SHAPE_LABEL[kind]}</span>
+            <span className="w-full leading-snug whitespace-pre-wrap text-bone" style={textStyle(n, 14)}>
+              {text}
+            </span>
           )}
-          {kind !== "rect" && <span className="font-mono text-[10px] text-dim">{SHAPE_LABEL[kind] ?? kind}</span>}
         </div>
       </div>
+    );
+  }
+
+  if (n.type === "table") return <TableNode n={n} ring={ring} editing={editing} onCommit={(cells) => onCommitCells(n.id, cells)} />;
+
+  if (n.type === "icon") {
+    const Icon = ICONS[n.icon ?? ""] ?? null;
+    const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#F2F3F5";
+    const size = Math.max(16, Math.min(n.width, n.height - (text || editing ? 28 : 0)) * 0.8);
+    return (
+      <div data-id={n.id} className={`${base} flex flex-col items-center justify-start gap-1 ${ring}`} style={style}>
+        {Icon ? <Icon size={size} color={c} strokeWidth={st.strokeWidth ?? 1.5} aria-label={n.icon} /> : <span className="text-amber">{n.icon}</span>}
+        {editing ? (
+          <Editor initial={text} single onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-[13px] text-bone" />
+        ) : (
+          text && <span className="max-w-[160%] truncate text-center text-[13px] text-soft" style={textStyle(n, 13)}>{text}</span>
+        )}
+      </div>
+    );
+  }
+
+  if (n.type === "line") {
+    const pts = n.points ?? [];
+    const c = selected ? "#38BDF8" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#8A919C";
+    const sw = st.strokeWidth ?? 1.5;
+    const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join(" ");
+    const mid = pts.length ? pts[Math.floor((pts.length - 1) / 2)] : [0, 0];
+    const midB = pts.length ? pts[Math.ceil((pts.length - 1) / 2)] : [0, 0];
+    const mk = `line-${n.id}`;
+    return (
+      <svg data-id={n.id} className={`${base} overflow-visible`} style={{ ...style, pointerEvents: "none" }} viewBox={`0 0 ${n.width} ${n.height}`}>
+        <defs>
+          <marker id={mk} viewBox="0 0 8 8" refX="7" refY="4" markerWidth={8} markerHeight={8} orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+            <path d="M0 0 L8 4 L0 8 z" fill={c} />
+          </marker>
+        </defs>
+        <path d={d} fill="none" stroke="transparent" strokeWidth={14} style={{ pointerEvents: "stroke", cursor: "move" }} data-id={n.id} />
+        <path
+          d={d}
+          fill="none"
+          stroke={c}
+          strokeWidth={sw}
+          strokeDasharray={dashArray(st.dash, sw)}
+          strokeLinecap="round"
+          markerEnd={(n.toEnd ?? "arrow") === "arrow" ? `url(#${mk})` : undefined}
+          markerStart={n.fromEnd === "arrow" ? `url(#${mk})` : undefined}
+        />
+        {(text || editing) && (
+          <foreignObject x={(mid[0] + midB[0]) / 2 - 90} y={(mid[1] + midB[1]) / 2 - 14} width={180} height={28} style={{ pointerEvents: "all" }} data-id={n.id}>
+            {editing ? (
+              <Editor initial={text} single onDone={(t) => onCommitText(n.id, t)} className="h-full w-full border border-signal bg-void px-2 text-center text-[12px] text-bone" />
+            ) : (
+              <div className="flex h-full items-center justify-center">
+                <span className="bg-void px-2 text-[12px] text-steel">{text}</span>
+              </div>
+            )}
+          </foreignObject>
+        )}
+      </svg>
     );
   }
 
@@ -120,6 +224,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     );
   }
 
+  if (n.type === "file" && n.file && IMAGE.test(n.file)) return <ImageNode n={n} ring={ring} />;
   if (n.type === "file") return <FileCard n={n} style={style} ring={ring} onOpen={onOpen} />;
 
   if (n.type === "link") {
@@ -132,42 +237,101 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   }
 
   if (n.type === "ink") {
+    const sw = st.strokeWidth ?? 2;
     return (
       <svg data-id={n.id} className={`${base} overflow-visible ${ring}`} style={style} viewBox={`0 0 ${n.width} ${n.height}`}>
-        <path d={n.path ?? ""} fill="none" stroke={color ?? "#F2F3F5"} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={n.path ?? ""} fill="none" stroke={color ?? (st.stroke ? colorOf(st.stroke) ?? st.stroke : "#F2F3F5")} strokeWidth={sw} strokeDasharray={dashArray(st.dash, sw)} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }
   return null;
 });
 
-function ShapeOutline({ kind, w, h, stroke }: { kind: string; w: number; h: number; stroke: string }) {
-  const common = { fill: "#0C0E11", stroke, strokeWidth: 1, vectorEffect: "non-scaling-stroke" as const };
+function ImageNode({ n, ring }: { n: CanvasNode; ring: string }) {
+  const vault = useSlate((s) => s.info?.vault_path ?? "");
+  const [failed, setFailed] = useState(false);
   return (
-    <svg className="absolute inset-0 overflow-visible" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      {kind === "database" ? (
-        <>
-          <path d={`M0 10 A${w / 2} 10 0 0 1 ${w} 10 V${h - 10} A${w / 2} 10 0 0 1 0 ${h - 10} Z`} {...common} />
-          <path d={`M0 10 A${w / 2} 10 0 0 0 ${w} 10`} fill="none" stroke={stroke} strokeWidth={1} />
-        </>
-      ) : kind === "decision" ? (
-        <path d={`M${w / 2} 0 L${w} ${h / 2} L${w / 2} ${h} L0 ${h / 2} Z`} {...common} />
-      ) : kind === "actor" || kind === "circle" ? (
-        <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} {...common} />
-      ) : kind === "service" ? (
-        <>
-          <rect x={0} y={0} width={w} height={h} {...common} />
-          <path d={`M10 0 V${h} M${w - 10} 0 V${h}`} stroke={stroke} strokeWidth={1} />
-        </>
+    <div data-id={n.id} className={`absolute flex items-center justify-center bg-carbon ${ring}`} style={{ left: n.x, top: n.y, width: n.width, height: n.height }}>
+      {failed ? (
+        <span className="text-[13px] text-amber">Missing image {n.file}</span>
       ) : (
-        <rect x={0} y={0} width={w} height={h} {...common} />
+        <img src={assetUrl(vault, n.file!)} alt={n.label ?? n.file} draggable={false} onError={() => setFailed(true)} className="pointer-events-none h-full w-full object-contain" />
       )}
-    </svg>
+    </div>
+  );
+}
+
+/** Hairline grid; the first row is the header. Editing shows a field per cell (Tab moves on). */
+function TableNode({ n, ring, editing, onCommit }: { n: CanvasNode; ring: string; editing: boolean; onCommit: (cells: string[][]) => void }) {
+  const cells = n.cells?.length ? n.cells : [[""]];
+  const cols = Math.max(...cells.map((r) => r.length));
+  const [draft, setDraft] = useState(cells);
+  const committed = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editing) {
+      setDraft(cells);
+      committed.current = false;
+      window.setTimeout(() => rootRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(), 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+  const finish = () => {
+    if (committed.current) return;
+    committed.current = true;
+    onCommit(draft);
+  };
+  const st = n.style ?? {};
+  return (
+    <div
+      ref={rootRef}
+      data-id={n.id}
+      className={`absolute overflow-hidden border border-rule bg-carbon ${ring}`}
+      style={{ left: n.x, top: n.y, width: n.width, height: n.height, display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)" }}
+      onBlur={(e) => {
+        if (editing && !e.currentTarget.contains(e.relatedTarget as Node)) finish();
+      }}
+    >
+      {(editing ? draft : cells).flatMap((row, r) =>
+        Array.from({ length: cols }, (_, c) => {
+          const v = row[c] ?? "";
+          const head = r === 0;
+          const cls = `min-w-0 overflow-hidden border-line px-2.5 py-1.5 leading-snug ${c ? "border-l" : ""} ${r ? "border-t" : ""} ${head ? "bg-graphite text-bone" : "text-soft"}`;
+          return editing ? (
+            <textarea
+              key={`${r}-${c}`}
+              value={v}
+              onChange={(e) => setDraft(draft.map((rw, i) => (i === r ? Array.from({ length: cols }, (_, j) => (j === c ? e.target.value : rw[j] ?? "")) : rw)))}
+              onPointerDown={(e) => e.stopPropagation()}
+              onFocus={(e) => {
+                const t = e.currentTarget;
+                window.setTimeout(() => t.select(), 0);
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+                  e.preventDefault();
+                  finish();
+                }
+              }}
+              aria-label={`Cell ${r + 1}, ${c + 1}`}
+              spellCheck={false}
+              className={`${cls} selectable resize-none bg-transparent outline-none focus:bg-void`}
+              style={{ fontSize: st.fontSize ?? 13 }}
+            />
+          ) : (
+            <div key={`${r}-${c}`} className={`${cls} whitespace-pre-wrap`} style={{ fontSize: st.fontSize ?? 13 }}>
+              {v}
+            </div>
+          );
+        }),
+      )}
+    </div>
   );
 }
 
 /** A live card for a note, a section (`#Heading`) or a block (`#^id`). */
-function FileCard({ n, style, ring, onOpen }: { n: CanvasNode; style: React.CSSProperties; ring: string; onOpen: (r: string) => void }) {
+function FileCard({ n, style, ring, onOpen }: { n: CanvasNode; style: CSSProperties; ring: string; onOpen: (r: string) => void }) {
   const ref = `${n.file ?? ""}${n.subpath ?? ""}`;
   const [t, setT] = useState<Transclusion | null>(null);
   useEffect(() => {
@@ -197,7 +361,7 @@ function FileCard({ n, style, ring, onOpen }: { n: CanvasNode; style: React.CSSP
 }
 
 /** In-place text editor: ⏎ (single line) or ⌘⏎ / Esc / blur commits. */
-function Editor({ initial, onDone, className, single }: { initial: string; onDone: (t: string) => void; className: string; single?: boolean }) {
+function Editor({ initial, onDone, className, single, style }: { initial: string; onDone: (t: string) => void; className: string; single?: boolean; style?: CSSProperties }) {
   const [v, setV] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
@@ -227,6 +391,7 @@ function Editor({ initial, onDone, className, single }: { initial: string; onDon
       }}
       spellCheck={false}
       aria-label="Edit text"
+      style={style}
       className={`selectable resize-none bg-transparent outline-none ${single ? "w-64" : "w-full"} ${className}`}
     />
   );

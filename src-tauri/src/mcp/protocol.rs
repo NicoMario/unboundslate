@@ -167,7 +167,8 @@ impl McpServer {
                     { "uriTemplate": "slate://node/{id}", "name": "node", "title": "Node (Markdown)", "mimeType": "text/markdown",
                       "description": "Raw Markdown (frontmatter + body) of a note or task" },
                     { "uriTemplate": "slate://canvas/{id}/mermaid", "name": "canvas-mermaid", "title": "Canvas as Mermaid", "mimeType": "text/vnd.mermaid" },
-                    { "uriTemplate": "slate://canvas/{id}/topology", "name": "canvas-topology", "title": "Canvas topology", "mimeType": "application/json" }
+                    { "uriTemplate": "slate://canvas/{id}/topology", "name": "canvas-topology", "title": "Canvas topology", "mimeType": "application/json" },
+                    { "uriTemplate": "slate://canvas/{id}/markdown", "name": "canvas-markdown", "title": "Canvas described in Markdown", "mimeType": "text/markdown" }
                 ]}),
             ),
             "resources/read" => {
@@ -240,6 +241,7 @@ impl McpServer {
             let (_, topo) = self.vault().canvas_topology(canvas_id).map_err(|e| e.to_string())?;
             return Ok(match view {
                 "mermaid" => json!({ "uri": uri, "mimeType": "text/vnd.mermaid", "text": topo.mermaid }),
+                "markdown" => json!({ "uri": uri, "mimeType": "text/markdown", "text": topo.markdown }),
                 _ => json!({ "uri": uri, "mimeType": "application/json", "text": serde_json::to_string_pretty(&topo).unwrap_or_default() }),
             });
         }

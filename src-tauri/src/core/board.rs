@@ -53,6 +53,8 @@ fn frame(id: String, label: &str, x: f64, y: f64, w: f64, h: f64) -> CanvasNode 
         author: None,
         votes: None,
         tags: vec![],
+        cells: vec![],
+        icon: None,
         extra: BTreeMap::new(),
     }
 }

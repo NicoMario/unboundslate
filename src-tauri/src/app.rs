@@ -316,6 +316,23 @@ async fn install_semantic_model(app: AppHandle) -> CmdResult<SemanticStatus> {
     result.map_err(CoreError::Invalid)
 }
 
+/// Copy an image or PDF from disk into the vault's `assets/` (canvas image tool, drag and drop).
+#[tauri::command]
+fn import_asset(state: State<'_, SlateState>, path: String) -> CmdResult<String> {
+    let bytes = std::fs::read(&path)?;
+    state.vault().add_asset(&path, &bytes)
+}
+
+/// Store pasted image bytes (base64) in the vault's `assets/`.
+#[tauri::command]
+fn save_asset_bytes(state: State<'_, SlateState>, name: String, data: String) -> CmdResult<String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.trim())
+        .map_err(|e| CoreError::Invalid(format!("not base64: {e}")))?;
+    state.vault().add_asset(&name, &bytes)
+}
+
 /// Changes agents made, newest first (Agents screen).
 #[tauri::command]
 fn agent_activity(state: State<'_, SlateState>, limit: Option<usize>) -> CmdResult<Vec<ActionView>> {
@@ -613,6 +630,8 @@ pub fn run() {
             undo_agent_action,
             semantic_status,
             install_semantic_model,
+            import_asset,
+            save_asset_bytes,
             link_mention,
         ])
         .run(tauri::generate_context!())

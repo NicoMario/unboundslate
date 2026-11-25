@@ -558,6 +558,31 @@ impl Vault {
         }
     }
 
+    /// Store a binary asset (image, PDF, audio) under `assets/` with a free
+    /// name derived from `name`, index it (images are read by OCR) and
+    /// return its vault path.
+    pub fn add_asset(&self, name: &str, bytes: &[u8]) -> CoreResult<String> {
+        let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let (stem, ext) = file.rsplit_once('.').map_or((file, ""), |(a, b)| (a, b));
+        let ext = ext.to_ascii_lowercase();
+        if asset_type(Path::new(&format!("x.{ext}"))).is_none() {
+            return Err(CoreError::Invalid(format!("`{file}` is not an image, PDF or audio file")));
+        }
+        if bytes.len() > 100 * 1024 * 1024 {
+            return Err(CoreError::Invalid("files over 100 MB are not imported".into()));
+        }
+        let rel = self.unique_path("assets", if stem.trim().is_empty() { "image" } else { stem }, &format!(".{ext}"))?;
+        let abs = self.abs_path(&rel)?;
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = abs.with_extension(format!("{ext}.tmp"));
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, &abs)?;
+        self.index_file(&abs)?;
+        Ok(rel)
+    }
+
     /// Move a file into `.unboundslate/trash/<timestamp>/<rel>` and drop it
     /// from the index. Nothing is deleted, so the move can be undone with
     /// [`Vault::restore_file`]. Returns the trash path (vault-relative).

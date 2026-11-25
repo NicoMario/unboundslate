@@ -68,8 +68,10 @@ export interface Topology {
   title: string | null;
   clusters: { id: string; label: string; kind: string; parent: string | null; members: string[] }[];
   nodes: TopologyNode[];
-  edges: { from: string; to: string; label: string | null; directed: boolean }[];
+  edges: { from: string; to: string; label: string | null; directed: boolean; style?: string; drawn?: boolean }[];
   mermaid: string;
+  /** The board described in Markdown for language models. */
+  markdown: string;
 }
 
 export interface NodeContext {
@@ -264,7 +266,7 @@ export interface SavedAnnotations {
   updated_notes: string[];
 }
 
-export type CanvasNodeType = "text" | "file" | "link" | "group" | "sticky" | "shape" | "node_card" | "ink";
+export type CanvasNodeType = "text" | "file" | "link" | "group" | "sticky" | "shape" | "node_card" | "ink" | "table" | "icon" | "line";
 export type Side = "top" | "right" | "bottom" | "left";
 
 /** JSON Canvas 1.0 node plus UnboundSlate extensions; unknown keys are kept. */
@@ -290,7 +292,38 @@ export interface CanvasNode {
   hidden?: boolean;
   /** Ink: SVG path in node-local coordinates. */
   path?: string;
+  /** Table cells, row by row; the first row is the header. */
+  cells?: string[][];
+  /** Icon name (see board/icons.ts). */
+  icon?: string;
+  /** Line: points relative to x / y. */
+  points?: [number, number][];
+  fromEnd?: "none" | "arrow";
+  toEnd?: "none" | "arrow";
+  style?: NodeStyle;
+  locked?: boolean;
+  /** Template a frame belongs to (read by agents). */
+  template?: string;
   [key: string]: unknown;
+}
+
+export type Dash = "solid" | "dashed" | "dotted";
+
+export interface NodeStyle {
+  stroke?: string;
+  strokeWidth?: number;
+  dash?: Dash;
+  fill?: string;
+  textColor?: string;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+}
+
+export interface EdgeStyle {
+  dash?: Dash;
+  width?: number;
+  route?: "curved" | "straight" | "elbow";
 }
 
 export interface CanvasEdge {
@@ -303,6 +336,7 @@ export interface CanvasEdge {
   toEnd?: "none" | "arrow";
   label?: string;
   color?: string;
+  style?: EdgeStyle;
   [key: string]: unknown;
 }
 
@@ -473,6 +507,8 @@ export const api = {
   undoAgentAction: (id: string, force?: boolean) => invoke<AgentAction>("undo_agent_action", { id, force: force ?? null }),
   linkMention: (source: string, target: string) => invoke<NodeSummary | null>("link_mention", { source, target }),
   semanticStatus: () => invoke<SemanticStatus>("semantic_status"),
+  importAsset: (path: string) => invoke<string>("import_asset", { path }),
+  saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),
   installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
 };
 

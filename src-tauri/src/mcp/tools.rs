@@ -72,10 +72,10 @@ pub fn definitions() -> Value {
         {
             "name": "get_canvas_topology",
             "title": "Read a whiteboard as a graph",
-            "description": "Semantic topology of a .canvas.json whiteboard: frames/clusters with their members, labelled nodes (live cards resolved to note titles), directed edges with labels, and a valid Mermaid flowchart. Omit `ref` to list all canvases.",
+            "description": "Read a .canvas.json whiteboard. `markdown` (best for reasoning) describes it in reading order: frames with their position and items, tables as Markdown tables, icons, images, process charts as numbered flows with their branches (shape roles: start/end, decision, data store, ...), every connection with label and style, and votes. `json` is the semantic graph (clusters, nodes with role, bounds and table cells, edges incl. drawn arrows); `mermaid` a valid flowchart. Omit `ref` to list all canvases.",
             "inputSchema": {"type": "object", "properties": {
                 "ref": {"type": "string", "description": "Canvas id, path or title. Omit to list canvases."},
-                "format": {"type": "string", "enum": ["json", "mermaid", "both"], "default": "both"}
+                "format": {"type": "string", "enum": ["markdown", "json", "mermaid", "both"], "default": "both"}
             }},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -386,9 +386,13 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             let (node, topo) = vault.canvas_topology(&reference)?;
             match a.format.as_deref().unwrap_or("both") {
                 "mermaid" => Ok(json!({ "canvas": node, "mermaid": topo.mermaid })),
+                "markdown" => Ok(json!({ "canvas": node, "markdown": topo.markdown })),
                 "json" => {
                     let mut t = serde_json::to_value(&topo).map_err(|e| ToolError::Failed(e.to_string()))?;
-                    t.as_object_mut().map(|o| o.remove("mermaid"));
+                    if let Some(o) = t.as_object_mut() {
+                        o.remove("mermaid");
+                        o.remove("markdown");
+                    }
                     Ok(json!({ "canvas": node, "topology": t }))
                 }
                 "both" => Ok(json!({ "canvas": node, "topology": topo })),

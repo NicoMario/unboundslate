@@ -53,7 +53,8 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Knowledge graph:** local and global, filters, path search between two notes.
 - ✅ **Pages like Notion:** properties panel, templates with placeholders, foldable toggles, live database views and boards embedded in any page, and a Canvas tab on every page (Doc ↔ Canvas like AFFiNE).
 - ✅ **Block drag handles** and **related notes by meaning** next to backlinks and unlinked mentions.
-- 🛠️ Columns, list folding, graph time-lapse, OCR outside macOS.
+- ✅ **Notion & OneNote:** columns, foldable list items, database calendar and timeline views, two-way relations, notebooks → sections → pages, audio recording with timestamps ([docs/knowledge.md](docs/knowledge.md)).
+- 🛠️ Graph time-lapse, version history, inline comments, OCR outside macOS.
 
 ### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
 - ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.
@@ -63,7 +64,8 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Facilitation:** frames as slides (Present), timer, dot voting, private mode with reveal.
 - ✅ **Mural-style toolkit:** 17 shapes with process roles, connectors that snap (curved, straight, elbow), click a side dot for the next process step, free arrows, stroke width and dash, tables, 194 icons, images (paste, drop, OCR), 14 templates, smart guides, copy and paste.
 - ✅ **Boards in words:** agents get the board as Markdown (frames with positions, tables, numbered process flows with branches, every labelled connection), where Mural only exports PDF or HTML.
-- 🛠️ Real-time multi-user boards, Follow-me mode, comments and reactions, rotation, minimap, PDF/image export, web previews.
+- ✅ **Mural extras:** threaded comments, reactions, rotation, groups, minimap, export as PNG / SVG / vector PDF / Markdown ([docs/canvas.md](docs/canvas.md)).
+- 🛠️ Real-time multi-user boards and Follow-me mode, web previews.
 
 ### 🗃️ Databases on Markdown *(Notion + Trello)*
 - ✅ A note with `type: database` defines typed properties (select, multi-select, date, number, checkbox, person, relation, formula, rollup, files) and views (table, board, gallery, list) with filters and sorting; every row is a normal note with its values in the frontmatter. Boards move cards between columns by drag, cards show covers, tags and checklist progress. Agents use `query_database` and `upsert_row` ([docs/databases.md](docs/databases.md)).
@@ -74,10 +76,16 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Five views of one task set:** Outline (Client → Initiative → Epic → Story → Subtask with progress), Board (swimlanes, WIP limits), Gantt (critical path, dependency arrows, drag to reschedule), Table (filters, saved views) and a cross-client priority Matrix ([docs/work.md](docs/work.md)). Today is My Day.
 - ✅ **Quick capture anywhere:** `⌥Space` opens a capture line that understands dates, times, durations, @clients, priorities and #tags (parsed in Rust; agents use the same parser via MCP).
 - ✅ **Two-way GitHub Issues sync:** issues become task nodes per client; closing a task closes the issue. Token in the macOS Keychain.
-- 🛠️ Pull-request status, comments, creating issues from local tasks, working-day calendars and resource levelling.
+- ✅ **Trello & Jira:** board columns by any field, cards with covers, labels, checklists and story points, Gantt milestones, recurring tasks, no-code automation rules, pull-request status, issue comments, issues from local tasks ([docs/work-automation.md](docs/work-automation.md)).
+- 🛠️ GitHub App (personal token only), working-day calendars and resource levelling.
 
 ### 📅 True Two-Way Google Calendar Sync & Smart Time-Blocking
-- 🛠️ OAuth 2.0 PKCE with macOS Keychain, incremental `syncToken` sync, drag-and-drop time-blocking, smart schedule suggestions, meeting-note generator.
+- ✅ OAuth 2.0 PKCE with your own client ID, tokens in the macOS Keychain, several accounts and calendars, `syncToken` delta sync, offline queue and conflict merging; week and day view with drag-and-drop time-blocking; smart schedule (plan → Run → Undo); meeting notes whose checkboxes become client tasks ([docs/calendar.md](docs/calendar.md)).
+
+### 🔄 Encrypted Multi-Device Sync & Importers
+- ✅ End-to-end encrypted sync (XChaCha20-Poly1305, key in the Keychain) through a folder (iCloud, Dropbox, Syncthing), WebDAV, S3 or Git, with three-way merges and kept conflicts ([docs/sync.md](docs/sync.md)).
+- ✅ Importers for Trello, Jira, Miro, Mural, ICS calendars and Notion, with dry run and Undo ([docs/import.md](docs/import.md)).
+- 🛠️ Live co-editing, iPad app, signed and notarised builds.
 
 ---
 
@@ -147,12 +155,12 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 
 | Capability | Legacy Stack | UnboundSlate |
 | :--- | :--- | :--- |
-| **Networked Notes & Graph** | Obsidian | ◐ Editor, links, transclusion, graph · 🛠️ semantic search, outliner, live queries, templates, sync |
-| **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen, OCR & extraction · 🛠️ image annotation, audio, notebooks, iPad |
-| **Databases & Wiki** | Notion / Confluence | ◐ Databases on Markdown: typed properties, formulas, rollups, table / board / gallery / list · 🛠️ inline blocks, calendar view, comments, history, permissions |
-| **Infinite Whiteboard & Workshops** | Mural / Miro | ◐ Interactive canvas, Doc ↔ Canvas, auto-Mermaid · 🛠️ real-time collaboration, reactions |
-| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ◐ Five views, critical path, issue sync · 🛠️ PRs, recurrence, automations, custom columns, importers |
-| **2-Way Google Calendar & Time-Blocking** | Google Calendar | 🛠️ Planned |
+| **Networked Notes & Graph** | Obsidian | ✅ Editor, links, transclusion, graph, semantic search, templates, live queries, encrypted sync |
+| **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen, OCR, audio, notebooks · 🛠️ image annotation, iPad pen |
+| **Databases & Wiki** | Notion / Confluence | ◐ Databases with all views, formulas, rollups, relations, columns, templates · 🛠️ team spaces, permissions, comments, history |
+| **Infinite Whiteboard & Workshops** | Mural / Miro | ◐ Full toolkit, comments, export, boards described for agents · 🛠️ real-time multi-user, Follow-me |
+| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Five views, configurable board, milestones, recurrence, automations, PRs, importers |
+| **2-Way Google Calendar & Time-Blocking** | Google Calendar | ✅ Two-way sync, time-blocking, smart schedule, meeting notes · polling instead of push |
 | **AI Agent Readiness** | Fragmented APIs | ✅ Local MCP server: read and write everything, audit log with undo, schema, semantic search, OCR |
 
 ◐ = core built, gaps listed in [docs/parity.md](docs/parity.md).
@@ -186,9 +194,10 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] `get_schema` / `slate://schema`
   - [x] Semantic search: passages, `sqlite-vec`, EmbeddingGemma 300M on device
   - [x] OCR of handwriting and images with Apple Vision; one-click linking of unlinked mentions
-- [ ] **Phase 6 – Closing the Epic 1–3 gaps:** database view (typed columns, formulas, rollups), outliner folding, live queries, templates, recurrence, triggers, pull requests, importers (Trello, Jira, Miro, ICS)
-- [ ] **Phase 7 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions, meeting notes
-- [ ] **Phase 8 – Multi-device sync:** CRDT, end-to-end encryption, WebDAV / S3 / Git backends, real-time boards
+- [x] **Phase 6 – Closing the Epic 1–3 gaps:** Mural toolkit and boards in words, databases (Notion/Trello), Notion/AFFiNE pages, Mural extras, Trello/Jira work and automations, Notion/OneNote extras, importers ([docs/parity.md](docs/parity.md))
+- [x] **Phase 7 – Two-Way Google Calendar & Smart Time-Blocking** ([docs/calendar.md](docs/calendar.md))
+- [x] **Phase 8 – Multi-device sync:** end-to-end encrypted, folder / WebDAV / S3 / Git ([docs/sync.md](docs/sync.md))
+- [ ] **Next:** real-time co-editing (relay), team spaces and permissions, version history, iPad companion, signed builds, GitHub App
 
 ---
 

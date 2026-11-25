@@ -39,6 +39,8 @@ pub mod checklist;
 pub mod recurrence;
 // --- sync ---
 pub mod sync;
+// --- calendar ---
+pub mod gcal;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

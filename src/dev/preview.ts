@@ -10,6 +10,8 @@ import samplePdf from "./acme-rfp.pdf?url";
 import { plan } from "../lib/planner";
 // --- work (Trello/Jira) ---
 import { workMock } from "./preview-work";
+// --- calendar ---
+import { calendarMock } from "./calendarMock";
 
 type Any = Record<string, any>;
 const fx = fixtures as unknown as Any;
@@ -135,6 +137,9 @@ mockWindows("main");
 mockIPC((cmd, args) => {
   const a = (args ?? {}) as Any;
   if (cmd.startsWith("plugin:event|")) return 0;
+  // --- calendar ---
+  const cal = calendarMock(cmd, a, fx, blocksFor);
+  if (cal !== undefined) return cal;
   switch (cmd) {
     case "get_app_info":
       return {

@@ -42,6 +42,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     "upsert_automation",
     // --- sync ---
     "resolve_conflict",
+    // --- calendar ---
+    "schedule_task",
 ];
 
 /// Tool catalogue (`tools/list`).
@@ -60,7 +62,7 @@ pub fn definitions() -> Value {
     });
     search_props.as_object_mut().unwrap().extend(filters.as_object().unwrap().clone());
 
-    json!([
+    let mut defs = json!([
         {
             "name": "search_nodes",
             "title": "Search the vault",
@@ -408,7 +410,12 @@ pub fn definitions() -> Value {
             }, "required": ["source"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
-    ])
+    ]);
+    // --- calendar ---
+    if let Some(list) = defs.as_array_mut() {
+        list.extend(crate::core::gcal::tools::definitions());
+    }
+    defs
 }
 
 #[derive(Deserialize)]
@@ -820,6 +827,15 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             let mut v = to_value(&p)?;
             v["total_files"] = json!(total);
             Ok(v)
+        }
+        // --- calendar ---
+        n if crate::core::gcal::tools::NAMES.contains(&n) => {
+            let (value, action) = crate::core::gcal::tools::call(vault, n, arguments, agent)?.ok_or_else(|| ToolError::UnknownTool(n.to_string()))?;
+            if crate::core::gcal::tools::WRITE.contains(&n) {
+                logged(value, action)
+            } else {
+                Ok(value)
+            }
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }

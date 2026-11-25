@@ -25,12 +25,12 @@ flowchart LR
 | 1.1 | Markdown + strictly typed YAML frontmatter | ✅ | `core/node.rs`, unknown keys kept |
 | 1.1 | `.canvas.json` with topology and Mermaid | ✅ | `core/canvas.rs` |
 | 1.1 | `/assets` with non-destructive overlays | ✅ | `*.annotations.json` next to the asset |
-| 1.2 | One object, many views, all update together | ◐ | Board, outline, Gantt, table, canvas cards and GitHub update from the file; the calendar time block does not (Epic 4) |
+| 1.2 | One object, many views, all update together | ✅ | Board, outline, Gantt, table, canvas cards, GitHub and calendar events update from the file ([calendar.md](calendar.md)) |
 | 1.3 | MCP server stdio + SSE, REST, CLI | ✅ | `src/mcp`, `cli.rs` |
 | 1.3 | Agent tools for reading | ✅ | `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `list_client_priorities`, `get_work_plan`, `get_vault_overview` |
 | 1.3 | Agents can change everything they can read | ✅ | `write_note`, `link_nodes`, `edit_canvas`, `annotate_pdf`, `get_schema`, audit log with undo ([ai-readiness.md](ai-readiness.md)) |
-| 1.4 | CRDT multi-device sync | ✗ | |
-| 1.4 | Sync backends: E2E cloud, WebDAV, S3, Git, self-hosted | ✗ | |
+| 1.4 | CRDT multi-device sync | ◐ | Version vectors and three-way merges per line, key, canvas element and annotation, deliberately without a CRDT library; both versions are kept on conflict; no live co-editing ([sync.md](sync.md)) |
+| 1.4 | Sync backends: E2E cloud, WebDAV, S3, Git, self-hosted | ◐ | End-to-end encrypted folder (iCloud, Dropbox, Syncthing, USB), WebDAV, S3 and Git; no hosted sync server |
 
 ### Epic 1: Knowledge (Obsidian, OneNote, Confluence)
 
@@ -39,7 +39,7 @@ flowchart LR
 | E1.1 | WYSIWYG live preview, full Markdown compatibility | ✅ | TipTap, byte-exact round trip |
 | E1.1 | Block ids and `![[Note#^id]]` live transclusion | ✅ | |
 | E1.1 | Callouts, LaTeX, syntax highlighting | ✅ | lowlight "common" set (~35 languages, not 150+) |
-| E1.1 | Foldable outliner lists | ◐ | Foldable toggles (Obsidian callout syntax); list items themselves do not fold yet |
+| E1.1 | Foldable outliner lists | ✅ | List items fold (state in `.unboundslate/folds.json`, the Markdown stays clean) plus foldable toggles |
 | E1.1 | Live database queries with a visual filter UI (Dataview) | ✅ | Databases over folders, types, clients or tags with a filter UI, embedded live in any page with `![[Database#View]]` ([databases.md](databases.md)) |
 | E1.2 | Wiki links with autocomplete | ✅ | |
 | E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes); plus "Related by meaning" for notes that never mention each other |
@@ -53,10 +53,10 @@ flowchart LR
 | E1.3 | Text callouts on the page | ◐ | Notes are anchored to a point; free text boxes are missing |
 | E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
 | E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux, scanned PDFs without text layer not read |
-| E1.3 | Notebook → section group → section → page → subpage | ◐ | The OneNote importer keeps the hierarchy as folders; there is no notebook navigation |
+| E1.3 | Notebook → section group → section → page → subpage | ✅ | Notebooks view: folders as notebooks and sections, drag pages between sections |
 | E1.3 | Free text containers anywhere on a page | ◐ | Through the page's Canvas tab, not in the text view |
 | E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |
-| E1.3 | Time-synced audio recordings | ✗ | |
+| E1.3 | Time-synced audio recordings | ✅ | `/record`, timestamps that seek the recording; no transcription |
 | E1.4 | Team spaces, roles and permissions | ✗ | |
 | E1.4 | Inline comments | ✗ | |
 | E1.4 | Version history with visual diff | ✗ | Undo and trash only |
@@ -70,8 +70,8 @@ flowchart LR
 | E2.1 | One-click toggle Doc ↔ Canvas on the same data | ✅ | Canvas tab in every page |
 | E2.1 | Headings to frames, cards back into the document | ✅ | `core/board.rs` |
 | E2.2 | Stickies in colours and sizes | ✅ | |
-| E2.2 | Author shown on stickies | ◐ | Field shown, not filled automatically |
-| E2.2 | Emoji reactions, tagging | ✗ | |
+| E2.2 | Author shown on stickies | ✅ | Filled from the display name |
+| E2.2 | Emoji reactions, tagging | ✅ | Monochrome reactions (+1, ✓, ?, !) and sticky tags, read by agents |
 | E2.2 | Automatic clustering by colour, tag or frame | ◐ | Clusters exist in the topology for agents; no clustering action |
 | E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
 | E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 14 templates, tables, 194 icons, images via paste / drop / picker with OCR |
@@ -84,7 +84,7 @@ flowchart LR
 | E2.4 | Live notes and tasks on the board | ✅ | |
 | E2.4 | GitHub issues, PDF pages, web previews on the board | ◐ | Issues as task cards; PDF pages and web previews are missing |
 | E2.x | Real-time multi-user editing | ✗ | |
-| E2.x | Comments, reactions, rotation, minimap, PDF/image export | ✗ | |
+| E2.x | Comments, reactions, rotation, minimap, PDF/image export | ✅ | Comments with threads, reactions, rotation, groups, minimap, PNG / SVG / vector PDF / Markdown export ([canvas.md](canvas.md)) |
 
 ### Epic 3: Work (Jira, Linear, Trello, GitHub)
 
@@ -92,30 +92,30 @@ flowchart LR
 | --- | --- | --- | --- |
 | E3.1 | `client` on every node, global client switcher | ✅ | |
 | E3.1 | Weighted priority score, cross-client matrix | ✅ | |
-| E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ◐ | Task board: fixed status columns. Database boards: columns by any select property, cards with covers, tags and checklists |
-| E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ◐ | No story points field |
+| E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ✅ | Columns by status (editable), priority, client, assignee, tag or any field; Trello cards with cover, labels, checklist, points, PR ([work-automation.md](work-automation.md)) |
+| E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ✅ | Story points with roll-up |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
-| E3.2 | Gantt milestones | ✗ | |
-| E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups and saved views; the task table itself still has fixed columns |
-| E3.2 | My Day with tasks, due items and today's calendar | ◐ | Calendar events are missing until Epic 4 |
+| E3.2 | Gantt milestones | ✅ | Diamonds, part of the critical path |
+| E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups, calendar and timeline views and two-way relations; the task table itself still has fixed columns |
+| E3.2 | My Day with tasks, due items and today's calendar | ✅ | Calendar events appear in Today |
 | E3.3 | GitHub issues two-way (title, body, labels, assignee, milestone) | ✅ | |
-| E3.3 | Linked pull-request status | ✗ | |
-| E3.3 | Create issues from local tasks, comments | ✗ | |
+| E3.3 | Linked pull-request status | ✅ |  |
+| E3.3 | Create issues from local tasks, comments | ✅ | Comments pulled into the note; Create issue from the Inspector |
 | E3.3 | GitHub App | ✗ | Personal access token only |
 | E3.4 | ⌥Space with natural language | ✅ | |
-| E3.4 | Recurrence (calendar and completion based) | ✗ | |
-| E3.4 | No-code trigger rules | ✗ | |
+| E3.4 | Recurrence (calendar and completion based) | ✅ | Calendar and completion based, undoable |
+| E3.4 | No-code trigger rules | ✅ | Rules file, UI, MCP, undo |
 
 ### Epic 4: Calendar
 
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
-| E4.1 | OAuth 2.0 PKCE, Keychain, push notifications, `syncToken` | ✗ | |
-| E4.1 | Several accounts and calendars | ✗ | |
-| E4.1 | Field parity, offline queue, conflicts | ✗ | |
-| E4.2 | Drag & drop time-blocking | ✗ | The calendar is a read-only day view of local time blocks |
-| E4.2 | Smart schedule | ✗ | |
-| E4.3 | Meeting notes from events, checkboxes become tasks | ✗ | |
+| E4.1 | OAuth 2.0 PKCE, Keychain, push notifications, `syncToken` | ◐ | PKCE with loopback, Keychain, syncToken delta sync; no push notifications (a local app has no public URL), polling every 5 min and on focus instead ([calendar.md](calendar.md)) |
+| E4.1 | Several accounts and calendars | ✅ |  |
+| E4.1 | Field parity, offline queue, conflicts | ✅ | Recurrence rules of a series cannot be edited from the vault |
+| E4.2 | Drag & drop time-blocking | ✅ |  |
+| E4.2 | Smart schedule | ✅ | Plan → Run → Undo |
+| E4.3 | Meeting notes from events, checkboxes become tasks | ✅ | Task extraction runs in the desktop app, not the headless server |
 
 ### Non-functional requirements
 
@@ -127,12 +127,13 @@ flowchart LR
 | Apple Silicon build, Keychain, global shortcut | ✅ | |
 | Trackpad gestures | ✅ | Pinch and two-finger pan on the canvas |
 | iOS / iPadOS companion | ✗ | |
-| Offline first | ◐ | Everything runs offline; there is no queue because there is no sync yet |
-| E2E encryption for sync | ✗ | |
+| Offline first | ✅ | Changes made offline are queued and synced on reconnect (sync and calendar) |
+| E2E encryption for sync | ✅ | XChaCha20-Poly1305, Argon2id or recovery key, key in the Keychain, encrypted paths |
 | No telemetry | ✅ | |
 | Importers: Obsidian | ✅ | |
 | Importers: OneNote incl. handwriting and PDFs | ◐ | HTML export with hierarchy and attachments; no handwriting, no Graph API |
-| Importers: Mural / Miro, Jira / Trello, ICS | ✗ | |
+| Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
+| Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
 | Signed and notarised app | ✗ | |
 
 ### Tools outside the specification

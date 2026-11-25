@@ -1264,7 +1264,9 @@ impl Vault {
                 "database_views": "views also have kind calendar (date_by: the date property) and timeline (date_by start, end_by end); query_database returns them as a table in date order",
                 "two_way_relations": "a relation property with `database` (target database) and `inverse` (relation key there) is two-way: upsert_row on either side updates the other side's frontmatter",
                 "row_pages": "get_page_state returns the database a page is a row of, with its computed values"
-            }
+            },
+            // --- calendar ---
+            "calendar": crate::core::gcal::tools::schema()
         }))
     }
 }

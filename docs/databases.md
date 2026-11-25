@@ -23,7 +23,7 @@ flowchart LR
 A database is a note with `type: database`. Its frontmatter holds:
 
 - **`properties`:** key, name, type and options.
-- **`views`:** table, board, gallery or list, each with filter, sort, group and the visible columns.
+- **`views`:** table, board, gallery, list, calendar or timeline, each with filter, sort, group, the visible columns and (calendar, timeline) the date properties.
 - **`source`:** where its rows are. By default this is a folder named like the database next to it. It can also be every note of a type, client or tag.
 
 Every row is an ordinary Markdown note whose frontmatter carries the values, so a deal can be linked, embedded, put on a canvas and edited like any page. Nothing is locked in a database format, and agents read the same files.
@@ -53,6 +53,50 @@ views:
 - **New row** adds a note in the database's folder; clicking a title opens it.
 - **Copy for an AI** copies the view as a Markdown table.
 
+### Calendar and timeline views
+
+**Before.** A database could be read as a table, board, gallery or list. Dates were cells; there was no way to see rows on a month or as bars over time, so a content calendar or a deal timeline still needed another tool.
+
+**Now.** **+ View → Calendar** or **Timeline**.
+
+- **Calendar:** a month grid (Monday first) with every row on the day of its date property (**Date** in the toolbar picks it; the first date property is the default). Drag a row to another day to change the date (a time of day like `T09:30` is kept), **+** on a day adds a row with that date, rows without a date are listed below the grid and can be dragged onto a day. ‹ › and **Today** move between months.
+- **Timeline:** one lane per row with a bar from **Start** to **End** (two date properties; without an end, bars are one day long). Drag a bar to move both dates, drag its left or right edge to change one. A click in the lane of an undated row places it on that day. Today is a Signal line; the view opens with today in sight.
+- Stored in the view: `{ name: Calendar, kind: calendar, date_by: due_date }` and `{ name: Timeline, kind: timeline, date_by: start_date, end_by: due_date }`.
+- **For agents** `query_database` returns these views as one table in date order: `| Date | Title | … |` for the calendar and `| Start | End | Days | Title | … |` for the timeline, undated rows last as “No date”. Embed one in a page with `![[Deals#Calendar]]`.
+
+### Two-way relations
+
+**Before.** A relation was a list of titles in one note's frontmatter. The other side knew nothing about it, so "which deal is this task for?" had to be kept by hand in two places.
+
+**Now.** In a relation's column menu choose the related database (**Rows of …**) and tick **Two-way**. The relation gets `database` and `inverse`:
+
+```yaml
+- { key: tasks, name: Tasks, type: relation, database: db-tasks, inverse: project_of }
+```
+
+```mermaid
+sequenceDiagram
+    participant U as Table cell, row page or upsert_row
+    participant C as set_row_values
+    participant A as Project “Launch”
+    participant B as Task “Ship it”
+    U->>C: tasks = [Write spec, Ship it]
+    C->>A: write tasks
+    C->>C: added = Ship it, removed = –
+    C->>B: project_of += Launch (raw write, no echo)
+    Note over A,B: Rollups over tasks see the new list at once
+```
+
+- Saving the schema creates the inverse property in the related database when it is missing (named after this database) and mirrors the values that already exist, as Notion does when a relation becomes two-way.
+- Setting either side updates the other; removing a related row removes this row on the other side. Lists keep their style: if the other side writes `[[links]]`, the new entry is a `[[link]]` too. Self-relations in one database (`blocks` ↔ `blocked_by`) work the same way.
+- Without `database`, `inverse` still works on any notes (the demo: **Deals → Delivery** ↔ the task's `deal`).
+- Rollups follow relations as before, so a rollup over a two-way relation is right on both sides.
+- Every write of a sync happens inside the same logged agent action, so `undo_agent_change` reverts both sides together.
+
+### Rows are pages
+
+A row note opens with **Properties · <database>** expanded: the database's properties with the table's typed editors, computed formulas and rollups, then the note's other frontmatter. `database_row(note)` (and `get_page_state` for agents) returns the database, schema and computed values of a page.
+
 ### Formulas and rollups
 
 - **Formulas** support:
@@ -80,9 +124,10 @@ views:
 ## Watch out for
 
 - **Not yet like Notion:**
-  - a calendar or timeline view of a database
-  - relations that are kept two-way automatically
   - drag to reorder rows or columns, column widths
+  - week and day calendars, timeline dependencies and grouping into swimlanes (the Work screen's Gantt has dependencies)
+  - relation suggestions limited to the related database's rows (all note titles are suggested)
+  - renaming a row does not rename it in the other side's relation list; the title in the list goes stale until it is set again
   - page templates per database
   - sub-items, and database-level permissions
 - **Not yet like Trello:**
@@ -97,4 +142,5 @@ views:
 - Notion databases, properties, views, formulas and rollups as the reference for the feature set: https://www.notion.com/help/intro-to-databases and https://www.notion.com/help/formulas
 - Trello cards, lists, labels, checklists and covers: https://support.atlassian.com/trello/docs/
 - Obsidian frontmatter properties (values in YAML so other tools keep working): https://help.obsidian.md/properties
+- Notion calendar and timeline views, two-way relations (reference for the behaviour): https://www.notion.com/help/calendars, https://www.notion.com/help/timelines, https://www.notion.com/help/relations-and-rollups
 - No studies or YouTube videos were used.

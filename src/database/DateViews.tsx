@@ -1,7 +1,7 @@
 // Calendar and timeline views of a database (Notion). Rows sit on the
 // days of a date property; dragging a row changes that date in the row's
 // frontmatter. The timeline draws a bar from a start to an end date.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DbRow } from "../lib/api";
 import { TextAction } from "../components/ui";
 import { addDays, dayOf, daysBetween, dragSpan, isoDay, monthGrid, parseDay, spanOf, timelineRange, withDay, type Span } from "./dates";
@@ -193,6 +193,15 @@ export function TimelineView({ rows, dateBy, endBy, onOpen, onSet, color }: Prop
   const days = useMemo(() => Array.from({ length: range.days }, (_, i) => addDays(range.start, i)), [range]);
   const [drag, setDrag] = useState<{ id: string; mode: "move" | "start" | "end"; x: number; delta: number } | null>(null);
   const moved = useRef(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Keep today in view when the range starts much earlier.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const at = daysBetween(range.start, today);
+    const right = 240 + (at + 8) * DAY_W;
+    if (right > el.clientWidth) el.scrollLeft = right - el.clientWidth;
+  }, [range.start, today]);
 
   if (!dateBy) return <p className="text-steel">This database has no date property. Add a Date property for the start (and one for the end) to draw a timeline.</p>;
 
@@ -230,7 +239,7 @@ export function TimelineView({ rows, dateBy, endBy, onOpen, onSet, color }: Prop
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto border-t border-line" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+      <div ref={scroller} className="overflow-x-auto border-t border-line" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
         <div className="relative" style={{ width: 240 + days.length * DAY_W }}>
           <div className="sticky top-0 flex border-b border-line">
             <span className="sticky left-0 z-10 w-[240px] shrink-0 bg-void" />

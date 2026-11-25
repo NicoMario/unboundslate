@@ -512,9 +512,12 @@ textarea.math-source {
 .columns-block {
   margin: 0 0 16px;
 }
-.columns-row {
+/* React node views put the content in a nested element. */
+.columns-row,
+.columns-row > [data-node-view-content-react] {
   display: flex;
   align-items: stretch;
+  width: 100%;
 }
 .editor .column {
   box-sizing: border-box;
@@ -570,7 +573,7 @@ textarea.math-source {
   width: 16px;
   color: var(--color-dim);
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 14px;
   line-height: inherit;
   text-align: center;
   user-select: none;

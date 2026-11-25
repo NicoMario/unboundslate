@@ -1227,6 +1227,16 @@ impl Vault {
                 "tools": ["write_note", "upsert_task", "quick_capture", "link_nodes", "edit_canvas", "annotate_pdf", "upsert_row"],
                 "dry_run": "every write tool accepts dry_run: true and returns the diff or the resulting topology without writing",
                 "undo": "every write is logged; get_agent_activity lists it and undo_agent_change reverts it. People see the same log in the app under Agents."
+            },
+            // --- pages (Notion/OneNote) ---
+            "pages": {
+                "columns": "side-by-side columns are Pandoc/Quarto fenced divs: a line `:::: {.columns}`, then per column `::: {.column width=\"50%\"}` … `:::`, closed by `::::`. Read the columns in order; write the same syntax to make columns.",
+                "audio": "recordings are assets (assets/*.m4a or *.webm) embedded with ![[assets/x.m4a]]; a line like `[00:03:12]` after it is a timestamp into the recording above it",
+                "folded_lists": "folding list items is view state in .unboundslate/folds.json (get_page_state); the Markdown always contains every item",
+                "notebooks": "top-level folders are notebooks, their subfolders sections, the notes pages; move_note moves a page between sections and rewrites path links",
+                "database_views": "views also have kind calendar (date_by: the date property) and timeline (date_by start, end_by end); query_database returns them as a table in date order",
+                "two_way_relations": "a relation property with `database` (target database) and `inverse` (relation key there) is two-way: upsert_row on either side updates the other side's frontmatter",
+                "row_pages": "get_page_state returns the database a page is a row of, with its computed values"
             }
         }))
     }

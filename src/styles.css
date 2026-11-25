@@ -506,3 +506,114 @@ textarea.math-source {
 .drag-handle:hover {
   color: var(--color-bone);
 }
+
+/* --- pages (Notion/OneNote) --- */
+/* Columns side by side: hairlines between columns, a drag line to resize. */
+.columns-block {
+  margin: 0 0 16px;
+}
+.columns-row {
+  display: flex;
+  align-items: stretch;
+}
+.editor .column {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 2px 18px;
+}
+.editor .column:first-child {
+  padding-left: 0;
+}
+.editor .column:last-child {
+  padding-right: 0;
+}
+.editor .column + .column {
+  border-left: 1px solid var(--color-line);
+}
+.editor .column > :last-child {
+  margin-bottom: 0;
+}
+.column-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  z-index: 2;
+}
+.column-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+}
+.column-handle:hover::after,
+.is-resizing-columns .column-handle::after {
+  background: var(--color-signal);
+}
+.is-resizing-columns {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* Foldable list items: a chevron left of the bullet, children hidden when folded. */
+.editor li.has-children {
+  position: relative;
+}
+.fold-toggle {
+  position: absolute;
+  left: -38px;
+  top: 0;
+  width: 16px;
+  color: var(--color-dim);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: inherit;
+  text-align: center;
+  user-select: none;
+  opacity: 0;
+}
+.editor li.has-children:hover > .fold-toggle,
+.editor li.has-children:hover > div > .fold-toggle,
+.fold-toggle.is-folded {
+  opacity: 1;
+}
+.fold-toggle:hover {
+  color: var(--color-bone);
+}
+.fold-toggle.is-folded {
+  color: var(--color-steel);
+}
+.editor li.is-folded > ul,
+.editor li.is-folded > ol,
+.editor li.is-folded > div > ul,
+.editor li.is-folded > div > ol {
+  display: none;
+}
+.editor li.is-folded > p::after,
+.editor li.is-folded > div > p::after {
+  content: " …";
+  color: var(--color-steel);
+}
+
+/* Audio notes: the player and clickable timestamps. */
+.audio-player {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: 36px;
+  color-scheme: dark;
+}
+.editor .audio-stamp {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--color-signal);
+  cursor: pointer;
+}
+.editor .audio-stamp:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

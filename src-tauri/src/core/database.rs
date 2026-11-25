@@ -1,7 +1,8 @@
 //! Databases (Notion / Trello style) on plain Markdown.
 //!
 //! A database is a note with `type: database`. Its frontmatter holds the
-//! schema (`properties`), the `views` (table, board, gallery, list) and the
+//! schema (`properties`), the `views` (table, board, gallery, list,
+//! calendar, timeline) and the
 //! `source` of its rows. Every row is an ordinary `.md` note whose
 //! frontmatter carries the values, so rows can be linked, embedded, edited
 //! anywhere and read by agents without an export. Formulas and rollups are
@@ -72,6 +73,13 @@ pub struct Property {
     /// Number format: number, euro, dollar, percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
+    /// Relation: the database its targets are rows of (id, title or path) ...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
+    /// ... and the relation property on the targets that mirrors this one.
+    /// Set, the relation is two-way: changing one side updates the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inverse: Option<String>,
 }
 
 fn text_type() -> String {
@@ -97,7 +105,7 @@ pub struct Sort {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct View {
     pub name: String,
-    /// table, board, gallery, list
+    /// table, board, gallery, list, calendar, timeline
     #[serde(default = "table_kind")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -109,7 +117,15 @@ pub struct View {
     /// Visible properties in order (all when empty).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<String>,
+    /// Calendar and timeline: the date property that places a row (its start).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_by: Option<String>,
+    /// Timeline: the date property where a bar ends (one day long when unset or empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_by: Option<String>,
 }
+
+pub const VIEW_KINDS: &[&str] = &["table", "board", "gallery", "list", "calendar", "timeline"];
 
 fn table_kind() -> String {
     "table".into()
@@ -154,6 +170,15 @@ pub struct DatabaseResult {
     /// The view as a Markdown table (for agents).
     pub markdown: String,
     /// Formula errors by property key.
+    pub errors: BTreeMap<String, String>,
+}
+
+/// A note seen as a row of its database (the page properties panel).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RowContext {
+    pub database: NodeSummary,
+    pub def: DatabaseDef,
+    pub row: Row,
     pub errors: BTreeMap<String, String>,
 }
 
@@ -278,15 +303,9 @@ impl Vault {
         Ok((summary, def))
     }
 
-    /// Rows, computed values, the chosen view (by name or the first) applied.
-    pub fn query_database(&self, reference: &str, view: Option<&str>, extra_filter: &[Filter], limit: Option<usize>) -> CoreResult<DatabaseResult> {
-        let (db, def) = self.database_def(reference)?;
-        let mut v = match view {
-            Some(name) => def.views.iter().find(|x| x.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| CoreError::NotFound(format!("view `{name}`")))?,
-            None => def.views[0].clone(),
-        };
-        v.filter.extend(extra_filter.iter().cloned());
-
+    /// Rows with stored and computed values (formulas, rollups, checklists,
+    /// covers). `only` restricts the result to one row id.
+    fn compute_rows(&self, db: &NodeSummary, def: &DatabaseDef, only: Option<&str>) -> CoreResult<(Vec<Row>, BTreeMap<String, String>)> {
         let all = self.index.markdown_with_frontmatter()?;
         let checks = self.index.checkbox_counts()?;
         let by_ref: HashMap<String, usize> = all
@@ -294,15 +313,6 @@ impl Vault {
             .enumerate()
             .flat_map(|(i, (s, _))| [(s.id.clone(), i), (s.title.to_lowercase(), i), (s.path.clone(), i)])
             .collect();
-        let src = &def.source;
-        let in_source = |s: &NodeSummary| {
-            s.id != db.id
-                && s.node_type != "database"
-                && src.folder.as_deref().is_none_or(|f| s.path.starts_with(&format!("{}/", f.trim_matches('/'))))
-                && src.node_type.as_deref().is_none_or(|t| s.node_type.eq_ignore_ascii_case(t))
-                && src.client.as_deref().is_none_or(|c| s.client.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c)))
-                && src.tag.as_deref().is_none_or(|t| s.tags.iter().any(|x| x.eq_ignore_ascii_case(t.trim_start_matches('#'))))
-        };
         let today = chrono::Local::now().date_naive();
         let mut errors = BTreeMap::new();
         let formulas: Vec<(&Property, Result<Formula, String>)> =
@@ -317,7 +327,7 @@ impl Vault {
         };
 
         let mut rows: Vec<Row> = Vec::new();
-        for (s, fm) in all.iter().filter(|(s, _)| in_source(s)) {
+        for (s, fm) in all.iter().filter(|(s, _)| only.is_none_or(|o| o == s.id) && in_source(db, &def.source, s)) {
             let mut values = BTreeMap::new();
             for p in &def.properties {
                 let val = match p.kind.as_str() {
@@ -384,6 +394,29 @@ impl Vault {
                 .and_then(|f| if f.contains('/') { Some(f) } else { self.index.resolve(&f).ok().flatten().map(|n| n.path) });
             rows.push(Row { id: s.id.clone(), path: s.path.clone(), title: s.title.clone(), values, checklist: checks.get(&s.id).copied(), cover });
         }
+        Ok((rows, errors))
+    }
+
+    /// Rows, computed values, the chosen view (by name or the first) applied.
+    pub fn query_database(&self, reference: &str, view: Option<&str>, extra_filter: &[Filter], limit: Option<usize>) -> CoreResult<DatabaseResult> {
+        let (db, def) = self.database_def(reference)?;
+        let mut v = match view {
+            Some(name) => def.views.iter().find(|x| x.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| CoreError::NotFound(format!("view `{name}`")))?,
+            None => def.views[0].clone(),
+        };
+        v.filter.extend(extra_filter.iter().cloned());
+        // Calendar and timeline need a date: the first date property unless chosen.
+        if matches!(v.kind.as_str(), "calendar" | "timeline") {
+            let dates: Vec<&str> = def.properties.iter().filter(|p| p.kind == "date").map(|p| p.key.as_str()).collect();
+            if v.date_by.is_none() {
+                v.date_by = dates.first().map(|s| s.to_string());
+            }
+            if v.kind == "timeline" && v.end_by.is_none() {
+                v.end_by = dates.iter().find(|d| Some(**d) != v.date_by.as_deref()).map(|s| s.to_string());
+            }
+        }
+
+        let (mut rows, errors) = self.compute_rows(&db, &def, None)?;
 
         let value_of = |r: &Row, key: &str| -> Value {
             if key == "title" {
@@ -393,18 +426,24 @@ impl Vault {
             }
         };
         rows.retain(|r| v.filter.iter().all(|f| matches(&value_of(r, &f.key), f)));
-        if v.sort.is_empty() {
+        let mut sort = v.sort.clone();
+        if sort.is_empty() {
+            if let Some(d) = v.date_by.clone().filter(|_| matches!(v.kind.as_str(), "calendar" | "timeline")) {
+                sort.push(Sort { key: d, desc: false });
+            }
+        }
+        if sort.is_empty() {
             rows.sort_by_key(|r| r.title.to_lowercase());
         } else {
             rows.sort_by(|a, b| {
-                for s in &v.sort {
+                for s in &sort {
                     let o = cmp_values(&value_of(a, &s.key), &value_of(b, &s.key));
                     let o = if s.desc { o.reverse() } else { o };
                     if o.is_ne() {
                         return o;
                     }
                 }
-                std::cmp::Ordering::Equal
+                a.title.to_lowercase().cmp(&b.title.to_lowercase())
             });
         }
         if let Some(l) = limit {
@@ -443,6 +482,7 @@ impl Vault {
     }
 
     /// Set values of one row (only the given keys change; `null` clears).
+    /// Two-way relations (`inverse`) update the related rows as well.
     pub fn set_row_values(&self, database: &str, row: &str, values: &Map<String, Value>) -> CoreResult<NodeSummary> {
         let (_, def) = self.database_def(database)?;
         let mut input = NoteInput { r#ref: Some(row.to_string()), ..Default::default() };
@@ -459,9 +499,23 @@ impl Vault {
                 fields.insert(key.to_string(), normalize(prop, val)?);
             }
         }
-        input.fields = Some(fields);
+        // Relation lists before the change, for the inverse side.
+        let current = self.index.resolve(row)?.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
+        let fm_before = self.index.frontmatter_json(&current.id)?.unwrap_or(Value::Null);
+        let two_way: Vec<(&Property, Vec<String>)> = def
+            .properties
+            .iter()
+            .filter(|p| p.kind == "relation" && p.inverse.as_deref().is_some_and(|i| !i.is_empty()) && fields.contains_key(&p.key))
+            .map(|p| (p, as_list(fm_before.get(&p.key).unwrap_or(&Value::Null))))
+            .collect();
+        input.fields = Some(fields.clone());
         let (r, _) = self.write_note(&input)?;
-        r.node.ok_or_else(|| CoreError::NotFound(row.to_string()))
+        let node = r.node.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
+        for (p, before) in two_way {
+            let after = as_list(fields.get(&p.key).unwrap_or(&Value::Null));
+            self.sync_inverse(&node, p, &before, &after)?;
+        }
+        Ok(node)
     }
 
     /// Add a row: a new note in the database's folder with the given values.
@@ -486,16 +540,128 @@ impl Vault {
             title: Some(if title.trim().is_empty() { "Untitled".into() } else { title.trim().to_string() }),
             node_type: Some(def.source.node_type.clone().unwrap_or_else(|| "note".into())),
             folder: Some(folder),
-            fields: Some(fields),
+            fields: Some(fields.clone()),
             body: Some(String::new()),
             ..Default::default()
         };
         let (r, _) = self.write_note(&input)?;
-        r.node.ok_or_else(|| CoreError::NotFound(title.to_string()))
+        let node = r.node.ok_or_else(|| CoreError::NotFound(title.to_string()))?;
+        for p in def.properties.iter().filter(|p| p.kind == "relation" && p.inverse.is_some()) {
+            if let Some(v) = fields.get(&p.key) {
+                self.sync_inverse(&node, p, &[], &as_list(v))?;
+            }
+        }
+        Ok(node)
     }
 
-    /// Replace the schema, views or source of a database.
+    /// Two-way relations: `row`'s relation `prop` went from `before` to
+    /// `after`; add `row` to the inverse list of every newly related note and
+    /// remove it from the notes that are no longer related. Returns the
+    /// paths of the notes that changed. Writes raw fields, so the other side
+    /// does not sync back.
+    fn sync_inverse(&self, row: &NodeSummary, prop: &Property, before: &[String], after: &[String]) -> CoreResult<Vec<String>> {
+        let Some(inv) = prop.inverse.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { return Ok(vec![]) };
+        let resolve = |r: &str| self.index.resolve(r).ok().flatten();
+        let ids = |list: &[String]| -> Vec<NodeSummary> {
+            let mut out: Vec<NodeSummary> = Vec::new();
+            for n in list.iter().filter_map(|r| resolve(r)) {
+                if !out.iter().any(|x| x.id == n.id) {
+                    out.push(n);
+                }
+            }
+            out
+        };
+        let (old, new) = (ids(before), ids(after));
+        let changes = new
+            .iter()
+            .filter(|n| !old.iter().any(|o| o.id == n.id))
+            .map(|n| (n, true))
+            .chain(old.iter().filter(|o| !new.iter().any(|n| n.id == o.id)).map(|n| (n, false)));
+        let mut changed = Vec::new();
+        for (target, add) in changes {
+            if target.kind != "markdown" || (target.id == row.id && inv == prop.key) {
+                continue;
+            }
+            let fm = self.index.frontmatter_json(&target.id)?.unwrap_or(Value::Null);
+            let mut items: Vec<Value> = match fm.get(inv) {
+                Some(Value::Array(a)) => a.clone(),
+                Some(v @ Value::String(_)) => as_list(v).into_iter().map(Value::String).collect(),
+                _ => vec![],
+            };
+            let refers = |v: &Value| v.as_str().and_then(&resolve).is_some_and(|n| n.id == row.id);
+            let has = items.iter().any(refers);
+            if add == has {
+                continue;
+            }
+            if add {
+                let wiki = items.iter().any(|v| v.as_str().is_some_and(|s| s.trim_start().starts_with("[[")));
+                items.push(Value::String(if wiki { format!("[[{}]]", row.title) } else { row.title.clone() }));
+            } else {
+                items.retain(|v| !refers(v));
+            }
+            let mut fields = Map::new();
+            fields.insert(inv.to_string(), if items.is_empty() { Value::Null } else { Value::Array(items) });
+            self.write_note(&NoteInput { r#ref: Some(target.id.clone()), fields: Some(fields), ..Default::default() })?;
+            changed.push(target.path.clone());
+        }
+        Ok(changed)
+    }
+
+    /// Replace the schema, views or source of a database. A relation that
+    /// becomes two-way gets its inverse property in the target database
+    /// (created when missing) and the existing values are mirrored.
     pub fn save_database_def(&self, database: &str, def: &DatabaseDef) -> CoreResult<NodeSummary> {
+        let (db, old) = self.database_def(database)?;
+        let saved = self.write_database_def(database, def)?;
+        for p in def.properties.iter().filter(|p| p.kind == "relation") {
+            let Some(inv) = p.inverse.as_deref().map(str::trim).filter(|i| !i.is_empty()) else { continue };
+            let was = old.properties.iter().find(|x| x.key == p.key);
+            if was.is_some_and(|w| w.inverse == p.inverse && w.database == p.database && w.kind == "relation") {
+                continue;
+            }
+            // The other side: a relation property pointing back.
+            if let Some(target) = p.database.as_deref().filter(|t| !t.trim().is_empty()) {
+                let (tdb, mut tdef) = self.database_def(target)?;
+                if tdb.id != db.id || inv != p.key {
+                    match tdef.properties.iter_mut().find(|x| x.key == inv) {
+                        Some(x) if x.kind == "relation" && x.inverse.as_deref() == Some(p.key.as_str()) => {}
+                        Some(x) if x.kind == "relation" || x.kind == "text" => {
+                            x.kind = "relation".into();
+                            x.inverse = Some(p.key.clone());
+                            x.database = Some(db.id.clone());
+                            self.write_database_def(&tdb.id, &tdef)?;
+                        }
+                        Some(x) => return Err(CoreError::Invalid(format!("`{inv}` in “{}” is a {} property, not a relation", tdb.title, x.kind))),
+                        None => {
+                            tdef.properties.push(Property {
+                                key: inv.to_string(),
+                                name: db.title.clone(),
+                                kind: "relation".into(),
+                                database: Some(db.id.clone()),
+                                inverse: Some(p.key.clone()),
+                                ..Default::default()
+                            });
+                            self.write_database_def(&tdb.id, &tdef)?;
+                        }
+                    }
+                }
+            }
+            // Mirror the values that already exist.
+            let (rows, _) = self.compute_rows(&db, def, None)?;
+            for r in rows {
+                let list = as_list(r.values.get(&p.key).unwrap_or(&Value::Null));
+                if list.is_empty() {
+                    continue;
+                }
+                if let Some(s) = self.index.get_summary(&r.id)? {
+                    self.sync_inverse(&s, p, &[], &list)?;
+                }
+            }
+        }
+        Ok(saved)
+    }
+
+    fn write_database_def(&self, database: &str, def: &DatabaseDef) -> CoreResult<NodeSummary> {
         for p in &def.properties {
             if p.key.trim().is_empty() || !PROPERTY_TYPES.contains(&p.kind.as_str()) {
                 return Err(CoreError::Invalid(format!("property `{}` has an empty key or an unknown type `{}`", p.name, p.kind)));
@@ -504,12 +670,37 @@ impl Vault {
                 Formula::parse(f).map_err(|e| CoreError::Invalid(format!("formula of `{}`: {e}", p.name)))?;
             }
         }
+        for v in &def.views {
+            if !VIEW_KINDS.contains(&v.kind.as_str()) {
+                return Err(CoreError::Invalid(format!("view `{}` has an unknown kind `{}`", v.name, v.kind)));
+            }
+        }
         let mut fields = Map::new();
         fields.insert("properties".into(), serde_json::to_value(&def.properties)?);
         fields.insert("views".into(), serde_json::to_value(&def.views)?);
         fields.insert("source".into(), serde_json::to_value(&def.source)?);
         let (r, _) = self.write_note(&NoteInput { r#ref: Some(database.to_string()), fields: Some(fields), ..Default::default() })?;
         r.node.ok_or_else(|| CoreError::NotFound(database.to_string()))
+    }
+
+    /// The database a note is a row of, with the schema and the row's values
+    /// (formulas and rollups computed). `None` when it belongs to none.
+    pub fn database_row(&self, note: &str) -> CoreResult<Option<RowContext>> {
+        let s = self.index.resolve(note)?.ok_or_else(|| CoreError::NotFound(note.to_string()))?;
+        if s.kind != "markdown" || s.node_type == "database" {
+            return Ok(None);
+        }
+        for d in self.list_databases()? {
+            let Ok((db, def)) = self.database_def(&d.id) else { continue };
+            if !in_source(&db, &def.source, &s) {
+                continue;
+            }
+            let (rows, errors) = self.compute_rows(&db, &def, Some(&s.id))?;
+            if let Some(row) = rows.into_iter().next() {
+                return Ok(Some(RowContext { database: db, def, row, errors }));
+            }
+        }
+        Ok(None)
     }
 
     /// A new database note with a starter schema; rows go to `<folder>/<title>/`.
@@ -537,6 +728,16 @@ impl Vault {
     pub fn list_databases(&self) -> CoreResult<Vec<NodeSummary>> {
         Ok(self.index.markdown_with_frontmatter()?.into_iter().filter(|(s, _)| s.node_type == "database").map(|(s, _)| s).collect())
     }
+}
+
+/// True when `s` is a row of the database `db` with this source.
+fn in_source(db: &NodeSummary, src: &Source, s: &NodeSummary) -> bool {
+    s.id != db.id
+        && s.node_type != "database"
+        && src.folder.as_deref().is_none_or(|f| s.path.starts_with(&format!("{}/", f.trim_matches('/'))))
+        && src.node_type.as_deref().is_none_or(|t| s.node_type.eq_ignore_ascii_case(t))
+        && src.client.as_deref().is_none_or(|c| s.client.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c)))
+        && src.tag.as_deref().is_none_or(|t| s.tags.iter().any(|x| x.eq_ignore_ascii_case(t.trim_start_matches('#'))))
 }
 
 fn is_image(f: &str) -> bool {
@@ -614,7 +815,40 @@ pub fn database_markdown(db: &NodeSummary, def: &DatabaseDef, v: &View, rows: &[
         out.push_str(&format!("Filter: {}\n", v.filter.iter().map(|f| format!("{} {} {}", f.key, f.op, display(&f.value))).collect::<Vec<_>>().join(" and ")));
     }
     out.push('\n');
-    if groups.is_empty() {
+    if let (true, Some(start)) = (matches!(v.kind.as_str(), "calendar" | "timeline"), v.date_by.as_deref()) {
+        // Calendar and timeline: rows in date order with their span.
+        let timeline = v.kind == "timeline";
+        let props: Vec<&&Property> = props.iter().filter(|p| p.key != start && Some(p.key.as_str()) != v.end_by.as_deref()).collect();
+        let day = |r: &Row, k: Option<&str>| k.and_then(|k| r.values.get(k)).map(display).filter(|s| !s.is_empty());
+        out.push_str(&format!(
+            "Placed by: {}{}\n\n| {} | Title | {} |\n|{}",
+            start,
+            v.end_by.as_deref().filter(|_| timeline).map(|e| format!(" → {e}")).unwrap_or_default(),
+            if timeline { "Start | End | Days" } else { "Date" },
+            props.iter().map(|p| md_cell(&p.name)).collect::<Vec<_>>().join(" | "),
+            " --- |".repeat(props.len() + if timeline { 4 } else { 2 })
+        ));
+        out.push('\n');
+        let (dated, undated): (Vec<&Row>, Vec<&Row>) = rows.iter().partition(|r| day(r, Some(start)).is_some());
+        for r in dated.iter().chain(undated.iter()) {
+            let s = day(r, Some(start));
+            let mut cells = vec![s.clone().unwrap_or_else(|| "No date".into())];
+            if timeline {
+                let e = day(r, v.end_by.as_deref()).filter(|e| s.as_deref().is_some_and(|s| e.as_str() >= s)).or(s.clone());
+                let days = match (s.as_deref().and_then(|x| x.get(..10)?.parse::<chrono::NaiveDate>().ok()), e.as_deref().and_then(|x| x.get(..10)?.parse::<chrono::NaiveDate>().ok())) {
+                    (Some(a), Some(b)) => ((b - a).num_days() + 1).to_string(),
+                    _ => String::new(),
+                };
+                cells.push(e.unwrap_or_default());
+                cells.push(days);
+            }
+            cells.push(format!("[[{}]]", md_cell(&r.title)));
+            for p in &props {
+                cells.push(md_cell(&display(r.values.get(&p.key).unwrap_or(&Value::Null))));
+            }
+            out.push_str(&format!("| {} |\n", cells.join(" | ")));
+        }
+    } else if groups.is_empty() {
         out.push_str(&header);
         out.push('\n');
         for r in rows {
@@ -733,5 +967,123 @@ mod tests {
         assert!(r.markdown.contains("Late (`late`, formula"), "{}", r.markdown);
         let dbs = v.list_databases().unwrap();
         assert!(dbs.iter().any(|d| d.title == "Acme tasks"));
+    }
+
+    #[test]
+    fn calendar_and_timeline_views() {
+        let (_d, v) = vault();
+        let db = v.create_database("Launches", "", None).unwrap();
+        let (_, mut def) = v.database_def(&db.id).unwrap();
+        def.properties.push(Property { key: "end_date".into(), name: "End".into(), kind: "date".into(), ..Default::default() });
+        def.views.push(View { name: "Month".into(), kind: "calendar".into(), ..Default::default() });
+        def.views.push(View { name: "Plan".into(), kind: "timeline".into(), ..Default::default() });
+        v.save_database_def(&db.id, &def).unwrap();
+        let mut bad = def.clone();
+        bad.views.push(View { name: "X".into(), kind: "pie".into(), ..Default::default() });
+        assert!(v.save_database_def(&db.id, &bad).is_err(), "unknown view kinds are refused");
+
+        let row = |t: &str, start: Option<&str>, end: Option<&str>| {
+            let mut m = Map::new();
+            if let Some(s) = start {
+                m.insert("due_date".into(), json!(s));
+            }
+            if let Some(e) = end {
+                m.insert("end_date".into(), json!(e));
+            }
+            v.add_row(&db.id, t, &m).unwrap()
+        };
+        row("Beta", Some("2026-12-03"), Some("2026-12-05"));
+        row("Alpha", Some("2026-11-28"), None);
+        row("Someday", None, None);
+
+        let cal = v.query_database(&db.id, Some("Month"), &[], None).unwrap();
+        assert_eq!(cal.view.date_by.as_deref(), Some("due_date"), "the first date property places rows");
+        let titles: Vec<&str> = cal.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, vec!["Alpha", "Beta", "Someday"], "date order, undated last");
+        assert!(cal.markdown.contains("| Date | Title |"), "{}", cal.markdown);
+        assert!(cal.markdown.contains("| 2026-11-28 | [[Alpha]] |"), "{}", cal.markdown);
+        assert!(cal.markdown.contains("| No date | [[Someday]] |"), "{}", cal.markdown);
+
+        let tl = v.query_database(&db.id, Some("Plan"), &[], None).unwrap();
+        assert_eq!(tl.view.end_by.as_deref(), Some("end_date"));
+        assert!(tl.markdown.contains("Placed by: due_date → end_date"), "{}", tl.markdown);
+        assert!(tl.markdown.contains("| 2026-12-03 | 2026-12-05 | 3 | [[Beta]] |"), "{}", tl.markdown);
+        assert!(tl.markdown.contains("| 2026-11-28 | 2026-11-28 | 1 | [[Alpha]] |"), "one-day bar without an end: {}", tl.markdown);
+
+        // Dragging a bar or a calendar entry is a date change of the row.
+        let alpha = tl.rows.iter().find(|r| r.title == "Alpha").unwrap();
+        let mut set = Map::new();
+        set.insert("due_date".into(), json!("2026-12-10"));
+        v.set_row_values(&db.id, &alpha.id, &set).unwrap();
+        let cal = v.query_database(&db.id, Some("Month"), &[], None).unwrap();
+        assert_eq!(cal.rows[1].title, "Alpha");
+    }
+
+    #[test]
+    fn two_way_relations_and_rollups() {
+        let (dir, v) = vault();
+        let projects = v.create_database("Projects", "work", None).unwrap();
+        let tasks = v.create_database("Tasks", "work", None).unwrap();
+        let (_, mut pdef) = v.database_def(&projects.id).unwrap();
+        pdef.properties.push(Property { key: "tasks".into(), name: "Tasks".into(), kind: "relation".into(), database: Some(tasks.id.clone()), inverse: Some("project_of".into()), ..Default::default() });
+        pdef.properties.push(Property { key: "open".into(), name: "Open".into(), kind: "rollup".into(), relation: Some("tasks".into()), target: Some("status".into()), function: Some("count".into()), ..Default::default() });
+        v.save_database_def(&projects.id, &pdef).unwrap();
+        // The inverse property was created in Tasks.
+        let (_, tdef) = v.database_def(&tasks.id).unwrap();
+        let inv = tdef.properties.iter().find(|p| p.key == "project_of").expect("inverse property created");
+        assert_eq!(inv.kind, "relation");
+        assert_eq!(inv.inverse.as_deref(), Some("tasks"));
+        assert_eq!(inv.database.as_deref(), Some(projects.id.as_str()));
+
+        let t1 = v.add_row(&tasks.id, "Write spec", &Map::new()).unwrap();
+        let t2 = v.add_row(&tasks.id, "Ship it", &Map::new()).unwrap();
+        let mut vals = Map::new();
+        vals.insert("Tasks".into(), json!("Write spec, Ship it"));
+        let p = v.add_row(&projects.id, "Launch", &vals).unwrap();
+        let fm = |id: &str| v.index.frontmatter_json(id).unwrap().unwrap();
+        assert_eq!(fm(&t1.id)["project_of"], json!(["Launch"]));
+        assert_eq!(fm(&t2.id)["project_of"], json!(["Launch"]));
+
+        // Removing on one side removes the other side; the rollup follows.
+        let mut set = Map::new();
+        set.insert("tasks".into(), json!(["Write spec"]));
+        v.set_row_values(&projects.id, &p.id, &set).unwrap();
+        assert!(fm(&t2.id).get("project_of").is_none(), "{:?}", fm(&t2.id));
+        let r = v.query_database(&projects.id, None, &[], None).unwrap();
+        assert_eq!(r.rows[0].values["open"], json!(1));
+
+        // Editing the inverse side updates the project, in the same style ([[links]] stay links).
+        let p2 = v.add_row(&projects.id, "Retro", &Map::new()).unwrap();
+        let mut set = Map::new();
+        set.insert("project_of".into(), json!(["[[Retro]]"]));
+        v.set_row_values(&tasks.id, &t2.id, &set).unwrap();
+        assert_eq!(fm(&p2.id)["tasks"], json!(["Ship it"]));
+        let r = v.query_database(&projects.id, None, &[], None).unwrap();
+        let retro = r.rows.iter().find(|x| x.title == "Retro").unwrap();
+        assert_eq!(retro.values["open"], json!(1));
+        let text = std::fs::read_to_string(dir.path().join(&t2.path)).unwrap();
+        assert!(text.contains("project_of:\n- '[[Retro]]'") || text.contains("[[Retro]]"), "{text}");
+
+        // Turning on two-way for an existing relation mirrors the values already there.
+        let (_, mut tdef) = v.database_def(&tasks.id).unwrap();
+        tdef.properties.push(Property { key: "blocks".into(), name: "Blocks".into(), kind: "relation".into(), ..Default::default() });
+        v.save_database_def(&tasks.id, &tdef).unwrap();
+        let mut set = Map::new();
+        set.insert("blocks".into(), json!(["Ship it"]));
+        v.set_row_values(&tasks.id, &t1.id, &set).unwrap();
+        assert!(fm(&t2.id).get("blocked_by").is_none());
+        let (_, mut tdef) = v.database_def(&tasks.id).unwrap();
+        for p in tdef.properties.iter_mut().filter(|p| p.key == "blocks") {
+            p.database = Some(tasks.id.clone());
+            p.inverse = Some("blocked_by".into());
+        }
+        v.save_database_def(&tasks.id, &tdef).unwrap();
+        assert_eq!(fm(&t2.id)["blocked_by"], json!(["Write spec"]));
+
+        // A row page knows its database, schema and computed values.
+        let ctx = v.database_row(&p2.id).unwrap().expect("Retro is a row of Projects");
+        assert_eq!(ctx.database.id, projects.id);
+        assert_eq!(ctx.row.values["open"], json!(1));
+        assert!(v.database_row("Welcome").unwrap().is_none());
     }
 }

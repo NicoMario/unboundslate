@@ -1,6 +1,7 @@
 // React node views for the hybrid editor. Syntax stays invisible while
 // reading; clicking a math, raw or embed node reveals its source.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AUDIO, formatStamp, recorder, stopRecording } from "./audio";
 import { NodeViewContent, NodeViewWrapper, type Editor, type ReactNodeViewProps } from "@tiptap/react";
 import katex from "katex";
 import { Selection } from "@tiptap/pm/state";
@@ -72,7 +73,8 @@ export function EmbedView({ node, editor, selected }: ReactNodeViewProps) {
   );
 
   let body: React.ReactNode;
-  if (target?.node_type === "database")
+  if (AUDIO.test(a.target)) body = <AudioEmbed target={a.target} vaultPath={host.vaultPath} />;
+  else if (target?.node_type === "database")
     body = (
       <span className="embed-db" onKeyDown={(e) => e.stopPropagation()}>
         <Suspense fallback={<span className="text-dim">Loading database…</span>}>
@@ -111,6 +113,105 @@ export function EmbedView({ node, editor, selected }: ReactNodeViewProps) {
     <NodeViewWrapper as="span" className={`embed ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
       {header}
       {body}
+    </NodeViewWrapper>
+  );
+}
+
+/** A recording: live time while it runs, the player once it is saved. */
+function AudioEmbed({ target, vaultPath }: { target: string; vaultPath: string }) {
+  const rec = useSyncExternalStore(recorder.subscribe, recorder.get);
+  const live = rec.status !== "idle" && rec.target === target;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    const t = window.setInterval(() => tick((n) => n + 1), 500);
+    return () => window.clearInterval(t);
+  }, [live]);
+  if (live)
+    return (
+      <span className="flex items-center gap-3 font-sans text-[14px]">
+        <span aria-hidden="true" className="size-2 bg-signal" />
+        <span className="text-bone">{rec.status === "saving" ? "Saving the recording" : "Recording"}</span>
+        <span className="font-mono text-[13px] text-steel">{formatStamp(recorder.elapsed()).slice(1, -1)}</span>
+        {rec.status === "recording" && (
+          <>
+            <span className="text-dim">⌘⏎ timestamp</span>
+            <button type="button" className="ml-auto text-bone hover:text-signal" onClick={stopRecording}>
+              Stop
+            </button>
+          </>
+        )}
+      </span>
+    );
+  return <audio controls preload="metadata" data-audio={target} src={assetUrl(vaultPath, target)} className="audio-player" />;
+}
+
+// ---------------------------------------------------------------------------
+
+/** Columns side by side; drag the line between two columns to resize them. */
+export function ColumnsView({ node, editor, getPos }: ReactNodeViewProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const n = node.childCount;
+  const widths: number[] = [];
+  node.forEach((c) => widths.push(parseFloat(String(c.attrs.width ?? "")) || 0));
+  const fixed = widths.reduce((a, b) => a + b, 0);
+  const free = widths.filter((w) => !w).length;
+  const share = free ? Math.max(0, 100 - fixed) / free : 0;
+  const pct = widths.map((w) => w || share);
+  const edges = pct.slice(0, -1).map((_, i) => pct.slice(0, i + 1).reduce((a, b) => a + b, 0));
+
+  const resize = (i: number) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    const start = [...pct];
+    const left = start.slice(0, i).reduce((a, b) => a + b, 0);
+    const pair = start[i] + start[i + 1];
+    const move = (ev: PointerEvent) => {
+      const at = ((ev.clientX - box.left) / box.width) * 100 - left;
+      const a = Math.round(Math.min(pair - 10, Math.max(10, at)));
+      const next = start.map((w) => Math.round(w));
+      next[i] = a;
+      next[i + 1] = Math.round(pair) - a;
+      const pos = typeof getPos === "function" ? getPos() : undefined;
+      const cur = typeof pos === "number" ? editor.state.doc.nodeAt(pos) : null;
+      if (typeof pos !== "number" || !cur) return;
+      const tr = editor.state.tr;
+      cur.forEach((c, off, idx) => {
+        const w = `${next[idx]}%`;
+        if (c.attrs.width !== w) tr.setNodeMarkup(pos + 1 + off, undefined, { ...c.attrs, width: w });
+      });
+      if (tr.docChanged) editor.view.dispatch(tr);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("is-resizing-columns");
+    };
+    document.body.classList.add("is-resizing-columns");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  return (
+    <NodeViewWrapper className="columns-block" data-count={n}>
+      <div ref={ref} className="relative">
+        <NodeViewContent className="columns-row" />
+        {edges.map((x, i) => (
+          <span
+            key={i}
+            contentEditable={false}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={`Resize columns ${i + 1} and ${i + 2}`}
+            aria-valuenow={Math.round(pct[i])}
+            title={`${Math.round(pct[i])}% · ${Math.round(pct[i + 1])}%`}
+            onPointerDown={resize(i)}
+            className="column-handle"
+            style={{ left: `${x}%` }}
+          />
+        ))}
+      </div>
     </NodeViewWrapper>
   );
 }

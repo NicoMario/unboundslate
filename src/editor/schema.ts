@@ -211,6 +211,154 @@ export const Callout = Node.create({
 });
 
 // ---------------------------------------------------------------------------
+// Columns side by side (Notion). Stored as Pandoc / Quarto fenced divs, so
+// the file renders as columns in Quarto and reads as plain blocks anywhere
+// else:
+//   :::: {.columns}
+//   ::: {.column width="50%"}
+//   Left
+//   :::
+//   ::: {.column width="50%"}
+//   Right
+//   :::
+//   ::::
+// The fence lines are kept as written; a column's fence is regenerated only
+// when its width changes.
+
+const COLUMNS_OPEN = /^(:{3,})[ \t]*(?:\{[^}\n]*\.columns\b[^}\n]*\}|columns)[ \t]*$/;
+const COLUMN_OPEN = /^(:{3,})[ \t]*(?:\{[^}\n]*\.column\b[^}\n]*\}|column)[ \t]*$/;
+const FENCE_OPEN = /^:{3,}[ \t]*\S/;
+const FENCE_CLOSE = /^:{3,}[ \t]*$/;
+
+export const COLUMNS_FENCE = ":::: {.columns}";
+export const columnFence = (width: string | null) => (width ? `::: {.column width="${width}"}` : "::: {.column}");
+
+/** `width="40%"` in a column fence, or null. */
+export function widthOf(fence: string): string | null {
+  const m = /width\s*=\s*"?([\d.]+%?)"?/.exec(fence);
+  return m ? m[1] : null;
+}
+
+function closingFence(fence: string): string {
+  return /^:+/.exec(fence)?.[0] ?? ":::";
+}
+
+type ColumnToken = { fence: string; width: string | null; tokens: unknown[] };
+
+export const Columns = Node.create({
+  name: "columns",
+  group: "block",
+  content: "column+",
+  defining: true,
+  isolating: true,
+
+  addAttributes() {
+    return { fence: { default: COLUMNS_FENCE } };
+  },
+
+  parseHTML() {
+    return [{ tag: "div[data-columns]" }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-columns": "", class: "columns" }), 0];
+  },
+
+  markdownTokenizer: {
+    name: "columns",
+    level: "block",
+    start: (src: string) => {
+      const m = /^:{3,}[ \t]*(?:\{[^}\n]*\.columns\b|columns)/m.exec(src);
+      return m ? m.index : -1;
+    },
+    tokenize: (src: string, _tokens, lexer) => {
+      const lines = src.split("\n");
+      if (!COLUMNS_OPEN.test(lines[0])) return undefined;
+      const columns: { fence: string; lines: string[] }[] = [];
+      let depth = 1;
+      let i = 1;
+      for (; i < lines.length; i++) {
+        const l = lines[i];
+        if (depth === 1) {
+          if (FENCE_CLOSE.test(l)) {
+            depth = 0;
+            break;
+          }
+          if (COLUMN_OPEN.test(l)) {
+            columns.push({ fence: l, lines: [] });
+            depth = 2;
+            continue;
+          }
+          if (l.trim() === "") continue;
+          return undefined; // Text outside a column: not this syntax.
+        }
+        if (FENCE_CLOSE.test(l) && depth === 2) {
+          depth = 1;
+          continue;
+        }
+        if (FENCE_OPEN.test(l)) depth++;
+        else if (FENCE_CLOSE.test(l)) depth--;
+        columns[columns.length - 1].lines.push(l);
+      }
+      if (depth !== 0 || !columns.length) return undefined;
+      return {
+        type: "columns",
+        raw: lines.slice(0, i + 1).join("\n") + (i + 1 < lines.length ? "\n" : ""),
+        fence: lines[0],
+        columns: columns.map((c): ColumnToken => ({ fence: c.fence, width: widthOf(c.fence), tokens: lexer.blockTokens(c.lines.join("\n")) })),
+      };
+    },
+  },
+  parseMarkdown: (token, h) =>
+    h.createNode(
+      "columns",
+      { fence: token.fence },
+      (token.columns as ColumnToken[]).map((c) => {
+        const children = h.parseChildren(c.tokens as never);
+        return h.createNode("column", { fence: c.fence, width: c.width }, children.length ? children : [h.createNode("paragraph")]);
+      }),
+    ),
+  renderMarkdown: (node, h) => {
+    const fence = String(node.attrs?.fence || COLUMNS_FENCE);
+    const cols = ((node.content ?? []) as unknown[]).map((c, i) => h.renderChild?.(c as never, i) ?? h.renderChildren([c as never]));
+    return `${fence}\n${cols.join("\n")}\n${closingFence(fence)}`;
+  },
+});
+
+export const Column = Node.create({
+  name: "column",
+  content: "block+",
+  defining: true,
+  isolating: true,
+
+  addAttributes() {
+    return { fence: { default: null }, width: { default: null } };
+  },
+
+  parseHTML() {
+    return [{ tag: "div[data-column]", getAttrs: (el) => ({ width: (el as HTMLElement).dataset.width || null }) }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    const w = node.attrs.width as string | null;
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, { "data-column": "", "data-width": w ?? "", class: "column", style: w ? `flex: 0 0 ${w}; max-width: ${w}` : "flex: 1 1 0" }),
+      0,
+    ];
+  },
+
+  renderMarkdown: (node, h) => {
+    const width = (node.attrs?.width as string | null) ?? null;
+    const stored = node.attrs?.fence as string | null;
+    const fence = stored && widthOf(stored) === width ? stored : columnFence(width);
+    const children = (node.content ?? []) as unknown[];
+    const body = children.map((child, i) => h.renderChild?.(child as never, i) ?? h.renderChildren([child as never])).join("\n\n");
+    return body.trim() ? `${fence}\n${body}\n${closingFence(fence)}` : `${fence}\n${closingFence(fence)}`;
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Math (KaTeX). Inline `$x$` follows the Pandoc rule: no space after the
 // opening or before the closing `$`, and the closing `$` is not followed by a
 // digit, so "$5 and $10" stays text.
@@ -444,6 +592,8 @@ export function baseExtensions(): AnyExtension[] {
     WikiLink,
     Embed,
     Callout,
+    Columns,
+    Column,
     MathInline,
     MathBlock,
     RawBlock,

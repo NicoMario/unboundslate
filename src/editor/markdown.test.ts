@@ -48,6 +48,11 @@ const SAMPLES: Record<string, string> = {
   codeSpanLink: "Write `[[Note]]` to link, and `$x$` for math.",
   nestedCallout: "> [!todo] Next\n> - [ ] write [[Spec]]\n> - [x] review",
   mixed: "Paragraph one\nstill paragraph one.\n\n1. first\n   - nested bullet\n2. second",
+  columns: ':::: {.columns}\n::: {.column width="40%"}\n## Left\n\nText with [[Link]].\n:::\n::: {.column width="60%"}\n- one\n- two\n:::\n::::',
+  columnsBare: "::: columns\n::: column\nA\n:::\n::: column\nB\n\n> [!tip]\n> Nested callout.\n:::\n:::",
+  columnsEmpty: ":::: {.columns}\n::: {.column}\n:::\n::: {.column}\nRight\n:::\n::::\n\nAfter the columns.",
+  timestamps: "![[assets/recording-2026-11-25-0940.m4a]]\n\n[00:00:05] Intro by Alex\n\n[00:03:12] Budget question",
+  colonsText: "Ratio 3:2 and ::: not a fence here.",
 };
 
 describe("syntax samples", () => {
@@ -58,6 +63,33 @@ describe("syntax samples", () => {
     const doc = manager.parse(SAMPLES.wikilinks + "\n\n" + SAMPLES.callout + "\n\n" + SAMPLES.mathBlock);
     const types = JSON.stringify(doc);
     for (const t of ["wikiLink", "callout", "mathBlock"]) expect(types).toContain(`"${t}"`);
+  });
+});
+
+describe("columns", () => {
+  test("parse into columns with widths", () => {
+    const doc = manager.parse(SAMPLES.columns) as { content: { type: string; content: { type: string; attrs: { width: string } }[] }[] };
+    expect(doc.content[0].type).toBe("columns");
+    expect(doc.content[0].content.map((c) => [c.type, c.attrs.width])).toEqual([
+      ["column", "40%"],
+      ["column", "60%"],
+    ]);
+    const bare = manager.parse(SAMPLES.columnsBare) as { content: { type: string; content: unknown[] }[] };
+    expect(bare.content[0].type).toBe("columns");
+    expect(JSON.stringify(bare)).toContain('"callout"');
+  });
+  test("a changed width rewrites only that fence", () => {
+    const doc = manager.parse(SAMPLES.columns) as { content: { content: { attrs: { width: string } }[] }[] };
+    doc.content[0].content[0].attrs.width = "30%";
+    doc.content[0].content[1].attrs.width = "70%";
+    const md = manager.serialize(doc as never);
+    expect(md).toContain('::: {.column width="30%"}\n## Left');
+    expect(md).toContain('::: {.column width="70%"}\n- one');
+    expect(md.startsWith(":::: {.columns}\n")).toBe(true);
+  });
+  test("an unclosed fence stays text", () => {
+    const md = ":::: {.columns}\n::: {.column}\nNever closed";
+    expect(JSON.stringify(manager.parse(md))).not.toContain('"columns"');
   });
 });
 

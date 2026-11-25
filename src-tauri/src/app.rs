@@ -602,6 +602,35 @@ fn open_capture(app: AppHandle) {
     toggle_capture(&app);
 }
 
+// --- pages (Notion/OneNote) ---
+/// The database a page is a row of, with schema and computed values (row page properties).
+#[tauri::command]
+fn database_row(state: State<'_, SlateState>, note: String) -> CmdResult<Option<crate::core::database::RowContext>> {
+    state.vault().database_row(&note)
+}
+
+/// Move a page into another notebook section (folder); path links are rewritten.
+#[tauri::command]
+fn move_note(state: State<'_, SlateState>, reference: String, folder: String) -> CmdResult<crate::core::pages::MoveResult> {
+    state.vault().move_note(&reference, &folder)
+}
+
+#[tauri::command]
+fn get_folds(state: State<'_, SlateState>, note: String) -> CmdResult<Vec<String>> {
+    state.vault().folds(&note)
+}
+
+#[tauri::command]
+fn set_folds(state: State<'_, SlateState>, note: String, keys: Vec<String>) -> CmdResult<()> {
+    state.vault().set_folds(&note, &keys)
+}
+
+/// A template's body with placeholders filled, for `/template` in an open page.
+#[tauri::command]
+fn template_body(state: State<'_, SlateState>, template: String, title: String, client: Option<String>) -> CmdResult<String> {
+    state.vault().template_body(&template, &title, client.as_deref(), None, chrono::Local::now().naive_local())
+}
+
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("UNBOUNDSLATE_LOG").unwrap_or_else(|_| "info".into()))
@@ -686,6 +715,12 @@ pub fn run() {
             list_templates,
             create_from_template,
             link_mention,
+            // --- pages (Notion/OneNote) ---
+            database_row,
+            move_note,
+            get_folds,
+            set_folds,
+            template_body,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

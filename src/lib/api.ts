@@ -463,6 +463,9 @@ export interface DbProperty {
   target?: string;
   function?: string;
   format?: string;
+  /** Relation: target database and its mirroring property (two-way). */
+  database?: string;
+  inverse?: string;
 }
 
 export interface DbFilter {
@@ -473,11 +476,14 @@ export interface DbFilter {
 
 export interface DbView {
   name: string;
-  kind: "table" | "board" | "gallery" | "list";
+  kind: "table" | "board" | "gallery" | "list" | "calendar" | "timeline";
   filter?: DbFilter[];
   sort?: { key: string; desc?: boolean }[];
   group_by?: string;
   columns?: string[];
+  /** Calendar / timeline: start date property, timeline end date property. */
+  date_by?: string;
+  end_by?: string;
 }
 
 export interface DatabaseDef {
@@ -572,6 +578,13 @@ export const api = {
   createDatabase: (title: string, folder?: string | null, client?: string | null) => invoke<NodeSummary>("create_database", { title, folder: folder ?? null, client: client ?? null }),
   saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),
   installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
+  // --- pages (Notion/OneNote) ---
+  databaseRow: (note: string) =>
+    invoke<{ database: NodeSummary; def: DatabaseDef; row: DbRow; errors: Record<string, string> } | null>("database_row", { note }),
+  moveNote: (reference: string, folder: string) => invoke<{ node: NodeSummary; from: string; updated: string[] }>("move_note", { reference, folder }),
+  getFolds: (note: string) => invoke<string[]>("get_folds", { note }),
+  setFolds: (note: string, keys: string[]) => invoke<null>("set_folds", { note, keys }),
+  templateBody: (template: string, title: string, client?: string | null) => invoke<string>("template_body", { template, title, client: client ?? null }),
 };
 
 /**

@@ -28,6 +28,8 @@ pub mod templates;
 pub mod vault;
 pub mod watcher;
 pub mod work;
+// --- pages (Notion/OneNote) ---
+pub mod pages;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

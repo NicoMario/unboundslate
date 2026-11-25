@@ -6,7 +6,9 @@ client: Acme Corp
 status: Won
 value: 12000
 probability: 100
+start_date: 2026-10-27
 due_date: 2026-11-20
+delivery: [SSO integration with Azure AD]
 owner: Alex
 tags: [platform]
 demo: true

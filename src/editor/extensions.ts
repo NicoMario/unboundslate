@@ -13,7 +13,10 @@ import { cleanTitle } from "../lib/format";
 import { baseExtensions, parseLinkInner } from "./schema";
 import { HostExtension, hostOf, type EditorHost } from "./host";
 import { menuRenderer, type MenuItem } from "./SuggestionMenu";
-import { CalloutView, EmbedView, MathBlockView, MathInlineView, RawBlockView, WikiLinkView } from "./views";
+import { CalloutView, ColumnsView, EmbedView, MathBlockView, MathInlineView, RawBlockView, WikiLinkView } from "./views";
+import { COLUMNS_FENCE, columnFence } from "./schema";
+import { ListFold, foldables, toggleFold } from "./outline";
+import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
 
 // ---------------------------------------------------------------------------
 // Input and paste rules: typed or pasted syntax becomes nodes at once, so
@@ -84,6 +87,44 @@ const BlockIds = Extension.create({
 
 const TABLE_TEMPLATE = "| Column | Column |\n| --- | --- |\n| | |";
 
+function columnsBlock(n: number) {
+  const w = `${Math.round(100 / n)}%`;
+  return {
+    type: "columns",
+    attrs: { fence: COLUMNS_FENCE },
+    content: Array.from({ length: n }, () => ({ type: "column", attrs: { fence: columnFence(w), width: w }, content: [{ type: "paragraph" }] })),
+  };
+}
+
+/** Fold or unfold the list item around the caret (slash menu; the key is ⌘.). */
+function foldHere(e: Editor) {
+  const { $from } = e.state.selection;
+  const all = foldables(e.state.doc);
+  for (let d = $from.depth; d > 0; d--) {
+    const pos = $from.before(d);
+    if (all.some((f) => f.pos === pos)) return toggleFold(e.state, e.view.dispatch, pos);
+  }
+  hostOf(e).onError("Fold works on a list item with indented items below it.");
+  return false;
+}
+
+async function templateItems(host: EditorHost): Promise<MenuItem[]> {
+  host.templates ??= await api.listTemplates().catch(() => []);
+  return host.templates.map((t) => ({
+    id: `template:${t.id}`,
+    label: t.title,
+    hint: "template",
+    group: "Templates",
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      api
+        .templateBody(t.id, host.title, host.client)
+        .then((md) => e.chain().focus().insertContent(md, { contentType: "markdown" }).run())
+        .catch((err) => host.onError(String(err)));
+    },
+  }));
+}
+
 function slashItems(): MenuItem[] {
   const block = (id: string, label: string, hint: string, run: MenuItem["run"], group = "Blocks"): MenuItem => ({ id, label, hint, run, group });
   return [
@@ -112,6 +153,23 @@ function slashItems(): MenuItem[] {
     block("embed", "Embed a note, block or PDF", "![[", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
     block("database", "Database view", "![[Database#View]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
     block("board", "Board (canvas)", "![[Board]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
+    block("calendar", "Calendar view of a database", "![[Database#Calendar]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
+    block("timeline", "Timeline view of a database", "![[Database#Timeline]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
+    block("columns", "2 columns", ":::: {.columns}", (e, r) => e.chain().focus().deleteRange(r).insertContent(columnsBlock(2)).run(), "Layout"),
+    block("columns3", "3 columns", ":::: {.columns}", (e, r) => e.chain().focus().deleteRange(r).insertContent(columnsBlock(3)).run(), "Layout"),
+    block("fold", "Fold or unfold list item", "⌘.", (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      foldHere(e);
+    }, "Layout"),
+    block("record", recorder.get().status === "recording" ? "Stop recording" : "Record audio", "OneNote", (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      if (recorder.get().status === "recording") stopRecording();
+      else void startRecording(e, hostOf(e).onError);
+    }, "Audio"),
+    block("timestamp", "Timestamp in the recording", "⌘⏎", (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      if (!insertStamp(e)) hostOf(e).onError("Timestamps are added while a recording runs.");
+    }, "Audio"),
   ];
 }
 
@@ -129,9 +187,17 @@ const SlashCommands = Extension.create({
           const $from = state.doc.resolve(range.from);
           return $from.parent.type.name !== "codeBlock";
         },
-        items: ({ query }) => {
+        items: async ({ query, editor }) => {
           const q = query.toLowerCase();
-          return slashItems().filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().startsWith(q));
+          const blocks = slashItems().filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().startsWith(q));
+          // `/template` (or a template's name) lists the vault's templates.
+          if (q.length < 2) return blocks;
+          const templates = await templateItems(hostOf(editor));
+          const rest = q.startsWith("template") ? q.slice(8).trim() : null;
+          const hits = templates.filter((t) =>
+            "template".startsWith(q) ? true : rest !== null ? t.label.toLowerCase().includes(rest) : q.length >= 3 && t.label.toLowerCase().includes(q),
+          );
+          return [...blocks, ...hits];
         },
         command: ({ editor, range, props }) => props.run(editor, range),
         render: menuRenderer("No block matches"),
@@ -323,6 +389,9 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
       case "callout":
         views[ext.name] = ext.extend({ addNodeView: () => ReactNodeViewRenderer(CalloutView) });
         break;
+      case "columns":
+        views[ext.name] = ext.extend({ addNodeView: () => ReactNodeViewRenderer(ColumnsView) });
+        break;
       default:
         views[ext.name] = ext;
     }
@@ -332,6 +401,8 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
     ...Object.values(views),
     Markdown.configure({ indentation: { style: "space", size: 2 } }),
     BlockIds,
+    ListFold.configure({ onChange: (keys) => host.onFolds(keys) }),
+    AudioNotes,
     SlashCommands,
     WikiLinkSuggest,
     Placeholder.configure({ placeholder: "Write, or type / for blocks and [[ to link" }),

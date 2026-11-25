@@ -42,6 +42,7 @@ pub const ASSET_EXTENSIONS: &[(&str, &str)] = &[
     ("m4a", "audio"),
     ("wav", "audio"),
     ("ogg", "audio"),
+    ("webm", "audio"),
 ];
 
 pub fn asset_type(path: &Path) -> Option<&'static str> {

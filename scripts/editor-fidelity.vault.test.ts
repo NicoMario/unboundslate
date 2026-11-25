@@ -58,6 +58,12 @@ function textMiddle(n: import("@tiptap/pm/model").Node, start: number): number |
 
 /** A text position in the middle of the middle top-level block, or null. */
 function middlePosition(ed: Editor): { pos: number; index: number } | null {
+  const all = textPositions(ed);
+  return all.length ? all[Math.floor(all.length / 2)] : null;
+}
+
+/** One text position per top-level block that has editable text. */
+function textPositions(ed: Editor): { pos: number; index: number }[] {
   const candidates: { pos: number; index: number }[] = [];
   ed.state.doc.forEach((child, offset, index) => {
     let best: number | null = null;
@@ -74,8 +80,70 @@ function middlePosition(ed: Editor): { pos: number; index: number } | null {
       });
     if (best !== null) candidates.push({ pos: best, index });
   });
-  return candidates.length ? candidates[Math.floor(candidates.length / 2)] : null;
+  return candidates;
 }
+
+/**
+ * Inserts "x" at `at` in `ed`, checks, and puts the original state back (the
+ * original node objects, so the source binding stays intact).
+ * Returns [block-local, re-parses to the edited doc].
+ */
+function editOnce(ed: Editor, raw: string, at: { pos: number; index: number }): [boolean, boolean] {
+  const { frontmatter } = splitFrontmatter(raw);
+  const original = ed.state;
+  const map = ed.storage.fidelity.map;
+  let span: [number, number] | null = null;
+  let child = 0;
+  for (const u of map?.units ?? []) {
+    if (at.index >= child && at.index < child + u.json.length) span = [frontmatter.length + u.start, frontmatter.length + u.end];
+    child += u.json.length;
+  }
+  ed.view.dispatch(ed.state.tr.insertText("x", at.pos));
+  const edited = save(ed, frontmatter);
+  let p = 0;
+  while (p < raw.length && raw[p] === edited[p]) p++;
+  let s = 0;
+  while (s < raw.length - p && s < edited.length - p && raw[raw.length - 1 - s] === edited[edited.length - 1 - s]) s++;
+  const local = !!span && p >= span[0] && raw.length - s <= span[1];
+  const reparsed = ed.schema.nodeFromJSON(ed.markdown!.parse(splitFrontmatter(edited).body));
+  const same = reparsed.eq(ed.state.doc);
+  ed.view.updateState(original);
+  return [local, same];
+}
+
+describe.skipIf(!roots.length || process.env.US_FIDELITY_ALL !== "1")("every block of every real note", () => {
+  test("one-character edit in each block", () => {
+    const report: Record<string, unknown> = {};
+    for (const root of roots) {
+      const r = { notes: 0, edits: 0, local: 0, sameDoc: 0, leaks: [] as string[], wrong: [] as string[] };
+      for (const file of walk(root)) {
+        r.notes++;
+        const raw = readFileSync(file, "utf8");
+        const ed = makeEditor(splitFrontmatter(raw).body);
+        ed.getMarkdown(); // binds the source map to the initial document
+        const positions = textPositions(ed);
+        for (const at of positions) {
+          const [local, same] = editOnce(ed, raw, at);
+          r.edits++;
+          if (local) r.local++;
+          else if (r.leaks.length < 40) r.leaks.push(`${file.slice(root.length)} #${at.index}`);
+          if (same) r.sameDoc++;
+          else if (r.wrong.length < 40) r.wrong.push(`${file.slice(root.length)} #${at.index}`);
+        }
+        ed.destroy();
+      }
+      report[root] = r;
+    }
+    const out = process.env.US_FIDELITY_REPORT;
+    if (out) writeFileSync(out.replace(/\.json$/, "-all.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(Object.fromEntries(Object.entries(report).map(([k, v]) => [k.split("/").slice(-1)[0], { ...(v as object), leaks: undefined, wrong: undefined }]))));
+    for (const v of Object.values(report)) {
+      const r = v as { edits: number; local: number; sameDoc: number };
+      expect(r.local).toBe(r.edits);
+      expect(r.sameDoc).toBe(r.edits);
+    }
+  }, 3_600_000);
+});
 
 describe.skipIf(!roots.length)("real vault fidelity", () => {
   test("open/save and one-character edits", () => {

@@ -3,6 +3,7 @@
 // every change and saved (debounced) through the validated `save_node_raw`.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { DragHandle } from "@tiptap/extension-drag-handle-react";
 import "katex/dist/katex.min.css";
 import { editorExtensions } from "./extensions";
 import { createHost } from "./host";
@@ -112,5 +113,17 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
-  return <EditorContent editor={editor} />;
+  return (
+    <>
+      {editor && (
+        // Notion-style handle: drag a paragraph, list item, callout or table to move it.
+        <DragHandle editor={editor} nested className="drag-handle">
+          <span aria-hidden="true" title="Drag to move this block">
+            ⋮⋮
+          </span>
+        </DragHandle>
+      )}
+      <EditorContent editor={editor} />
+    </>
+  );
 }

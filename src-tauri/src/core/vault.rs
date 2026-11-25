@@ -131,6 +131,9 @@ pub struct NodeContext {
     pub transclusions: Vec<Transclusion>,
     pub unlinked_mentions: Vec<NodeSummary>,
     pub open_blockers: Vec<String>,
+    /// Notes about the same thing (semantic search), not already linked.
+    #[serde(default)]
+    pub related: Vec<NodeSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub canvas_topology: Option<Topology>,
 }
@@ -793,10 +796,34 @@ impl Vault {
             transclusions: if node.kind == "markdown" { self.transclusions(&body) } else { vec![] },
             unlinked_mentions: self.index.unlinked_mentions(&node.id)?,
             open_blockers: self.index.open_blockers(&node.id)?,
+            related: self.related(&node, &body, 6),
             canvas_topology,
             body,
             node,
         })
+    }
+
+    /// Notes whose meaning is closest to this one, without the ones it links
+    /// to or that link to it (those are already in the context).
+    pub fn related(&self, node: &NodeSummary, body: &str, limit: usize) -> Vec<NodeSummary> {
+        let text: String = markdown::plain_text(body).chars().take(700).collect();
+        let query = format!("{}\n{}", node.title, text);
+        let linked: std::collections::HashSet<String> = self
+            .index
+            .outgoing(&node.id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|l| l.target_id)
+            .chain(self.index.backlinks(&node.id).unwrap_or_default().into_iter().map(|l| l.source_id))
+            .collect();
+        let filter = NodeFilter { limit: Some(limit + linked.len() + 1), ..Default::default() };
+        self.index
+            .search(&query, &filter, super::index::SearchMode::Semantic)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| n.id != node.id && !linked.contains(&n.id) && n.node_type != "template")
+            .take(limit)
+            .collect()
     }
 
     pub fn canvas_topology(&self, reference: &str) -> CoreResult<(NodeSummary, Topology)> {

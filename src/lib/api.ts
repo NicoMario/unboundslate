@@ -82,6 +82,8 @@ export interface NodeContext {
   backlinks: LinkRef[];
   transclusions: Transclusion[];
   unlinked_mentions: NodeSummary[];
+  /** Notes about the same thing (semantic search), not already linked. */
+  related?: NodeSummary[];
   open_blockers: string[];
   canvas_topology?: Topology;
 }

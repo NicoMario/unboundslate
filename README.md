@@ -52,7 +52,8 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **PDF viewer with highlighter, pen and notes:** pdf.js with a non-destructive layer; every mark updates the `## Extracted Highlights & Annotations` block agents read.
 - ✅ **Knowledge graph:** local and global, filters, path search between two notes.
 - ✅ **Pages like Notion:** properties panel, templates with placeholders, foldable toggles, live database views and boards embedded in any page, and a Canvas tab on every page (Doc ↔ Canvas like AFFiNE).
-- 🛠️ Block drag handles, columns, list folding, graph time-lapse, OCR outside macOS.
+- ✅ **Block drag handles** and **related notes by meaning** next to backlinks and unlinked mentions.
+- 🛠️ Columns, list folding, graph time-lapse, OCR outside macOS.
 
 ### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
 - ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.

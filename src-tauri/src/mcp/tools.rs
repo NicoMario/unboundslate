@@ -63,7 +63,7 @@ pub fn definitions() -> Value {
         {
             "name": "get_node_context",
             "title": "Read a node with its context",
-            "description": "Full context of one node: typed frontmatter, Markdown body, resolved ![[transclusions]], outgoing links, backlinks, unlinked mentions, open blockers, and for canvases the semantic topology. Accepts an id, a vault path, a file name or a title.",
+            "description": "Full context of one node: typed frontmatter, Markdown body, resolved ![[transclusions]], outgoing links, backlinks, unlinked mentions, related notes by meaning (semantic, not yet linked), open blockers, and for canvases the semantic topology. Accepts an id, a vault path, a file name or a title.",
             "inputSchema": {"type": "object", "properties": {
                 "ref": {"type": "string", "description": "Node id, vault-relative path, file stem or title"}
             }, "required": ["ref"]},

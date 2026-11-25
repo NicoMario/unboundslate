@@ -42,7 +42,7 @@ flowchart LR
 | E1.1 | Foldable outliner lists | ◐ | Foldable toggles (Obsidian callout syntax); list items themselves do not fold yet |
 | E1.1 | Live database queries with a visual filter UI (Dataview) | ✅ | Databases over folders, types, clients or tags with a filter UI, embedded live in any page with `![[Database#View]]` ([databases.md](databases.md)) |
 | E1.2 | Wiki links with autocomplete | ✅ | |
-| E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes) |
+| E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes); plus "Related by meaning" for notes that never mention each other |
 | E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
 | E1.2 | Graph time-lapse | ✗ | |
 | E1.2 | Full-text search < 50 ms at 50 000 files | ◐ | FTS5 built; never measured at that size |

@@ -424,6 +424,10 @@ function Links() {
       title: "Unlinked mentions",
       rows: c.unlinked_mentions.map((n) => ({ key: `u${n.id}`, label: n.title, ref: n.id, meta: n.node_type, linkable: n.kind === "markdown" })),
     },
+    {
+      title: "Related by meaning",
+      rows: (c.related ?? []).map((n) => ({ key: `r${n.id}`, label: n.title, ref: n.id, meta: n.node_type })),
+    },
   ];
   return (
     <aside aria-label="Links" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-line py-10 pr-12 pl-8">

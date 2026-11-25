@@ -488,3 +488,21 @@ textarea.math-source {
 .board-file .prose-slate pre {
   margin-bottom: 6px;
 }
+
+/* Block drag handle (editor). */
+.drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  margin-right: 6px;
+  color: var(--color-dim);
+  font-size: 12px;
+  letter-spacing: -2px;
+  cursor: grab;
+  user-select: none;
+}
+.drag-handle:hover {
+  color: var(--color-bone);
+}

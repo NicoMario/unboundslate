@@ -61,6 +61,8 @@ Frontmatter never enters the editor; it is split off and put back unchanged. A b
 | **Toggles** | `/toggle`, or the dot in front of a callout's type, makes a callout foldable. It is stored the way Obsidian writes foldable callouts (`> [!note]+` open, `> [!note]-` closed), so the file stays portable. |
 | **Databases in pages** | `![[Deals]]` embeds a database as a live, editable view; `![[Deals#Pipeline]]` picks the view (`/database` in the slash menu). |
 | **Boards in pages** | `![[System Architecture]]` (or any board) shows a drawing of the board with its item and connection count; a click opens it (`/board`). |
+| **Block handles** | Hover a block: the ⋮⋮ handle on its left drags a paragraph, list item, callout, table or embed to another place (also inside lists). |
+| **Related by meaning** | The right column lists up to six notes about the same thing that are not linked yet (semantic search over the note's title and opening text). Agents get the same list as `related` in `get_node_context`. |
 | **Canvas tab** | Next to Page and Markdown, every page has **Canvas**: the page's board, one frame per section with live section cards, edited in place with all canvas tools. The same data, two views. |
 
 **Fix found on the way.** Empty list items (`- `, `1. `, `- [ ] `) crashed the Markdown serializer of the editor, because TipTap's mark pass met a hole in the item's children. A lone `- ` was also escaped to `\-`. Both are fixed (`src/editor/schema.ts`), and the demo templates now cover them in the round-trip test.
@@ -134,7 +136,7 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 
 ## Watch out for
 
-- **Not yet like Notion:** drag handles to move blocks, columns side by side, inline database blocks without a separate database note, comments, page history and sharing. **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), audio recording, pen input on iPad.
+- **Not yet like Notion:** columns side by side, inline database blocks without a separate database note, comments, page history and sharing. **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), audio recording, pen input on iPad.
 - **Templates are plain notes.** They appear in the page list under `templates/`; renaming a placeholder in a template only affects new pages.
 
 - **No OCR yet.** Pen strokes are stored and drawn, but handwriting is not recognised. Type what a stroke says into its note; agents read that note exactly like OCR text (`ocr_text` stays reserved for the OCR pipeline). Apple Pencil works through pointer events, but nothing is tuned for pressure or palm rejection yet.

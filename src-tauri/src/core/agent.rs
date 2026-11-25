@@ -1416,6 +1416,15 @@ mod tests {
     }
 
     #[test]
+    fn related_notes_skip_self_and_links() {
+        let (_d, v) = demo_vault();
+        let ctx = v.node_context("Deploy EU cluster").unwrap();
+        assert!(!ctx.related.is_empty());
+        let linked: Vec<String> = ctx.outgoing.iter().filter_map(|l| l.target_id.clone()).chain(ctx.backlinks.iter().map(|l| l.source_id.clone())).collect();
+        assert!(ctx.related.iter().all(|r| r.id != ctx.node.id && !linked.contains(&r.id)), "{:?}", ctx.related);
+    }
+
+    #[test]
     fn images_are_stored_as_assets() {
         let (dir, v) = demo_vault();
         let png = crate::core::ocr::render_strokes(&["M0 0 L10 10"]).unwrap();

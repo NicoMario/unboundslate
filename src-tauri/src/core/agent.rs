@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::annotations::{Annotation, AnnotationKind};
-use super::board::{self, BoardDoc, CANVAS_EXT};
+use super::board::{BoardDoc, CANVAS_EXT};
 use super::canvas::{self, Canvas, CanvasEdge, CanvasNode, CanvasNodeKind, Topology};
 use super::error::{CoreError, CoreResult};
 use super::index::{content_hash, NodeFilter, NodeSummary};
@@ -283,6 +283,9 @@ pub struct WriteResult {
     pub diff: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeSummary>,
+    /// --- fidelity --- remarks about the write (e.g. a nested value re-serialised).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -316,58 +319,14 @@ pub struct NoteInput {
 }
 
 /// Append `text` at the end of the section under `heading`, creating `## heading` when missing.
+// --- fidelity --- byte-preserving body edits (markdown.rs)
 pub fn append_to_section(body: &str, heading: &str, text: &str) -> String {
-    if markdown::section_under_heading(body, heading).is_some() {
-        board::insert_into_section(body, Some(heading), text.trim_end())
-    } else {
-        let mut out = body.trim_end().to_string();
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(&format!("## {}\n\n{}\n", heading.trim(), text.trim_end()));
-        out
-    }
+    markdown::append_in_section(body, heading, text)
 }
 
 /// Replace the content under `heading` (any level), or add `## heading` at the end.
 pub fn replace_section(body: &str, heading: &str, content: &str) -> String {
-    let lines: Vec<&str> = body.lines().collect();
-    let level_of = |l: &str| {
-        let t = l.trim_start();
-        let h = t.chars().take_while(|c| *c == '#').count();
-        ((1..=6).contains(&h) && t[h..].starts_with(' ')).then_some(h)
-    };
-    let mut fence = false;
-    let mut start: Option<(usize, usize)> = None;
-    let mut end = lines.len();
-    for (i, l) in lines.iter().enumerate() {
-        let t = l.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = !fence;
-        }
-        if fence {
-            continue;
-        }
-        if let Some(level) = level_of(l) {
-            match start {
-                None if t[level..].trim().eq_ignore_ascii_case(heading.trim()) => start = Some((i, level)),
-                Some((_, lvl)) if level <= lvl => {
-                    end = i;
-                    break;
-                }
-                _ => {}
-            }
-        }
-    }
-    let Some((s, _)) = start else { return append_to_section(body, heading, content) };
-    let mut out: Vec<String> = lines[..=s].iter().map(|l| l.to_string()).collect();
-    out.push(String::new());
-    out.push(content.trim_end().to_string());
-    if end < lines.len() {
-        out.push(String::new());
-        out.extend(lines[end..].iter().map(|l| l.to_string()));
-    }
-    out.join("\n") + "\n"
+    markdown::replace_section_content(body, heading, content)
 }
 
 fn apply_fields(fm: &mut Frontmatter, fields: &serde_json::Map<String, Value>) -> CoreResult<()> {
@@ -463,15 +422,7 @@ impl Vault {
         if let Some(a) = input.append.as_deref().filter(|a| !a.trim().is_empty()) {
             node.body = match input.section.as_deref().filter(|_| input.replace_section.is_none()) {
                 Some(h) => append_to_section(&node.body, h, a),
-                None => {
-                    let mut b = node.body.trim_end().to_string();
-                    if !b.is_empty() {
-                        b.push_str("\n\n");
-                    }
-                    b.push_str(a.trim_end());
-                    b.push('\n');
-                    b
-                }
+                None => markdown::append_text(&node.body, a), // --- fidelity ---
             };
         }
         Ok((rel, before, node))
@@ -480,16 +431,18 @@ impl Vault {
     /// Create or edit a note on behalf of an agent (`dry_run` only shows the diff).
     pub fn write_note(&self, input: &NoteInput) -> CoreResult<(WriteResult, String)> {
         let (rel, before, node) = self.plan_note(input)?;
-        let after = markdown::serialize_node(&node)?;
+        // --- fidelity --- the same minimal-diff text that write_node writes
+        let rendered = markdown::render_node(before.as_deref(), &node, &rel)?;
+        let after = rendered.text;
         let diff = line_diff(before.as_deref().unwrap_or(""), &after);
         let created = before.is_none();
         let summary = format!("{} note “{}”", if created { "Created" } else { "Edited" }, node.frontmatter.title);
         if input.dry_run {
-            return Ok((WriteResult { path: rel, created, dry_run: true, diff, node: None }, summary));
+            return Ok((WriteResult { path: rel, created, dry_run: true, diff, node: None, notes: rendered.notes }, summary));
         }
         let id = self.write_node(&rel, &node)?;
         let node = self.index.get_summary(&id)?;
-        Ok((WriteResult { path: rel, created, dry_run: false, diff, node }, summary))
+        Ok((WriteResult { path: rel, created, dry_run: false, diff, node, notes: rendered.notes }, summary))
     }
 }
 

@@ -565,6 +565,8 @@ impl Vault {
                 tags: inline.tags.clone(),
                 snippet: None,
                 score: None,
+                display_title: inline.title.clone(),
+                label: inline.title.clone(),
             };
             let reference = CheckboxRef { note_id: note.id.clone(), note_title: note.title.clone(), note_path: note.path.clone(), line, text: t.to_string() };
             out.push(CheckboxTask { summary, reference, start: inline.start, done });

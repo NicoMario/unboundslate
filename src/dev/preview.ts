@@ -293,6 +293,8 @@ mockIPC((cmd, args) => {
     }
     case "list_templates":
       return nodes().filter((n) => n.node_type === "template");
+    case "index_problems":
+      return fx.index_problems ?? [];
     case "create_from_template":
     case "update_fields":
       return resolve(a.template ?? a.reference) ?? null;

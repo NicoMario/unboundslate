@@ -68,6 +68,9 @@ pub struct CanvasNode {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// `#Heading` or `#^block-id` inside `file` (JSON Canvas `subpath`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subpath: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -201,6 +204,10 @@ pub struct Topology {
 /// Human-readable label of a canvas node. `resolve` maps a `node_ref` id to
 /// the referenced node's title (live cards).
 pub fn node_label(node: &CanvasNode, resolve: &dyn Fn(&str) -> Option<String>) -> String {
+    // Private-mode stickies stay hidden from everyone, agents included, until revealed.
+    if node.extra.get("hidden").and_then(|v| v.as_bool()) == Some(true) {
+        return "Private note".into();
+    }
     let raw = match node.kind {
         CanvasNodeKind::Group => node.label.clone(),
         CanvasNodeKind::NodeCard => node
@@ -208,12 +215,20 @@ pub fn node_label(node: &CanvasNode, resolve: &dyn Fn(&str) -> Option<String>) -
             .as_deref()
             .and_then(resolve)
             .or_else(|| node.label.clone()),
-        CanvasNodeKind::File => node.label.clone().or_else(|| node.file.as_deref().and_then(resolve)).or_else(|| {
-            node.file.as_deref().map(|f| {
-                let name = f.rsplit('/').next().unwrap_or(f);
-                name.trim_end_matches(".md").to_string()
+        CanvasNodeKind::File => node
+            .label
+            .clone()
+            .or_else(|| node.file.as_deref().and_then(resolve))
+            .or_else(|| {
+                node.file.as_deref().map(|f| {
+                    let name = f.rsplit('/').next().unwrap_or(f);
+                    name.trim_end_matches(".md").to_string()
+                })
             })
-        }),
+            .map(|base| match node.subpath.as_deref().map(|s| s.trim_start_matches('#').trim_start_matches('^')) {
+                Some(sub) if !sub.is_empty() && node.label.is_none() => format!("{base} › {sub}"),
+                _ => base,
+            }),
         CanvasNodeKind::Link => node.label.clone().or_else(|| node.url.clone()),
         CanvasNodeKind::Ink => Some(node.label.clone().unwrap_or_else(|| "Ink sketch".into())),
         _ => node.label.clone().or_else(|| node.text.clone()),
@@ -473,6 +488,7 @@ mod tests {
             height: h,
             text: (!text.is_empty()).then(|| text.into()),
             file: None,
+            subpath: None,
             url: None,
             label: None,
             color: None,

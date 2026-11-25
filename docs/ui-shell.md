@@ -54,7 +54,7 @@ flowchart TB
 - **Today:** four telemetry numbers (time left in the running block or until the next one, priorities due or scheduled today, planned hours vs. free time in a 09:00–17:00 day, things that need attention = overdue or blocked within 7 days). "Now" is the task of the running time block, else the highest-ranked unblocked task. Its reasons come from the priority engine (due date, what it unblocks, rank and score). One primary action: **Start focus** (sets the task to `in_progress`, with Undo, and starts a focus timer). The right column is today's sequence of time blocks.
 - **Work:** object tree (client → project, counts), telemetry (open, blocked, late on plan or days to the next deadline) and five views of the same work items: Outline, Board, Gantt, Table and Matrix. The inspector edits start, due date and estimate (with Undo) and shows the schedule from the critical path. Details: [work.md](work.md).
 - **Knowledge:** tree of documents by folder with a **Pages · Graph** switch. A page opens in the hybrid editor (Newsreader, autosave) with a Markdown source tab; PDFs open in the annotation viewer; backlinks, links and unlinked mentions on the right. Details: [knowledge.md](knowledge.md).
-- **Canvas:** the board rendered from its live Mermaid topology (Mermaid 12, lazy-loaded, themed to the tokens, `securityLevel: "strict"`), and "What agents read": areas, elements, flows, live cards and the Mermaid source. Primary action: **Copy Mermaid**.
+- **Canvas:** the interactive infinite canvas on the board, with "What agents read" (areas, elements, flows, frames, votes and the Mermaid source) beside it. Details: [canvas.md](canvas.md).
 - **Calendar:** read-only day view of the time blocks with previous/next day.
 - **Agents** (⌘K → "agents", or "Connect an agent" on Today): MCP endpoints, token, tools and index counts.
 
@@ -117,7 +117,6 @@ npm run dev                               # then open http://localhost:1420/prev
 - **Canvas is a rendering** of the topology, not an editor. The interactive canvas is Phase 4.
 - **Focus timer** is session state only; it is not logged anywhere yet.
 - **Fixtures** in `src/dev/fixtures.json` (and `src/dev/acme-rfp.pdf`) come from the demo vault. Regenerate them when the demo vault changes: `node scripts/gen-fixtures.mjs`.
-- **Bundle size:** Mermaid adds about 4 MB of lazy chunks; they load only on the Canvas screen.
 
 ## Sources
 
@@ -126,6 +125,5 @@ npm run dev                               # then open http://localhost:1420/prev
 - Geist and Geist Mono via Fontsource: https://fontsource.org/fonts/geist, https://fontsource.org/fonts/geist-mono
 - Tauri v2 window customization (drag regions, `core:window:allow-start-dragging`): https://v2.tauri.app/learn/window-customization/
 - Tauri v2 IPC mocks (`@tauri-apps/api/mocks`): https://v2.tauri.app/develop/tests/mocking/
-- Mermaid configuration and theming (`base` theme, `themeVariables`, `securityLevel`): https://mermaid.js.org/config/theming.html
 - Vitest: https://vitest.dev/
 - No studies or YouTube videos were used.

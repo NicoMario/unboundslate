@@ -12,6 +12,8 @@ use crate::config::{self, AppConfig};
 use crate::core::annotations::AnnotationLayer;
 use crate::core::import::{self, ImportReport};
 use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, SearchMode};
+use crate::core::board::BoardDoc;
+use crate::core::canvas::Canvas;
 use crate::core::capture::Capture;
 use crate::core::github::{self as gh, RepoMapping, SyncReport};
 use crate::core::knowledge::{KnowledgeGraph, Outline, SavedAnnotations};
@@ -238,6 +240,39 @@ fn trash_node(state: State<'_, SlateState>, path: String) -> CmdResult<String> {
 #[tauri::command]
 fn restore_node(state: State<'_, SlateState>, trash_path: String, path: String) -> CmdResult<Option<String>> {
     state.vault().restore_file(&trash_path, &path)
+}
+
+/// A board as written on disk, with its topology (interactive canvas).
+#[tauri::command]
+fn get_board(state: State<'_, SlateState>, reference: String) -> CmdResult<BoardDoc> {
+    state.vault().board(&reference)
+}
+
+/// Save a board (validated); returns it with a fresh topology.
+#[tauri::command]
+fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas) -> CmdResult<BoardDoc> {
+    state.vault().save_board(&path, &canvas)
+}
+
+#[tauri::command]
+fn create_board(state: State<'_, SlateState>, title: String, folder: Option<String>, client: Option<String>) -> CmdResult<BoardDoc> {
+    let folder = folder.unwrap_or_else(|| match &client {
+        Some(c) => format!("clients/{}", crate::core::vault::slugify(c)),
+        None => "boards".into(),
+    });
+    state.vault().create_board(&title, &folder, client.as_deref())
+}
+
+/// Doc → Canvas: the board mirroring a note (created on first use).
+#[tauri::command]
+fn doc_board(state: State<'_, SlateState>, note: String) -> CmdResult<BoardDoc> {
+    state.vault().doc_board(&note)
+}
+
+/// Canvas → Doc: move a card into the linked note.
+#[tauri::command]
+fn card_to_doc(state: State<'_, SlateState>, path: String, node_id: String) -> CmdResult<BoardDoc> {
+    state.vault().card_to_doc(&path, &node_id)
 }
 
 /// Tasks, stories and epics with hierarchy, dependencies, priority and a
@@ -502,6 +537,11 @@ pub fn run() {
             trash_node,
             restore_node,
             work_items,
+            get_board,
+            save_board,
+            create_board,
+            doc_board,
+            card_to_doc,
             open_capture,
             github_status,
             github_set_token,

@@ -5,6 +5,7 @@
 
 pub mod annotations;
 pub mod assets;
+pub mod board;
 pub mod canvas;
 pub mod capture;
 pub mod demo;

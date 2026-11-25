@@ -56,7 +56,10 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 ### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
 - ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.
 - ✅ **Live semantic topology & auto-Mermaid:** every board compiles to clusters (frames + color clusters), labelled directed edges and a valid **Mermaid.js** flowchart. Live cards show the current title of the note they point to.
-- 🛠️ Interactive infinite canvas, Doc ↔ Canvas toggle, mindmap shortcuts, frames, timer, voting, private mode.
+- ✅ **Interactive infinite canvas:** stickies, text, frames, architecture shapes, ink, live task and note cards, connectors with magnetic anchors and labels, mindmap shortcuts (Tab / ⏎), undo, about 60 FPS with 3 000 elements ([docs/canvas.md](docs/canvas.md)).
+- ✅ **Doc ↔ Canvas:** a note opens as a board with one frame per section; a sticky moves into the document as a live block.
+- ✅ **Facilitation:** frames as slides (Present), timer, dot voting, private mode with reveal.
+- 🛠️ Real-time multi-user boards, Follow-me mode, emoji reactions, web previews.
 
 ### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
 - ✅ **Client context:** every node can belong to a `client`; the scope in the top bar switches every screen between all clients and one client.
@@ -139,7 +142,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 | :--- | :--- | :--- |
 | **Networked Notes & Graph** | Obsidian | ✅ Built-in (Plain Markdown + MCP) |
 | **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlighter, pen & extraction · 🛠️ OCR & audio |
-| **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Auto-Mermaid topology · 🛠️ interactive canvas |
+| **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Interactive canvas, Doc ↔ Canvas, auto-Mermaid |
 | **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Five views, critical path, GitHub Issues sync |
 | **2-Way Google Calendar & Time-Blocking** | Motion / Sunsama | 🛠️ Planned (Phase 5) |
 | **AI Agent Readiness** | Fragmented APIs | ✅ Native Local MCP Server + Semantic Graphs |
@@ -151,7 +154,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 - [x] **Architecture & v2 Specification** ([docs/spec](docs/spec/lastenheft_unboundslate_v2_ai_first.md))
 - [x] **Phase 1 – Rust Core, Node Engine & MCP Server:** file watcher, SQLite/FTS5 index, Markdown/YAML serializer, link & transclusion resolver, canvas topology, Obsidian/OneNote importers, local MCP server (stdio, HTTP, SSE) and REST API, demo workspace.
 - [ ] **Phase 2 – Knowledge Base & PDF Highlight Extraction**
-  - [x] Design system v3 and app shell: top navigation, client scope, command line with plan → Run → Undo, screens Today, Work (Table, Board, Timeline), Knowledge, Canvas (Mermaid), Calendar (read-only) ([docs/ui-shell.md](docs/ui-shell.md))
+  - [x] Design system v3 and app shell: top navigation, client scope, command line with plan → Run → Undo, screens Today, Work, Knowledge, Canvas, Calendar (read-only) ([docs/ui-shell.md](docs/ui-shell.md))
   - [x] Today on real data: priority engine and time blocks (`time_blocks`)
   - [x] Hybrid block editor (TipTap) with slash commands, wikilink autocomplete, transclusion, callouts, LaTeX ([docs/knowledge.md](docs/knowledge.md))
   - [x] PDF viewer (pdf.js) with highlighter, pen and notes writing the annotation layer and the extracted-highlights block
@@ -163,7 +166,11 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] NLP quick capture in Rust, `⌥Space` window, MCP `quick_capture`
   - [x] Two-way GitHub Issues sync (Keychain token, repo → client mapping, conflict rules)
   - [ ] Pull-request status, issue comments, creating issues from local tasks
-- [ ] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid:** `Doc ↔ Canvas` toggle, sticky notes, facilitation tools, live task cards.
+- [x] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid** ([docs/canvas.md](docs/canvas.md))
+  - [x] Interactive canvas on `.canvas.json`: stickies, frames, shapes, ink, live cards, labelled connectors, mindmap shortcuts, undo, culling + level of detail
+  - [x] Doc ↔ Canvas (`doc_board`, `card_to_doc`), live section and block cards
+  - [x] Present, timer, voting, private mode
+  - [ ] Real-time collaboration (CRDT), Follow-me mode
 - [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.
 
 ---

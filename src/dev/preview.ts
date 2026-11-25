@@ -53,6 +53,7 @@ function blocksFor(date: string) {
 // Vault files: only the sample PDF exists in the preview.
 (globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : `/${path}`);
 
+const nodes_canvas = () => nodes().find((n) => n.kind === "canvas")!;
 const bodyOf = (n: Any) => String(fx.docs[n.id]?.context.body ?? "");
 
 function outline(n: Any) {
@@ -159,6 +160,27 @@ mockIPC((cmd, args) => {
       }
       const task = { id: `task-${Date.now()}`, path: `tasks/${Date.now()}.md`, kind: "markdown", title: input.title, node_type: "task", client: input.client ?? null, project: null, status: input.status ?? "todo", priority_score: input.priority_score ?? null, due_date: input.due_date ?? null, duration_minutes: input.duration_minutes ?? null, gcal_event_id: null, github_issue_url: null, tags: input.tags ?? [] };
       return task;
+    }
+    case "get_board": {
+      const big = Number(params.get("bigboard") ?? 0);
+      if (big) {
+        const nodes = Array.from({ length: big }, (_, i) => ({ id: `n${i}`, type: i % 3 ? "sticky" : "shape", x: (i % 60) * 260, y: Math.floor(i / 60) * 200, width: 208, height: 144, text: `Item ${i}`, color: String((i % 6) + 1) }));
+        const edges = Array.from({ length: big - 1 }, (_, i) => ({ id: `e${i}`, fromNode: `n${i}`, toNode: `n${i + 1}` })).filter((_, i) => i % 60 !== 59);
+        const n0 = nodes_canvas();
+        return { path: n0.path, id: n0.id, canvas: { version: "1.0", title: "Load test", nodes, edges }, topology: { canvas_id: null, title: "Load test", clusters: [], nodes: [], edges: [], mermaid: "flowchart LR" }, doc: null };
+      }
+      const n = resolve(a.reference);
+      const ctx = n && fx.docs[n.id]?.context;
+      if (!n || n.kind !== "canvas") throw `not a canvas: ${a.reference}`;
+      fx.boards ??= {};
+      return fx.boards[n.id] ?? { path: n.path, id: n.id, canvas: fx.canvases?.[n.id], topology: ctx.canvas_topology, doc: null };
+    }
+    case "save_board": {
+      const n = nodes().find((x) => x.path === a.path);
+      const prev = n && (fx.boards?.[n.id] ?? { path: n.path, id: n.id, topology: fx.docs[n.id].context.canvas_topology, doc: null });
+      const b = { ...prev, canvas: a.canvas };
+      if (n) (fx.boards ??= {})[n.id] = b;
+      return b;
     }
     case "work_items":
       return (fx.work as Any[]).filter((w) => !a.client || lower(w.task.client) === lower(a.client));

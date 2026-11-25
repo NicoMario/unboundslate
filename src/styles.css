@@ -449,3 +449,26 @@ textarea.math-source {
 .hljs-function {
   color: var(--color-bone);
 }
+
+/* Live file cards on the canvas: compact sans text. */
+.board-file .prose-slate {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-soft);
+  max-width: none;
+}
+.board-file .prose-slate h1,
+.board-file .prose-slate h2,
+.board-file .prose-slate h3 {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0 0 4px;
+  color: var(--color-bone);
+}
+.board-file .prose-slate p,
+.board-file .prose-slate ul,
+.board-file .prose-slate blockquote,
+.board-file .prose-slate pre {
+  margin-bottom: 6px;
+}

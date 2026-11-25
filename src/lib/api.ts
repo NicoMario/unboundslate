@@ -261,6 +261,68 @@ export interface SavedAnnotations {
   updated_notes: string[];
 }
 
+export type CanvasNodeType = "text" | "file" | "link" | "group" | "sticky" | "shape" | "node_card" | "ink";
+export type Side = "top" | "right" | "bottom" | "left";
+
+/** JSON Canvas 1.0 node plus UnboundSlate extensions; unknown keys are kept. */
+export interface CanvasNode {
+  id: string;
+  type: CanvasNodeType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  file?: string;
+  subpath?: string;
+  url?: string;
+  label?: string;
+  color?: string;
+  shape?: string;
+  node_ref?: string;
+  author?: string;
+  votes?: number;
+  tags?: string[];
+  /** Private mode: content hidden until revealed. */
+  hidden?: boolean;
+  /** Ink: SVG path in node-local coordinates. */
+  path?: string;
+  [key: string]: unknown;
+}
+
+export interface CanvasEdge {
+  id: string;
+  fromNode: string;
+  fromSide?: Side;
+  toNode: string;
+  toSide?: Side;
+  fromEnd?: "none" | "arrow";
+  toEnd?: "none" | "arrow";
+  label?: string;
+  color?: string;
+  [key: string]: unknown;
+}
+
+export interface CanvasDoc {
+  version: string;
+  id?: string;
+  title?: string;
+  client?: string;
+  project?: string;
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+  [key: string]: unknown;
+}
+
+export interface BoardDoc {
+  path: string;
+  id: string;
+  canvas: CanvasDoc;
+  topology: Topology;
+  /** Note this board mirrors (Doc ↔ Canvas). */
+  doc: string | null;
+}
+
 export interface Schedule {
   /** First planned day `YYYY-MM-DD`. */
   start: string;
@@ -353,6 +415,11 @@ export const api = {
   upsertTask: (input: TaskInput) => invoke<NodeSummary>("upsert_task", { input }),
   trashNode: (path: string) => invoke<string>("trash_node", { path }),
   restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
+  getBoard: (reference: string) => invoke<BoardDoc>("get_board", { reference }),
+  saveBoard: (path: string, canvas: CanvasDoc) => invoke<BoardDoc>("save_board", { path, canvas }),
+  createBoard: (title: string, client?: string | null) => invoke<BoardDoc>("create_board", { title, client: client ?? null }),
+  docBoard: (note: string) => invoke<BoardDoc>("doc_board", { note }),
+  cardToDoc: (path: string, nodeId: string) => invoke<BoardDoc>("card_to_doc", { path, nodeId }),
   workItems: (client?: string | null) => invoke<WorkItem[]>("work_items", { client: client ?? null }),
   parseCapture: (text: string, scope?: string | null) => invoke<Capture>("parse_capture", { text, scope: scope ?? null }),
   captureTask: (text: string, scope?: string | null) => invoke<NodeSummary>("capture_task", { text, scope: scope ?? null }),

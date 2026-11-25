@@ -53,7 +53,9 @@ try {
       /* no layer */
     }
   }
-  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items };
+  const canvases = {};
+  for (const n of nodes.filter((n) => n.kind === "canvas")) canvases[n.id] = JSON.parse(readFileSync(join(vault, n.path), "utf8"));
+  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases };
   writeFileSync(join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
   copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
   console.log(`fixtures: ${nodes.length} nodes, ${Object.keys(annotations).length} annotation layers`);

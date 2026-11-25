@@ -153,7 +153,7 @@ function startsWithTitle(body: string, title: string): boolean {
 }
 
 function Document() {
-  const { doc, nodes, info, openDoc, setError, notify } = useSlate();
+  const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>("page");
   const [draft, setDraft] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
@@ -195,6 +195,17 @@ function Document() {
     }
   }
 
+  /** Doc → Canvas: the board mirroring this note (created on first use). */
+  async function openAsCanvas() {
+    try {
+      const b = await api.docBoard(node.id);
+      await refresh();
+      openCanvas(b.id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   async function saveFromEditor(raw: string) {
     try {
       await api.saveNodeRaw(node.path, raw);
@@ -221,8 +232,13 @@ function Document() {
             </PrimaryButton>
           ) : (
             isMarkdown && (
-              <span className={`shrink-0 font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`} aria-live="polite">
-                {SAVE_LABEL[saveState]}
+              <span className="flex shrink-0 items-baseline gap-6">
+                <TextAction muted onClick={() => void openAsCanvas()} title="Each section becomes a frame with a live card">
+                  Open as canvas
+                </TextAction>
+                <span className={`font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`} aria-live="polite">
+                  {SAVE_LABEL[saveState]}
+                </span>
               </span>
             )
           )}

@@ -38,7 +38,8 @@ export default function App() {
         e.preventDefault();
         if (s.commandOpen) s.closeCommand();
         else s.openCommand();
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "z" && !isEditable(e.target) && !s.commandOpen) {
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "z" && !isEditable(e.target) && !s.commandOpen && s.screen !== "canvas") {
+        // The canvas keeps its own undo history.
         e.preventDefault();
         void s.undo();
       } else if (mod && /^[1-5]$/.test(e.key) && !s.commandOpen) {

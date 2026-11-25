@@ -63,6 +63,9 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Boards in words:** agents get the board as Markdown (frames with positions, tables, numbered process flows with branches, every labelled connection), where Mural only exports PDF or HTML.
 - 🛠️ Real-time multi-user boards, Follow-me mode, comments and reactions, rotation, minimap, PDF/image export, web previews.
 
+### 🗃️ Databases on Markdown *(Notion + Trello)*
+- ✅ A note with `type: database` defines typed properties (select, multi-select, date, number, checkbox, person, relation, formula, rollup, files) and views (table, board, gallery, list) with filters and sorting; every row is a normal note with its values in the frontmatter. Boards move cards between columns by drag, cards show covers, tags and checklist progress. Agents use `query_database` and `upsert_row` ([docs/databases.md](docs/databases.md)).
+
 ### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
 - ✅ **Client context:** every node can belong to a `client`; the scope in the top bar switches every screen between all clients and one client.
 - ✅ **Weighted priority engine:** manual `priority_score`, client tier, deadline proximity, unblocking leverage and a blocked penalty, with a breakdown per task.
@@ -144,7 +147,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 | :--- | :--- | :--- |
 | **Networked Notes & Graph** | Obsidian | ◐ Editor, links, transclusion, graph · 🛠️ semantic search, outliner, live queries, templates, sync |
 | **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen, OCR & extraction · 🛠️ image annotation, audio, notebooks, iPad |
-| **Databases & Wiki** | Notion / Confluence | 🛠️ Typed columns, formulas, comments, history, permissions |
+| **Databases & Wiki** | Notion / Confluence | ◐ Databases on Markdown: typed properties, formulas, rollups, table / board / gallery / list · 🛠️ inline blocks, calendar view, comments, history, permissions |
 | **Infinite Whiteboard & Workshops** | Mural / Miro | ◐ Interactive canvas, Doc ↔ Canvas, auto-Mermaid · 🛠️ real-time collaboration, reactions |
 | **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ◐ Five views, critical path, issue sync · 🛠️ PRs, recurrence, automations, custom columns, importers |
 | **2-Way Google Calendar & Time-Blocking** | Google Calendar | 🛠️ Planned |

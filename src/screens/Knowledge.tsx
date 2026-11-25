@@ -8,6 +8,7 @@ import { HybridEditor, type SaveState } from "../editor/HybridEditor";
 import { useAnnotationLayer } from "../pdf/useAnnotationLayer";
 import { AnnotationList } from "../pdf/AnnotationList";
 import { Empty, PrimaryButton, Tabs, TextAction } from "../components/ui";
+import { DatabaseView } from "../database/DatabaseView";
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -38,9 +39,10 @@ export function Knowledge() {
   }, [doc, docs, openDoc]);
 
   const current = doc?.context.node.id;
+  const isDb = doc?.context.node.node_type === "database";
 
   return (
-    <div className={`grid min-h-0 flex-1 ${view === "graph" ? "grid-cols-[264px_minmax(0,1fr)]" : "grid-cols-[264px_minmax(0,1fr)_320px]"}`}>
+    <div className={`grid min-h-0 flex-1 ${view === "graph" || isDb ? "grid-cols-[264px_minmax(0,1fr)]" : "grid-cols-[264px_minmax(0,1fr)_320px]"}`}>
       <Tree docs={docs} view={view} onView={switchView} />
       {view === "graph" ? (
         <Suspense fallback={null}>
@@ -57,7 +59,7 @@ export function Knowledge() {
       ) : (
         <>
           {doc ? <Document key={doc.context.node.id} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
-          <Links />
+          {!isDb && <Links />}
         </>
       )}
     </div>
@@ -65,7 +67,17 @@ export function Knowledge() {
 }
 
 function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView: (v: View) => void }) {
-  const { doc, openDoc } = useSlate();
+  const { doc, openDoc, scope, refresh, setError } = useSlate();
+  const [naming, setNaming] = useState<string | null>(null);
+  const createDb = async (title: string) => {
+    try {
+      const db = await api.createDatabase(title, null, scope);
+      await refresh();
+      await openDoc(db.id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
   const groups = useMemo(() => {
     const m = new Map<string, NodeSummary[]>();
     for (const n of docs) {
@@ -111,6 +123,30 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
             ))}
         </div>
       ))}
+      <div className="mt-6 border-t border-line pt-3">
+        {naming === null ? (
+          <TextAction muted onClick={() => setNaming("")}>
+            New database
+          </TextAction>
+        ) : (
+          <input
+            autoFocus
+            value={naming}
+            onChange={(e) => setNaming(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && naming.trim()) {
+                void createDb(naming.trim());
+                setNaming(null);
+              }
+              if (e.key === "Escape") setNaming(null);
+            }}
+            onBlur={() => setNaming(null)}
+            placeholder="Database name, ⏎"
+            aria-label="Database name"
+            className="selectable w-full border-b border-signal bg-transparent py-1 text-bone outline-none placeholder:text-steel"
+          />
+        )}
+      </div>
     </nav>
   );
 }
@@ -142,7 +178,7 @@ function PdfDocument() {
   );
 }
 
-type Mode = "page" | "source";
+type Mode = "page" | "source" | "database";
 
 const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", dirty: "Edited", saving: "Saving", error: "Not saved" };
 
@@ -154,7 +190,7 @@ function startsWithTitle(body: string, title: string): boolean {
 
 function Document() {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
-  const [mode, setMode] = useState<Mode>("page");
+  const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
   const [draft, setDraft] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -252,7 +288,8 @@ function Document() {
               setDirty(false);
             }}
             options={[
-              { id: "page", label: "Page" },
+              ...(node.node_type === "database" ? [{ id: "database" as Mode, label: "Database" }] : []),
+              { id: "page", label: node.node_type === "database" ? "Description" : "Page" },
               { id: "source", label: "Markdown" },
             ]}
           />
@@ -260,7 +297,9 @@ function Document() {
       </div>
 
       <div className={`flex-1 px-14 pb-16 ${titleInBody ? "pt-6" : "pt-8"}`}>
-        {mode === "source" && isMarkdown ? (
+        {mode === "database" ? (
+          <DatabaseView database={node.id} />
+        ) : mode === "source" && isMarkdown ? (
           <textarea
             value={draft}
             onChange={(e) => {

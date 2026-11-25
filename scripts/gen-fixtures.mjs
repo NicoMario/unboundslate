@@ -55,7 +55,14 @@ try {
   }
   const canvases = {};
   for (const n of nodes.filter((n) => n.kind === "canvas")) canvases[n.id] = JSON.parse(readFileSync(join(vault, n.path), "utf8"));
-  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases };
+  const tool = async (name, body) => (await fetch(`${base}/api/tools/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  const databases = {};
+  for (const n of nodes.filter((n) => n.node_type === "database")) {
+    const first = await tool("query_database", { database: n.id });
+    databases[n.id] = { [""]: first };
+    for (const v of first.def.views) databases[n.id][v.name] = await tool("query_database", { database: n.id, view: v.name });
+  }
+  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases, databases };
   writeFileSync(join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
   copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
   console.log(`fixtures: ${nodes.length} nodes, ${Object.keys(annotations).length} annotation layers`);

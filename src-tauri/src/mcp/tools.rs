@@ -34,7 +34,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -233,6 +233,30 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
+            "name": "query_database",
+            "title": "Read a database",
+            "description": "Read a database (Notion-style: a `type: database` note whose rows are notes). Without `database` lists all databases. Returns the schema (properties with type, options, formulas), the rows with every value (formulas and rollups computed, checklist progress), board groups for board views, and the view as a Markdown table. `view` picks a saved view; `filter` adds conditions [{key, op: eq|ne|contains|gt|gte|lt|lte|empty|not_empty, value}].",
+            "inputSchema": {"type": "object", "properties": {
+                "database": {"type": "string", "description": "Database note (id, title or path)"},
+                "view": {"type": "string"},
+                "filter": {"type": "array", "items": {"type": "object", "properties": {"key": {"type": "string"}, "op": {"type": "string"}, "value": {}}, "required": ["key", "op"]}},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 200}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "upsert_row",
+            "title": "Add or update a database row",
+            "description": "Add a row to a database (a new note in its folder) or update values of an existing row (`row`: id, title or path). Values are keyed by property key or name and coerced to the property type (numbers, dates YYYY-MM-DD, lists for multi_select and relation); formulas and rollups are computed and cannot be set. Change the schema or views with write_note `fields` (properties, views, source) on the database note. Logged and undoable.",
+            "inputSchema": {"type": "object", "properties": {
+                "database": {"type": "string"},
+                "row": {"type": "string", "description": "Existing row to update; omit to add one"},
+                "title": {"type": "string", "description": "Title of a new row (or a new title)"},
+                "values": {"type": "object"}
+            }, "required": ["database"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
             "name": "get_agent_activity",
             "title": "What agents changed",
             "description": "The log of changes agents made in this vault (newest first): tool, agent, summary, files created/modified/removed, and whether each change can still be undone (false when it was undone or a file was edited since).",
@@ -328,6 +352,23 @@ struct UpsertArgs {
 }
 
 /// Execute a tool and return its structured result.
+#[derive(Deserialize)]
+struct DbArgs {
+    database: Option<String>,
+    view: Option<String>,
+    #[serde(default)]
+    filter: Vec<crate::core::database::Filter>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct RowArgs {
+    database: String,
+    row: Option<String>,
+    title: Option<String>,
+    values: Option<serde_json::Map<String, Value>>,
+}
+
 #[derive(Deserialize)]
 struct ActivityArgs {
     limit: Option<usize>,
@@ -471,6 +512,35 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             "semantic_index": vault.index.embedding_status()?,
         })),
         "get_schema" => Ok(vault.schema()?),
+        "query_database" => {
+            let a: DbArgs = args(arguments)?;
+            let Some(db) = a.database.filter(|d| !d.trim().is_empty()) else {
+                return Ok(json!({ "databases": vault.list_databases()? }));
+            };
+            let r = vault.query_database(&db, a.view.as_deref(), &a.filter, Some(a.limit.unwrap_or(200).clamp(1, 1000)))?;
+            to_value(&r)
+        }
+        "upsert_row" => {
+            let a: RowArgs = args(arguments)?;
+            let values = a.values.unwrap_or_default();
+            let (row, action) = vault.agent_write("upsert_row", agent, || match a.row.as_deref().filter(|r| !r.trim().is_empty()) {
+                Some(r) => {
+                    let mut vals = values.clone();
+                    if let Some(t) = &a.title {
+                        vals.insert("title".into(), json!(t));
+                    }
+                    let n = vault.set_row_values(&a.database, r, &vals)?;
+                    let s = format!("Updated row “{}” in {}", n.title, a.database);
+                    Ok((n, s))
+                }
+                None => {
+                    let n = vault.add_row(&a.database, a.title.as_deref().unwrap_or("Untitled"), &values)?;
+                    let s = format!("Added row “{}” to {}", n.title, a.database);
+                    Ok((n, s))
+                }
+            })?;
+            logged(json!({ "row": row }), action)
+        }
         "write_note" => {
             let a: NoteInput = args(arguments)?;
             let (r, action) = vault.agent_write("write_note", agent, || vault.write_note(&a))?;

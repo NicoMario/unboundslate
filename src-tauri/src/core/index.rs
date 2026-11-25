@@ -665,6 +665,33 @@ impl Index {
         Ok(raw.map(|r| serde_json::from_str(&r)).transpose()?)
     }
 
+    /// Every Markdown node with its frontmatter (databases read rows from this).
+    pub fn markdown_with_frontmatter(&self) -> CoreResult<Vec<(NodeSummary, serde_json::Value)>> {
+        let conn = self.conn();
+        let sql = format!("SELECT {SUMMARY_COLS}, frontmatter FROM nodes WHERE kind = 'markdown' ORDER BY path");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            let s = summary_from_row(row)?;
+            let fm: Option<String> = row.get(14)?;
+            Ok((s, fm))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (s, fm) = r?;
+            let v = fm.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or(serde_json::Value::Null);
+            out.push((s, v));
+        }
+        Ok(out)
+    }
+
+    /// Checked and total `- [ ]` items per node.
+    pub fn checkbox_counts(&self) -> CoreResult<std::collections::HashMap<String, (u32, u32)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT node_id, SUM(done), COUNT(*) FROM checkboxes GROUP BY node_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, u32>(1)?, r.get::<_, u32>(2)?))))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     fn filter_sql(filter: &NodeFilter, alias: &str) -> (String, Vec<String>) {
         let mut clauses = Vec::new();
         let mut args = Vec::new();

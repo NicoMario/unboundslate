@@ -40,7 +40,7 @@ flowchart LR
 | E1.1 | Block ids and `![[Note#^id]]` live transclusion | ✅ | |
 | E1.1 | Callouts, LaTeX, syntax highlighting | ✅ | lowlight "common" set (~35 languages, not 150+) |
 | E1.1 | Foldable outliner lists | ✗ | |
-| E1.1 | Live database queries with a visual filter UI (Dataview) | ✗ | |
+| E1.1 | Live database queries with a visual filter UI (Dataview) | ◐ | Databases over folders, types, clients or tags with a filter UI ([databases.md](databases.md)); no inline query block inside other notes yet |
 | E1.2 | Wiki links with autocomplete | ✅ | |
 | E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes) |
 | E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
@@ -92,11 +92,11 @@ flowchart LR
 | --- | --- | --- | --- |
 | E3.1 | `client` on every node, global client switcher | ✅ | |
 | E3.1 | Weighted priority score, cross-client matrix | ✅ | |
-| E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ◐ | Columns are the fixed status set |
+| E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ◐ | Task board: fixed status columns. Database boards: columns by any select property, cards with covers, tags and checklists |
 | E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ◐ | No story points field |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
 | E3.2 | Gantt milestones | ✗ | |
-| E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Fixed columns, filters and saved views; no custom columns or formulas; rollups only in the outline |
+| E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups and saved views; the task table itself still has fixed columns |
 | E3.2 | My Day with tasks, due items and today's calendar | ◐ | Calendar events are missing until Epic 4 |
 | E3.3 | GitHub issues two-way (title, body, labels, assignee, milestone) | ✅ | |
 | E3.3 | Linked pull-request status | ✗ | |
@@ -137,7 +137,7 @@ flowchart LR
 
 ### Tools outside the specification
 
-The user also named Notion and AFFiNE. Replacing Notion additionally needs databases with typed properties, relations, rollups and formulas, linked database views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). Replacing AFFiNE needs the in-page Doc ↔ Canvas toggle and real-time collaboration (rows E2.1, E2.x).
+The user also named Notion and AFFiNE. Databases with typed properties, relations, rollups, formulas and table / board / gallery / list views are built ([databases.md](databases.md)). Replacing Notion still needs inline database blocks in pages, calendar and timeline views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). Replacing AFFiNE needs the in-page Doc ↔ Canvas toggle and real-time collaboration (rows E2.1, E2.x).
 
 ## Watch out for
 

@@ -1197,6 +1197,12 @@ impl Vault {
                 "math": "$inline$ and $$ block $$",
                 "highlights_section": "## Extracted Highlights & Annotations is generated from PDF layers; do not edit it by hand"
             },
+            "databases": {
+                "what": "a note with type: database; frontmatter holds properties (key, name, type, options, formula, relation/target/function for rollups), views (name, kind table|board|gallery|list, filter, sort, group_by, columns) and source (folder | type | client | tag). Rows are ordinary notes whose frontmatter holds the values.",
+                "property_types": crate::core::database::PROPERTY_TYPES,
+                "formulas": "arithmetic, comparisons, && || !, if(c,a,b), round, min, max, sum, abs, floor, ceil, len, concat, lower, upper, contains, empty, today(), date(), days_until(d), days_between(a,b), prop(\"Name\"); text in quotes",
+                "tools": "query_database to read (Markdown table included), upsert_row to add or change rows"
+            },
             "canvas": {
                 "node_types": ["sticky", "text", "frame", "shape", "card", "file", "image", "table", "icon", "link", "line", "ink"],
                 "shapes": {"rect": "process", "rounded": "process", "terminator": "start/end", "decision": "decision", "parallelogram": "input/output", "database": "data store", "document": "document", "service": "predefined process", "hexagon": "preparation", "trapezoid": "manual operation", "circle": "connector", "actor": "actor", "cloud": "external system", "callout": "comment", "triangle": "marker", "star": "marker", "arrow": "marker"},
@@ -1218,7 +1224,7 @@ impl Vault {
                 }
             },
             "writing": {
-                "tools": ["write_note", "upsert_task", "quick_capture", "link_nodes", "edit_canvas", "annotate_pdf"],
+                "tools": ["write_note", "upsert_task", "quick_capture", "link_nodes", "edit_canvas", "annotate_pdf", "upsert_row"],
                 "dry_run": "every write tool accepts dry_run: true and returns the diff or the resulting topology without writing",
                 "undo": "every write is logged; get_agent_activity lists it and undo_agent_change reverts it. People see the same log in the app under Agents."
             }

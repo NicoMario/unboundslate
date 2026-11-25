@@ -237,6 +237,29 @@ mockIPC((cmd, args) => {
     case "save_annotations":
       fx.annotations[a.layer.asset] = a.layer;
       return { layer: a.layer, markdown: "", updated_notes: ["acme-rfp-review"] };
+    case "query_database": {
+      const db = fx.databases?.[a.database];
+      if (!db) throw `“${a.database}” is not a database`;
+      return db[a.view ?? ""] ?? db[""];
+    }
+    case "set_row_values": {
+      // Update the row in every captured view of that database.
+      for (const v of Object.values(fx.databases?.[a.database] ?? {}) as Any[]) for (const r of v.rows) if (r.id === a.row) Object.assign(r.values, a.values);
+      return resolve(a.row) ?? null;
+    }
+    case "add_row": {
+      const row = { id: `row-${Date.now()}`, path: "preview.md", title: a.title, values: { ...(a.values ?? {}) }, checklist: null, cover: null };
+      for (const v of Object.values(fx.databases?.[a.database] ?? {}) as Any[]) {
+        v.rows.push(row);
+        const g = v.groups?.find((x: Any) => x.value === (a.values?.[v.view.group_by] ?? null));
+        g?.rows.push(v.rows.length - 1);
+      }
+      return { ...nodes()[0], id: row.id, title: a.title };
+    }
+    case "save_database_def": {
+      for (const v of Object.values(fx.databases?.[a.database] ?? {}) as Any[]) v.def = a.def;
+      return resolve(a.database);
+    }
     case "agent_activity":
       return agentLog;
     case "undo_agent_action": {

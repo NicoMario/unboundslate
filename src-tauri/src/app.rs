@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::config::{self, AppConfig};
 use crate::core::agent::{ActionView, LinkInput};
+use crate::core::database::{DatabaseDef, DatabaseResult};
 use crate::core::annotations::AnnotationLayer;
 use crate::core::import::{self, ImportReport};
 use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, SearchMode};
@@ -333,6 +334,33 @@ fn save_asset_bytes(state: State<'_, SlateState>, name: String, data: String) ->
     state.vault().add_asset(&name, &bytes)
 }
 
+/// A database view with computed rows (Knowledge database view).
+#[tauri::command]
+fn query_database(state: State<'_, SlateState>, database: String, view: Option<String>) -> CmdResult<DatabaseResult> {
+    state.vault().query_database(&database, view.as_deref(), &[], None)
+}
+
+#[tauri::command]
+fn save_database_def(state: State<'_, SlateState>, database: String, def: DatabaseDef) -> CmdResult<NodeSummary> {
+    state.vault().save_database_def(&database, &def)
+}
+
+#[tauri::command]
+fn set_row_values(state: State<'_, SlateState>, database: String, row: String, values: serde_json::Map<String, serde_json::Value>) -> CmdResult<NodeSummary> {
+    state.vault().set_row_values(&database, &row, &values)
+}
+
+#[tauri::command]
+fn add_row(state: State<'_, SlateState>, database: String, title: String, values: Option<serde_json::Map<String, serde_json::Value>>) -> CmdResult<NodeSummary> {
+    state.vault().add_row(&database, &title, &values.unwrap_or_default())
+}
+
+#[tauri::command]
+fn create_database(state: State<'_, SlateState>, title: String, folder: Option<String>, client: Option<String>) -> CmdResult<NodeSummary> {
+    let folder = folder.unwrap_or_else(|| client.as_deref().map_or("databases".into(), |c| format!("clients/{}", crate::core::vault::slugify(c))));
+    state.vault().create_database(&title, &folder, client.as_deref())
+}
+
 /// Changes agents made, newest first (Agents screen).
 #[tauri::command]
 fn agent_activity(state: State<'_, SlateState>, limit: Option<usize>) -> CmdResult<Vec<ActionView>> {
@@ -632,6 +660,11 @@ pub fn run() {
             install_semantic_model,
             import_asset,
             save_asset_bytes,
+            query_database,
+            save_database_def,
+            set_row_values,
+            add_row,
+            create_database,
             link_mention,
         ])
         .run(tauri::generate_context!())

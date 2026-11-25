@@ -451,6 +451,58 @@ export interface AgentAction {
   undoable: boolean;
 }
 
+export interface DbProperty {
+  key: string;
+  name: string;
+  type: "text" | "number" | "select" | "multi_select" | "date" | "checkbox" | "url" | "email" | "person" | "relation" | "formula" | "rollup" | "files";
+  options?: string[];
+  formula?: string;
+  relation?: string;
+  target?: string;
+  function?: string;
+  format?: string;
+}
+
+export interface DbFilter {
+  key: string;
+  op: string;
+  value?: unknown;
+}
+
+export interface DbView {
+  name: string;
+  kind: "table" | "board" | "gallery" | "list";
+  filter?: DbFilter[];
+  sort?: { key: string; desc?: boolean }[];
+  group_by?: string;
+  columns?: string[];
+}
+
+export interface DatabaseDef {
+  source: { folder?: string; type?: string; client?: string; tag?: string };
+  properties: DbProperty[];
+  views: DbView[];
+}
+
+export interface DbRow {
+  id: string;
+  path: string;
+  title: string;
+  values: Record<string, unknown>;
+  checklist: [number, number] | null;
+  cover: string | null;
+}
+
+export interface DatabaseResult {
+  database: NodeSummary;
+  def: DatabaseDef;
+  view: DbView;
+  rows: DbRow[];
+  groups: { value: string | null; rows: number[] }[];
+  markdown: string;
+  errors: Record<string, string>;
+}
+
 export interface SemanticStatus {
   available: boolean;
   installed: boolean;
@@ -508,6 +560,11 @@ export const api = {
   linkMention: (source: string, target: string) => invoke<NodeSummary | null>("link_mention", { source, target }),
   semanticStatus: () => invoke<SemanticStatus>("semantic_status"),
   importAsset: (path: string) => invoke<string>("import_asset", { path }),
+  queryDatabase: (database: string, view?: string | null) => invoke<DatabaseResult>("query_database", { database, view: view ?? null }),
+  saveDatabaseDef: (database: string, def: DatabaseDef) => invoke<NodeSummary>("save_database_def", { database, def }),
+  setRowValues: (database: string, row: string, values: Record<string, unknown>) => invoke<NodeSummary>("set_row_values", { database, row, values }),
+  addRow: (database: string, title: string, values?: Record<string, unknown>) => invoke<NodeSummary>("add_row", { database, title, values: values ?? null }),
+  createDatabase: (title: string, folder?: string | null, client?: string | null) => invoke<NodeSummary>("create_database", { title, folder: folder ?? null, client: client ?? null }),
   saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),
   installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
 };

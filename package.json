@@ -11,15 +11,16 @@
     "typecheck": "tsc -b",
     "tauri": "tauri",
     "icons": "node scripts/render-icon.mjs && tauri icon src-tauri/icons/source-1024.png -o src-tauri/icons",
-    "mcp": "cargo run --manifest-path src-tauri/Cargo.toml --bin unboundslate-mcp --"
+    "mcp": "cargo run --manifest-path src-tauri/Cargo.toml --bin unboundslate-mcp --",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.2.0",
-    "@fontsource-variable/jetbrains-mono": "^5.2.0",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/newsreader": "^5.2.0",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
-    "lucide-react": "^0.550.0",
+    "mermaid": "^12.3.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "zustand": "^5.0.8"
@@ -34,6 +35,7 @@
     "@vitejs/plugin-react": "^5.1.0",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3",
-    "vite": "^7.2.0"
+    "vite": "^7.2.0",
+    "vitest": "^5.1.1"
   }
 }

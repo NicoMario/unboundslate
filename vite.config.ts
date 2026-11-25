@@ -20,5 +20,7 @@ export default defineConfig({
     target: "safari15",
     minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // Mermaid is loaded lazily (Canvas screen); its chunks are big by design.
+    chunkSizeWarningLimit: 2000,
   },
 });

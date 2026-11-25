@@ -133,6 +133,65 @@ export interface ImportReport {
   errors: [string, string][];
 }
 
+export interface ScoreBreakdown {
+  manual: number;
+  client_tier: number;
+  deadline: number;
+  leverage: number;
+  blocked_penalty: number;
+}
+
+export interface PrioritizedTask {
+  task: NodeSummary;
+  effective_score: number;
+  breakdown: ScoreBreakdown;
+  blocked_by: string[];
+  days_until_due: number | null;
+}
+
+export interface ClientPriorities {
+  client: string;
+  tier: string | null;
+  open_tasks: number;
+  top_score: number;
+  tasks: PrioritizedTask[];
+}
+
+export interface TimeBlock {
+  /** Local time, `YYYY-MM-DDTHH:MM`. */
+  start: string;
+  end: string;
+  minutes: number;
+  title: string;
+  task: NodeSummary | null;
+  gcal_event_id: string | null;
+  source_id: string;
+}
+
+export interface Relation {
+  type: string;
+  target: string;
+}
+
+export interface TaskInput {
+  id?: string;
+  title?: string;
+  node_type?: string;
+  client?: string;
+  project?: string;
+  status?: string;
+  priority_score?: number;
+  due_date?: string;
+  duration_minutes?: number;
+  github_issue_url?: string;
+  gcal_event_id?: string;
+  tags?: string[];
+  relations?: Relation[];
+  body?: string;
+  append?: string;
+  folder?: string;
+}
+
 export type VaultEvent =
   | { kind: "indexed"; path: string; id: string; node_type: string }
   | { kind: "removed"; path: string }
@@ -154,6 +213,11 @@ export const api = {
   createNote: (title: string, folder?: string, nodeType?: string) =>
     invoke<NodeSummary>("create_note", { title, folder, nodeType }),
   listClients: () => invoke<ClientInfo[]>("list_clients"),
+  clientPriorities: (client?: string | null) => invoke<ClientPriorities[]>("client_priorities", { client: client ?? null }),
+  timeBlocks: (date?: string) => invoke<TimeBlock[]>("time_blocks", { date: date ?? null }),
+  upsertTask: (input: TaskInput) => invoke<NodeSummary>("upsert_task", { input }),
+  trashNode: (path: string) => invoke<string>("trash_node", { path }),
+  restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>
     invoke<ImportReport>("import_vault", { source, format, dest }),
 };

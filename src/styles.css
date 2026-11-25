@@ -1,53 +1,49 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/newsreader";
 
-/* UnboundSlate design tokens (see docs/spec/branding_github_readme_konzept_v2_unboundslate.md). */
+/*
+ * UnboundSlate v3 design tokens (brand/README.md, design canvas page "v3 · Product").
+ * A strict grid of 1px hairlines instead of cards, square corners, large light
+ * type, numbers set like telemetry. Dark only for now; light mode is deferred.
+ * 90 % neutral · 8 % Bone · 2 % Signal.
+ */
 @theme {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --font-serif: "Newsreader Variable", ui-serif, Georgia, serif;
 
-  --color-obsidian: #0f1117;
-  --color-elevated: #181b24;
-  --color-paper: #faf9f6;
-  --color-cyan: #38bdf8;
-  --color-cobalt: #2563eb;
-  --color-amber: #f59e0b;
-  --color-emerald: #10b981;
+  /* Surfaces */
+  --color-void: #050607; /* canvas */
+  --color-carbon: #0c0e11; /* surface, selected rows, overlays */
+  --color-graphite: #16191e; /* raised */
+  /* Lines */
+  --color-line: #1b1f25; /* hairline between rows and regions */
+  --color-rule: #23272e; /* stronger hairline: command line, timeline rails */
+  --color-edge: #3a414c; /* outlines of objects and secondary buttons */
+  /* Text */
+  --color-bone: #f2f3f5; /* primary text and the one primary button */
+  --color-soft: #c9cdd4; /* body text on carbon */
+  --color-steel: #8a919c; /* secondary text */
+  --color-dim: #5e6570; /* tick labels only, never for content */
+  /* Accents */
+  --color-signal: #38bdf8; /* nodes, focus, live */
+  --color-amber: #f5a524; /* deadlines, blockers, highlights */
+  --color-verified: #34d399; /* done, synced, healthy */
 
-  /* Semantic surface tokens, switched by theme below. */
-  --color-bg: var(--us-bg);
-  --color-panel: var(--us-panel);
-  --color-raised: var(--us-raised);
-  --color-line: var(--us-line);
-  --color-ink: var(--us-ink);
-  --color-muted: var(--us-muted);
-  --color-faint: var(--us-faint);
+  /* Corners: 0–2 px only. */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-2xl: 2px;
+  --radius-3xl: 2px;
 }
 
-:root,
-[data-theme="dark"] {
+:root {
   color-scheme: dark;
-  --us-bg: #0f1117;
-  --us-panel: #13161e;
-  --us-raised: #181b24;
-  --us-line: #262b38;
-  --us-ink: #e6e8ee;
-  --us-muted: #9aa1b2;
-  --us-faint: #646b7d;
-}
-
-[data-theme="light"] {
-  color-scheme: light;
-  --us-bg: #faf9f6;
-  --us-panel: #f3f1ec;
-  --us-raised: #ffffff;
-  --us-line: #e2ded5;
-  --us-ink: #1c1f26;
-  --us-muted: #5b6170;
-  --us-faint: #8b909c;
 }
 
 html,
@@ -58,12 +54,18 @@ body,
 
 body {
   margin: 0;
-  background: var(--us-bg);
-  color: var(--us-ink);
+  background: var(--color-void);
+  color: var(--color-bone);
   font-family: var(--font-sans);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "tnum";
   user-select: none;
+  overflow: hidden;
+}
+
+button {
+  cursor: default;
 }
 
 .selectable,
@@ -71,71 +73,97 @@ body {
   user-select: text;
 }
 
-/* Draggable macOS title-bar region (window uses titleBarStyle: Overlay). */
-.drag-region {
-  -webkit-app-region: drag;
+:focus-visible {
+  outline: 1px solid var(--color-signal);
+  outline-offset: 2px;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-cyan);
-  outline-offset: 1px;
+::selection {
+  background: rgb(56 189 248 / 0.28);
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--us-line);
-  border-radius: 8px;
-  border: 2px solid transparent;
+  background: var(--color-rule);
+  border: 3px solid transparent;
   background-clip: content-box;
 }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
 
-/* Reading view */
+/* Telemetry numbers: Geist 200, tight tracking, tabular figures. */
+.telemetry {
+  font-weight: 200;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Canvas field: a quiet dot grid, the only patterned surface in the app. */
+.field {
+  background-color: var(--color-void);
+  background-image: radial-gradient(#1a1e24 1px, transparent 1.2px);
+  background-size: 40px 40px;
+  background-position: 20px 20px;
+}
+
+/* Reading mode (Newsreader). */
 .prose-slate {
   font-family: var(--font-serif);
-  font-size: 17px;
-  line-height: 1.65;
-  max-width: 72ch;
+  font-size: 18px;
+  line-height: 1.7;
+  max-width: 68ch;
+  color: var(--color-bone);
 }
 .prose-slate h1,
 .prose-slate h2,
 .prose-slate h3 {
   font-family: var(--font-sans);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
-.prose-slate h1 { font-size: 28px; margin: 0 0 16px; }
-.prose-slate h2 { font-size: 20px; margin: 28px 0 10px; }
-.prose-slate h3 { font-size: 16px; margin: 20px 0 8px; }
-.prose-slate p { margin: 0 0 12px; }
-.prose-slate ul, .prose-slate ol { margin: 0 0 12px; padding-left: 22px; }
-.prose-slate li { margin: 2px 0; }
+.prose-slate h1 { font-size: 30px; margin: 36px 0 14px; }
+.prose-slate h2 { font-size: 24px; margin: 36px 0 12px; }
+.prose-slate h3 { font-size: 18px; font-weight: 400; margin: 26px 0 8px; }
+.prose-slate > :first-child { margin-top: 0; }
+.prose-slate p { margin: 0 0 14px; }
+.prose-slate ul,
+.prose-slate ol { margin: 0 0 14px; padding-left: 22px; }
+.prose-slate ul { list-style: disc; }
+.prose-slate ol { list-style: decimal; }
+.prose-slate li { margin: 3px 0; }
+.prose-slate li::marker { color: var(--color-steel); }
+.prose-slate button { display: inline; text-align: left; }
 .prose-slate code {
   font-family: var(--font-mono);
-  font-size: 0.82em;
-  background: var(--us-raised);
-  border: 1px solid var(--us-line);
-  border-radius: 4px;
+  font-size: 0.8em;
+  color: var(--color-soft);
+  background: var(--color-carbon);
   padding: 1px 4px;
 }
 .prose-slate pre {
   font-family: var(--font-mono);
   font-size: 13px;
-  line-height: 1.5;
-  background: var(--us-raised);
-  border: 1px solid var(--us-line);
-  border-radius: 8px;
-  padding: 12px 14px;
+  line-height: 1.6;
+  color: var(--color-soft);
+  background: var(--color-carbon);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  padding: 14px 16px;
   overflow-x: auto;
-  margin: 0 0 14px;
+  margin: 0 0 16px;
 }
 .prose-slate blockquote {
-  margin: 0 0 14px;
-  padding: 8px 14px;
-  border-left: 3px solid var(--color-cyan);
-  background: var(--us-raised);
-  border-radius: 0 8px 8px 0;
+  margin: 0 0 16px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid var(--color-edge);
+  color: var(--color-soft);
+}
+.prose-slate blockquote.callout {
+  border-left-color: var(--color-signal);
 }

@@ -85,7 +85,7 @@ Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 
 
 ### How to use it
 
-- **Desktop:** `npm run tauri dev`. On first launch the demo vault is written to `~/Library/Application Support/dev.unboundslate.desktop/Demo Vault`. Use the vault button at the top left to open another folder, and the **Import** entries for Obsidian / OneNote.
+- **Desktop:** `npm run tauri dev`. On first launch the demo vault is written to `~/Library/Application Support/dev.unboundslate.desktop/Demo Vault`. Open another folder or import Obsidian / OneNote through the command line (`⌘K` → `open vault`, `import obsidian`, `import onenote`). The UI itself is described in [ui-shell.md](ui-shell.md).
 - **Agents:** see the README or the **Agents** panel. The token lives in `config.json` next to the demo vault (file mode 0600), never inside a vault.
 - **REST:** `GET /api/search?q=`, `GET /api/nodes?type=task&client=`, `GET /api/nodes/<ref>`, `GET /api/canvases/<ref>/mermaid`, `GET /api/highlights?asset=`, `GET /api/priorities`, `POST /api/tasks`, `POST /api/tools/<name>`, `GET /api/events` (SSE).
 

@@ -1,15 +1,23 @@
 import { useEffect } from "react";
-import { X } from "lucide-react";
 import { inTauri, onMcpStatus, onVaultEvent } from "./lib/api";
 import { useSlate } from "./lib/store";
-import { Sidebar } from "./components/Sidebar";
-import { NodeList } from "./components/NodeList";
-import { NodeView } from "./components/NodeView";
-import { Inspector } from "./components/Inspector";
-import { AgentsPanel } from "./components/AgentsPanel";
+import { Mark, TopBar } from "./components/TopBar";
+import { CommandLine, CommandOverlay } from "./components/Command";
+import { Toast } from "./components/Toast";
+import { Today } from "./screens/Today";
+import { Work } from "./screens/Work";
+import { Knowledge } from "./screens/Knowledge";
+import { Canvas } from "./screens/Canvas";
+import { Calendar } from "./screens/Calendar";
+import { Agents } from "./screens/Agents";
+
+function isEditable(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+}
 
 export default function App() {
-  const { boot, refresh, panel, sidebarOpen, inspectorOpen, toggleSidebar, error, setError } = useSlate();
+  const { boot, refresh, screen, commandOpen } = useSlate();
 
   useEffect(() => {
     if (!inTauri) return;
@@ -22,9 +30,18 @@ export default function App() {
     };
     const unlisten = Promise.all([onVaultEvent(schedule), onMcpStatus(schedule)]);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+      const s = useSlate.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        toggleSidebar();
+        if (s.commandOpen) s.closeCommand();
+        else s.openCommand();
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "z" && !isEditable(e.target) && !s.commandOpen) {
+        e.preventDefault();
+        void s.undo();
+      } else if (mod && /^[1-5]$/.test(e.key) && !s.commandOpen) {
+        e.preventDefault();
+        s.go((["today", "work", "knowledge", "canvas", "calendar"] as const)[+e.key - 1]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -32,15 +49,15 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       void unlisten.then((fns) => fns.forEach((f) => f()));
     };
-  }, [boot, refresh, toggleSidebar]);
+  }, [boot, refresh]);
 
   if (!inTauri) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-center text-muted">
-        <div>
-          <img src="/logo.svg" alt="" className="mx-auto mb-4 size-16" />
+      <div className="flex h-full items-center justify-center p-8 text-center text-steel">
+        <div className="flex flex-col items-center gap-5">
+          <Mark size={48} />
           <p>
-            UnboundSlate runs inside its desktop shell. Start it with <code className="font-mono text-cyan">npm run tauri dev</code>.
+            UnboundSlate runs inside its desktop shell. Start it with <code className="font-mono text-bone">npm run tauri dev</code>.
           </p>
         </div>
       </div>
@@ -48,25 +65,19 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full">
-      {sidebarOpen && <Sidebar />}
-      {panel === "agents" ? (
-        <AgentsPanel />
-      ) : (
-        <>
-          <NodeList />
-          <NodeView />
-          {inspectorOpen && <Inspector />}
-        </>
-      )}
-      {error && (
-        <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex max-w-xl -translate-x-1/2 items-start gap-3 rounded-lg border border-line bg-raised px-4 py-3 text-[13px] shadow-lg">
-          <span className="selectable flex-1">{error}</span>
-          <button onClick={() => setError(null)} className="text-faint hover:text-ink" aria-label="Dismiss">
-            <X className="size-4" />
-          </button>
-        </div>
-      )}
+    <div className="flex h-full flex-col">
+      <TopBar />
+      <div className="flex min-h-0 flex-1 flex-col">
+        {screen === "today" && <Today />}
+        {screen === "work" && <Work />}
+        {screen === "knowledge" && <Knowledge />}
+        {screen === "canvas" && <Canvas />}
+        {screen === "calendar" && <Calendar />}
+        {screen === "agents" && <Agents />}
+      </div>
+      <CommandLine />
+      {commandOpen && <CommandOverlay />}
+      <Toast />
     </div>
   );
 }

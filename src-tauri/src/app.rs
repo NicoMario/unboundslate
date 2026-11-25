@@ -14,6 +14,7 @@ use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, Search
 use crate::core::markdown;
 use crate::core::node::NodeType;
 use crate::core::priority::{self, ClientPriorities};
+use crate::core::schedule::{self, TimeBlock};
 use crate::core::vault::{NodeContext, TaskInput};
 use crate::core::watcher::VaultWatcher;
 use crate::core::{demo, CoreError, Vault};
@@ -211,6 +212,27 @@ fn client_priorities(state: State<'_, SlateState>, client: Option<String>) -> Cm
     priority::client_priorities(&state.vault(), client.as_deref(), 50, None)
 }
 
+/// Time blocks for one day (`YYYY-MM-DD`, default: today).
+#[tauri::command]
+fn time_blocks(state: State<'_, SlateState>, date: Option<String>) -> CmdResult<Vec<TimeBlock>> {
+    let day = match date {
+        Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").map_err(|e| CoreError::Invalid(format!("date `{d}`: {e}")))?,
+        None => chrono::Local::now().date_naive(),
+    };
+    schedule::blocks_for(&state.vault(), day)
+}
+
+/// Move a node's file to the vault trash (used by Undo). Returns the trash path.
+#[tauri::command]
+fn trash_node(state: State<'_, SlateState>, path: String) -> CmdResult<String> {
+    state.vault().trash_file(&path)
+}
+
+#[tauri::command]
+fn restore_node(state: State<'_, SlateState>, trash_path: String, path: String) -> CmdResult<Option<String>> {
+    state.vault().restore_file(&trash_path, &path)
+}
+
 #[tauri::command]
 fn import_vault(state: State<'_, SlateState>, source: String, format: String, dest: Option<String>) -> CmdResult<ImportReport> {
     let vault = state.vault();
@@ -289,6 +311,9 @@ pub fn run() {
             upsert_task,
             list_clients,
             client_priorities,
+            time_blocks,
+            trash_node,
+            restore_node,
             import_vault,
         ])
         .run(tauri::generate_context!())

@@ -14,6 +14,7 @@ pub mod index;
 pub mod markdown;
 pub mod node;
 pub mod priority;
+pub mod schedule;
 pub mod vault;
 pub mod watcher;
 

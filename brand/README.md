@@ -32,6 +32,10 @@ Clear space = node diameter. Below 24 px use the one-colour version.
 | Amber | `#F5A524` | Highlights, deadlines |
 | Verified | `#34D399` | Done, synced, healthy |
 
+## In code
+
+The v3 product tokens (adds `soft`, `dim`, `edge` and a second hairline) live in `src/styles.css`; see [docs/ui-shell.md](../docs/ui-shell.md).
+
 ## Type
 
 Geist (interface, display) · Geist Mono (data, labels, tracked 0.14em uppercase) · Newsreader (reading mode).

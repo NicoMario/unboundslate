@@ -416,6 +416,43 @@ impl Vault {
         Ok(abs)
     }
 
+    /// Move a file into `.unboundslate/trash/<timestamp>/<rel>` and drop it
+    /// from the index. Nothing is deleted, so the move can be undone with
+    /// [`Vault::restore_file`]. Returns the trash path (vault-relative).
+    pub fn trash_file(&self, rel: &str) -> CoreResult<String> {
+        let abs = self.abs_path(rel)?;
+        if !abs.is_file() {
+            return Err(CoreError::NotFound(rel.to_string()));
+        }
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%3f");
+        let trash_rel = format!("{META_DIR}/trash/{stamp}/{rel}");
+        let dest = self.root.join(&trash_rel);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(&abs, &dest)?;
+        self.remove_file(&abs)?;
+        Ok(trash_rel)
+    }
+
+    /// Move a trashed file back to `rel` and index it again.
+    pub fn restore_file(&self, trash_rel: &str, rel: &str) -> CoreResult<Option<String>> {
+        let prefix = format!("{META_DIR}/trash/");
+        if !trash_rel.starts_with(&prefix) {
+            return Err(CoreError::Invalid(format!("`{trash_rel}` is not in the trash")));
+        }
+        let src = self.abs_path(trash_rel)?;
+        let dest = self.abs_path(rel)?;
+        if dest.exists() {
+            return Err(CoreError::Invalid(format!("`{rel}` already exists")));
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(&src, &dest)?;
+        self.index_file(&dest)
+    }
+
     /// Serialize and write a node, then index it. Returns the indexed id.
     pub fn write_node(&self, rel: &str, node: &Node) -> CoreResult<String> {
         let text = markdown::serialize_node(node)?;
@@ -747,6 +784,21 @@ mod tests {
         assert!(text.contains("- [x] reviewed"));
         assert!(v.upsert_task(TaskInput { due_date: Some("soon".into()), title: Some("x".into()), ..Default::default() }).is_err());
         assert!(v.upsert_task(TaskInput::default()).is_err());
+    }
+
+    #[test]
+    fn trash_and_restore_round_trip() {
+        let (dir, v) = vault();
+        let t = v.upsert_task(TaskInput { title: Some("Throwaway".into()), ..Default::default() }).unwrap();
+        let trash = v.trash_file(&t.path).unwrap();
+        assert!(trash.starts_with(".unboundslate/trash/"));
+        assert!(!dir.path().join(&t.path).exists());
+        assert!(v.index.get_summary(&t.id).unwrap().is_none());
+        assert!(v.full_scan().unwrap().indexed == 0, "trash is ignored by the scanner");
+        assert_eq!(v.restore_file(&trash, &t.path).unwrap().as_deref(), Some(t.id.as_str()));
+        assert!(v.index.get_summary(&t.id).unwrap().is_some());
+        assert!(v.restore_file("notes/x.md", "y.md").is_err());
+        assert!(v.trash_file("../outside.md").is_err());
     }
 
     #[test]

@@ -4,148 +4,239 @@ import {
   errorMessage,
   type AppInfo,
   type ClientInfo,
+  type ClientPriorities,
   type NodeDocument,
   type NodeSummary,
-  type SearchMode,
+  type PrioritizedTask,
+  type TaskInput,
+  type TimeBlock,
 } from "./api";
+import type { Screen } from "./planner";
 
-export type Section = "all" | "notes" | "tasks" | "canvases" | "assets";
-export type Theme = "dark" | "light";
-export type Panel = "node" | "agents";
+/** One reversible change. `undo` restores the state before it. */
+export interface UndoEntry {
+  label: string;
+  undo: () => Promise<void>;
+}
+
+export interface Toast {
+  id: number;
+  message: string;
+  tone: "info" | "error";
+  undoable: boolean;
+}
+
+export interface Focus {
+  taskId: string;
+  startedAt: number;
+}
 
 interface SlateState {
   info: AppInfo | null;
   clients: ClientInfo[];
-  /** `null` = all clients. */
-  client: string | null;
-  section: Section;
-  query: string;
-  searchMode: SearchMode;
+  /** Client scope, `null` = all clients. */
+  scope: string | null;
+  screen: Screen;
+  priorities: ClientPriorities[];
+  blocks: TimeBlock[];
+  /** Everything in scope: notes, canvases, assets and tasks. */
   nodes: NodeSummary[];
-  selectedId: string | null;
+  /** Selected task on Work. */
+  taskId: string | null;
+  /** Open document on Knowledge. */
   doc: NodeDocument | null;
-  panel: Panel;
-  theme: Theme;
-  sidebarOpen: boolean;
-  inspectorOpen: boolean;
-  error: string | null;
+  /** Selected canvas id on Canvas. */
+  canvasId: string | null;
+  commandOpen: boolean;
+  commandText: string;
+  focus: Focus | null;
+  /** Tasks the user pushed back on Today ("Later"), this session only. */
+  later: string[];
+  undoStack: UndoEntry[];
+  toast: Toast | null;
 
   boot: () => Promise<void>;
   refresh: () => Promise<void>;
-  loadNodes: () => Promise<void>;
-  select: (reference: string) => Promise<void>;
-  setClient: (client: string | null) => void;
-  setSection: (section: Section) => void;
-  setQuery: (query: string) => void;
-  setSearchMode: (mode: SearchMode) => void;
-  setPanel: (panel: Panel) => void;
-  toggleTheme: () => void;
-  toggleSidebar: () => void;
-  toggleInspector: () => void;
+  go: (screen: Screen) => void;
+  setScope: (client: string | null) => void;
+  selectTask: (id: string | null) => void;
+  openDoc: (reference: string) => Promise<void>;
+  openCanvas: (id: string) => void;
+  openCommand: (text?: string) => void;
+  closeCommand: () => void;
+  setCommandText: (text: string) => void;
+  /** Upsert a task and record the inverse change for Undo. */
+  updateTask: (task: NodeSummary, patch: TaskInput, label: string) => Promise<void>;
+  pushUndo: (entry: UndoEntry, message?: string) => void;
+  undo: () => Promise<void>;
+  startFocus: (taskId: string) => void;
+  stopFocus: () => void;
+  pushLater: (taskId: string) => void;
+  notify: (message: string, tone?: Toast["tone"]) => void;
   setError: (error: string | null) => void;
+  dismissToast: () => void;
 }
 
-const sectionFilter: Record<Section, { kind?: string; types?: string[]; excludeTypes?: string[] }> = {
-  all: {},
-  notes: { kind: "markdown", excludeTypes: ["task", "story", "epic"] },
-  tasks: { kind: "markdown", types: ["task", "story", "epic"] },
-  canvases: { kind: "canvas" },
-  assets: { kind: "asset" },
-};
+let toastSeq = 0;
+let toastTimer: number | undefined;
 
-const initialTheme = (localStorage.getItem("us-theme") as Theme | null) ?? "dark";
-document.documentElement.dataset.theme = initialTheme;
+/** All open tasks across groups, best first. */
+export function rankedTasks(groups: ClientPriorities[]): PrioritizedTask[] {
+  return groups.flatMap((g) => g.tasks).sort((a, b) => b.effective_score - a.effective_score);
+}
 
 export const useSlate = create<SlateState>((set, get) => ({
   info: null,
   clients: [],
-  client: null,
-  section: "all",
-  query: "",
-  searchMode: "hybrid",
+  scope: localStorage.getItem("us-scope") || null,
+  screen: (localStorage.getItem("us-screen") as Screen | null) ?? "today",
+  priorities: [],
+  blocks: [],
   nodes: [],
-  selectedId: null,
+  taskId: null,
   doc: null,
-  panel: "node",
-  theme: initialTheme,
-  sidebarOpen: true,
-  inspectorOpen: true,
-  error: null,
+  canvasId: null,
+  commandOpen: false,
+  commandText: "",
+  focus: null,
+  later: [],
+  undoStack: [],
+  toast: null,
 
   boot: async () => {
     await get().refresh();
-    const first = get().nodes.find((n) => n.title.startsWith("Welcome")) ?? get().nodes[0];
-    if (first && !get().selectedId) await get().select(first.id);
+    const { clients, scope } = get();
+    if (scope && !clients.some((c) => c.name === scope)) get().setScope(null);
   },
 
   refresh: async () => {
     try {
-      const [info, clients] = await Promise.all([api.appInfo(), api.listClients()]);
-      set({ info, clients });
-      await get().loadNodes();
-      const id = get().selectedId;
-      if (id) {
+      const scope = get().scope;
+      const [info, clients, priorities, blocks, nodes] = await Promise.all([
+        api.appInfo(),
+        api.listClients(),
+        api.clientPriorities(scope),
+        api.timeBlocks(),
+        api.listNodes({ client: scope, limit: 5000 }),
+      ]);
+      set({ info, clients, priorities, blocks, nodes });
+      const doc = get().doc;
+      if (doc) {
         try {
-          set({ doc: await api.getNode(id) });
+          set({ doc: await api.getNode(doc.context.node.id) });
         } catch {
-          set({ selectedId: null, doc: null });
+          set({ doc: null });
         }
       }
     } catch (e) {
-      set({ error: errorMessage(e) });
+      get().setError(errorMessage(e));
     }
   },
 
-  loadNodes: async () => {
-    const { client, section, query, searchMode } = get();
-    const f = sectionFilter[section];
-    const filter = { client, kind: f.kind ?? null, limit: query ? 100 : 2000 };
-    try {
-      const raw = query.trim() ? await api.search(query, filter, searchMode) : await api.listNodes(filter);
-      const nodes = raw.filter(
-        (n) =>
-          (!f.types || f.types.includes(n.node_type)) &&
-          (!f.excludeTypes || !f.excludeTypes.includes(n.node_type)),
-      );
-      set({ nodes });
-    } catch (e) {
-      set({ error: errorMessage(e) });
-    }
+  go: (screen) => {
+    localStorage.setItem("us-screen", screen);
+    set({ screen });
   },
 
-  select: async (reference) => {
+  setScope: (client) => {
+    if (client) localStorage.setItem("us-scope", client);
+    else localStorage.removeItem("us-scope");
+    set({ scope: client, taskId: null });
+    void get().refresh();
+  },
+
+  selectTask: (id) => set({ taskId: id }),
+
+  openDoc: async (reference) => {
     try {
       const doc = await api.getNode(reference);
-      set({ doc, selectedId: doc.context.node.id, panel: "node" });
+      if (doc.context.node.kind === "canvas") {
+        set({ canvasId: doc.context.node.id });
+        get().go("canvas");
+        return;
+      }
+      set({ doc });
+      get().go("knowledge");
     } catch (e) {
-      set({ error: errorMessage(e) });
+      get().setError(errorMessage(e));
     }
   },
 
-  setClient: (client) => {
-    set({ client });
-    void get().loadNodes();
+  openCanvas: (id) => {
+    set({ canvasId: id });
+    get().go("canvas");
   },
-  setSection: (section) => {
-    set({ section });
-    void get().loadNodes();
+
+  openCommand: (text) => set({ commandOpen: true, commandText: text ?? get().commandText }),
+  closeCommand: () => set({ commandOpen: false, commandText: "" }),
+  setCommandText: (commandText) => set({ commandText }),
+
+  updateTask: async (task, patch, label) => {
+    const before: TaskInput = { id: task.id };
+    for (const key of Object.keys(patch) as (keyof TaskInput)[]) {
+      if (key === "id") continue;
+      const prev = (task as unknown as Record<string, unknown>)[key];
+      // upsert_task cannot clear a field, so a missing status restores to the default.
+      (before as Record<string, unknown>)[key] = prev ?? (key === "status" ? "todo" : undefined);
+    }
+    try {
+      await api.upsertTask({ ...patch, id: task.id });
+      get().pushUndo(
+        {
+          label,
+          undo: async () => {
+            await api.upsertTask(before);
+          },
+        },
+        label,
+      );
+      await get().refresh();
+    } catch (e) {
+      get().setError(errorMessage(e));
+    }
   },
-  setQuery: (query) => {
-    set({ query });
-    void get().loadNodes();
+
+  pushUndo: (entry, message) => {
+    set({ undoStack: [...get().undoStack.slice(-49), entry] });
+    if (message) {
+      window.clearTimeout(toastTimer);
+      const id = ++toastSeq;
+      set({ toast: { id, message, tone: "info", undoable: true } });
+      toastTimer = window.setTimeout(() => {
+        if (get().toast?.id === id) set({ toast: null });
+      }, 8000);
+    }
   },
-  setSearchMode: (searchMode) => {
-    set({ searchMode });
-    void get().loadNodes();
+
+  undo: async () => {
+    const stack = get().undoStack;
+    const last = stack[stack.length - 1];
+    if (!last) {
+      get().notify("Nothing to undo.");
+      return;
+    }
+    set({ undoStack: stack.slice(0, -1) });
+    try {
+      await last.undo();
+      get().notify(`Undone: ${last.label}`);
+      await get().refresh();
+    } catch (e) {
+      get().setError(`Undo failed: ${errorMessage(e)}`);
+    }
   },
-  setPanel: (panel) => set({ panel }),
-  toggleTheme: () => {
-    const theme: Theme = get().theme === "dark" ? "light" : "dark";
-    localStorage.setItem("us-theme", theme);
-    document.documentElement.dataset.theme = theme;
-    set({ theme });
+
+  startFocus: (taskId) => set({ focus: { taskId, startedAt: Date.now() } }),
+  stopFocus: () => set({ focus: null }),
+  pushLater: (taskId) => set({ later: [...get().later, taskId] }),
+
+  notify: (message, tone = "info") => {
+    window.clearTimeout(toastTimer);
+    const id = ++toastSeq;
+    set({ toast: { id, message, tone, undoable: false } });
+    toastTimer = window.setTimeout(() => {
+      if (get().toast?.id === id) set({ toast: null });
+    }, tone === "error" ? 12000 : 5000);
   },
-  toggleSidebar: () => set({ sidebarOpen: !get().sidebarOpen }),
-  toggleInspector: () => set({ inspectorOpen: !get().inspectorOpen }),
-  setError: (error) => set({ error }),
+  setError: (error) => (error ? get().notify(error, "error") : set({ toast: null })),
+  dismissToast: () => set({ toast: null }),
 }));

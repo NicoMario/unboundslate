@@ -1,7 +1,8 @@
 // Read-only Markdown renderer for the Phase 1 reading view. It renders the
 // subset used in vaults (headings, lists, checkboxes, quotes/callouts, code,
 // math blocks) and turns [[wikilinks]] and ![[transclusions]] into live links.
-// Phase 2 replaces it with the TipTap block editor.
+// The TipTap hybrid editor (Phase 2, step 4) takes over editing; this view
+// stays the fast read-only renderer.
 import { Fragment, type ReactNode } from "react";
 import type { Transclusion } from "../lib/api";
 
@@ -36,15 +37,15 @@ function inline(text: string, props: Props, keyBase: string): ReactNode[] {
           (x) => x.target === link.target && (x.block_id ?? x.heading ?? undefined) === link.sub?.replace(/^\^/, ""),
         );
         out.push(
-          <span key={key} className="my-2 block rounded-lg border border-line bg-raised px-4 py-3 font-sans text-[14px]">
+          <span key={key} className="my-3 block border-l border-signal py-1 pl-4 font-sans text-[15px]">
             <button
-              className="mb-1 block font-mono text-[11px] text-cyan hover:underline"
+              className="mb-1 block font-mono text-[12px] text-steel hover:text-signal"
               onClick={() => props.onOpen(link.target)}
             >
               ↪ {link.target}
               {link.sub ? `#${link.sub}` : ""}
             </button>
-            <span className="whitespace-pre-wrap text-ink">
+            <span className="whitespace-pre-wrap text-soft">
               {t?.content ?? (t ? "(missing block)" : /\.(pdf|png|jpe?g|gif|webp|svg)$/i.test(link.target) ? "Embedded asset" : "")}
             </span>
           </span>,
@@ -53,7 +54,7 @@ function inline(text: string, props: Props, keyBase: string): ReactNode[] {
         out.push(
           <button
             key={key}
-            className="text-cyan underline decoration-cyan/40 underline-offset-2 hover:decoration-cyan"
+            className="text-bone underline decoration-edge underline-offset-4 hover:text-signal hover:decoration-signal"
             onClick={() => props.onOpen(link.target)}
           >
             {link.alias ?? link.target}
@@ -63,7 +64,7 @@ function inline(text: string, props: Props, keyBase: string): ReactNode[] {
     } else if (m[2]) out.push(<code key={key}>{tok.slice(1, -1)}</code>);
     else if (m[3]) out.push(<strong key={key}>{tok.slice(2, -2)}</strong>);
     else if (m[4] || m[5]) out.push(<em key={key}>{tok.slice(1, -1)}</em>);
-    else if (m[6]) out.push(<span key={key} className="ml-1 font-mono text-[11px] text-faint">{tok.trim()}</span>);
+    else if (m[6]) out.push(<span key={key} className="ml-1 font-mono text-[11px] text-dim">{tok.trim()}</span>);
     last = m.index! + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -93,7 +94,7 @@ export function MarkdownView(props: Props) {
       while (i < lines.length && lines[i].trim() !== "$$") math.push(lines[i++]);
       i++;
       blocks.push(
-        <pre key={key} className="text-center !text-cyan">
+        <pre key={key} className="text-center">
           {math.join("\n")}
         </pre>,
       );
@@ -112,10 +113,11 @@ export function MarkdownView(props: Props) {
       while (i < lines.length && lines[i].startsWith(">")) quote.push(lines[i++].replace(/^>\s?/, ""));
       const callout = /^\[!(\w+)\]\s*(.*)$/.exec(quote[0] ?? "");
       blocks.push(
-        <blockquote key={key}>
+        <blockquote key={key} className={callout ? "callout" : undefined}>
           {callout && (
-            <div className="mb-1 font-sans text-[12px] font-semibold uppercase tracking-wide text-cyan">
-              {callout[1]} {callout[2] && <span className="normal-case tracking-normal text-ink">· {callout[2]}</span>}
+            <div className="mb-1 font-sans text-[14px] text-bone">
+              {callout[1].charAt(0).toUpperCase() + callout[1].slice(1).toLowerCase()}
+              {callout[2] && <span className="text-steel"> · {callout[2]}</span>}
             </div>
           )}
           {(callout ? quote.slice(1) : quote).map((q, j) => (
@@ -137,8 +139,11 @@ export function MarkdownView(props: Props) {
         items.push(
           <li key={i} className={box ? "list-none -ml-5" : undefined}>
             {box ? (
-              <span className={box[1] !== " " ? "text-muted line-through" : undefined}>
-                <span className="mr-2 font-mono text-[13px] text-cyan">{box[1] !== " " ? "☑" : "☐"}</span>
+              <span className={box[1] !== " " ? "text-steel line-through decoration-edge" : undefined}>
+                <span
+                  aria-hidden="true"
+                  className={`mr-3 inline-block size-[11px] translate-y-[-1px] border ${box[1] !== " " ? "border-verified bg-verified" : "border-steel"}`}
+                />
                 {inline(box[2], props, `${key}-${i}`)}
               </span>
             ) : (

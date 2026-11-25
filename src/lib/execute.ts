@@ -1,0 +1,104 @@
+// Runs a reviewed plan and records Undo entries. Also hosts the vault-level
+// actions reachable from ⌘K (open vault, import, rescan).
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, errorMessage } from "./api";
+import type { AppAction, Step } from "./planner";
+import { useSlate } from "./store";
+
+async function runStep(step: Step): Promise<string> {
+  const store = useSlate.getState();
+  switch (step.op) {
+    case "create_task": {
+      const created = await api.upsertTask(step.input);
+      store.pushUndo({
+        label: `Create “${created.title}”`,
+        undo: async () => {
+          // Moves the file into .unboundslate/trash; nothing is deleted.
+          await api.trashNode(created.path);
+        },
+      });
+      return `Created “${created.title}”`;
+    }
+    case "set_status": {
+      const from = step.from ?? "todo";
+      await api.upsertTask({ id: step.id, status: step.to });
+      store.pushUndo({
+        label: step.label,
+        undo: async () => {
+          await api.upsertTask({ id: step.id, status: from });
+        },
+      });
+      return step.label;
+    }
+  }
+}
+
+/** Run every step in order; stop at the first failure. */
+export async function runPlan(steps: Step[]): Promise<boolean> {
+  const store = useSlate.getState();
+  const done: string[] = [];
+  try {
+    for (const step of steps) done.push(await runStep(step));
+    await store.refresh();
+    showDone(done.join(" · "));
+    return true;
+  } catch (e) {
+    await store.refresh();
+    store.setError(`${done.length ? `${done.join(" · ")}. Then: ` : ""}${errorMessage(e)}`);
+    return false;
+  }
+}
+
+function showDone(message: string) {
+  useSlate.setState({ toast: { id: Date.now(), message, tone: "info", undoable: true } });
+  const id = useSlate.getState().toast?.id;
+  window.setTimeout(() => {
+    if (useSlate.getState().toast?.id === id) useSlate.setState({ toast: null });
+  }, 8000);
+}
+
+export async function runAppAction(action: AppAction): Promise<void> {
+  const store = useSlate.getState();
+  try {
+    switch (action) {
+      case "open_vault": {
+        const dir = await open({ directory: true, title: "Open a vault folder" });
+        if (typeof dir !== "string") return;
+        await api.openVault(dir);
+        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [] });
+        store.notify(`Opened ${dir.split("/").pop()}`);
+        break;
+      }
+      case "open_demo":
+        await api.openDemoVault();
+        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [] });
+        store.notify("Opened the demo vault");
+        break;
+      case "import_obsidian":
+      case "import_onenote": {
+        const format = action === "import_obsidian" ? "obsidian" : "onenote";
+        const dir = await open({
+          directory: true,
+          title: format === "obsidian" ? "Choose an Obsidian vault" : "Choose a OneNote export folder (HTML pages)",
+        });
+        if (typeof dir !== "string") return;
+        const r = await api.importVault(dir, format);
+        store.notify(
+          `Imported ${r.notes} notes, ${r.canvases} canvases, ${r.attachments} attachments` +
+            (r.skipped.length ? `, skipped ${r.skipped.length} existing files` : "") +
+            (r.errors.length ? `, ${r.errors.length} errors (first: ${r.errors[0][0]}: ${r.errors[0][1]})` : "."),
+          r.errors.length ? "error" : "info",
+        );
+        break;
+      }
+      case "rescan": {
+        await api.rescan();
+        store.notify("Vault re-indexed");
+        break;
+      }
+    }
+    await store.refresh();
+  } catch (e) {
+    store.setError(errorMessage(e));
+  }
+}

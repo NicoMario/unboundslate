@@ -35,7 +35,12 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 
 ## ✨ Core Features
 
-> Status markers: ✅ shipped in Phase 1 · 🛠️ planned (see [Roadmap](#%EF%B8%8F-roadmap)).
+> Status markers: ✅ shipped · 🛠️ planned (see [Roadmap](#%EF%B8%8F-roadmap)).
+
+### 🖥️ One calm interface
+- ✅ **Today · Work · Knowledge · Canvas · Calendar** as one line of navigation, a client scope and a single command line (`⌘K`). Design system v3: hairline grid, Geist type, numbers as telemetry ([docs/ui-shell.md](docs/ui-shell.md)).
+- ✅ **Today** picks one next step from your time blocks and the priority engine, with the reasons behind it.
+- ✅ **Command:** type a sentence ("Draft offer for Acme fri 2h p1"), review the plan with its conflicts and consequences, press Run, undo with `⌘Z`.
 
 ### 🧠 Agent-Native Knowledge Base & PDF Highlight Extraction *(Obsidian + OneNote)*
 - ✅ **Typed Markdown nodes:** CommonMark with strictly typed YAML frontmatter (`id`, `title`, `type`, `client`, `project`, `status`, `priority_score`, `due_date`, `duration_minutes`, `gcal_event_id`, `github_issue_url`, `tags`, `relations`, `block_ids`). Unknown keys survive every round trip.
@@ -51,9 +56,10 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - 🛠️ Interactive infinite canvas, Doc ↔ Canvas toggle, mindmap shortcuts, frames, timer, voting, private mode.
 
 ### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
-- ✅ **Client context:** every node can belong to a `client`; the sidebar switches between all clients and one client.
+- ✅ **Client context:** every node can belong to a `client`; the scope in the top bar switches every screen between all clients and one client.
 - ✅ **Weighted priority engine:** manual `priority_score`, client tier, deadline proximity, unblocking leverage and a blocked penalty, with a breakdown per task.
-- 🛠️ Kanban, Outliner, Gantt, Table and My Day views; Quick-Capture (`Option + Space`) with NLP; two-way GitHub Issues & PR sync.
+- ✅ **Work views:** Table, Board (drag to change status) and Timeline with dependency lines, plus an inspector with the score breakdown.
+- 🛠️ Outliner and My Day views; Quick-Capture (`Option + Space`) with NLP in Rust; two-way GitHub Issues & PR sync.
 
 ### 📅 True Two-Way Google Calendar Sync & Smart Time-Blocking
 - 🛠️ OAuth 2.0 PKCE with macOS Keychain, incremental `syncToken` sync, drag-and-drop time-blocking, smart schedule suggestions, meeting-note generator.
@@ -114,8 +120,11 @@ The desktop app also serves MCP on `http://127.0.0.1:4317/mcp` while it runs. Th
 
 ```bash
 cd src-tauri && cargo test && cargo clippy --all-targets
+npm test           # UI logic (Vitest)
 npm run build
 ```
+
+UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/preview.html?screen=today` (Tauri bridge mocked with demo fixtures, see [docs/ui-shell.md](docs/ui-shell.md)).
 
 ---
 
@@ -136,7 +145,11 @@ npm run build
 
 - [x] **Architecture & v2 Specification** ([docs/spec](docs/spec/lastenheft_unboundslate_v2_ai_first.md))
 - [x] **Phase 1 – Rust Core, Node Engine & MCP Server:** file watcher, SQLite/FTS5 index, Markdown/YAML serializer, link & transclusion resolver, canvas topology, Obsidian/OneNote importers, local MCP server (stdio, HTTP, SSE) and REST API, demo workspace.
-- [ ] **Phase 2 – Knowledge Base & PDF Highlight Extraction:** hybrid block editor, knowledge graph, stylus ink layer, PDF viewer with highlighter, OCR.
+- [ ] **Phase 2 – Knowledge Base & PDF Highlight Extraction**
+  - [x] Design system v3 and app shell: top navigation, client scope, command line with plan → Run → Undo, screens Today, Work (Table, Board, Timeline), Knowledge, Canvas (Mermaid), Calendar (read-only) ([docs/ui-shell.md](docs/ui-shell.md))
+  - [x] Today on real data: priority engine and time blocks (`time_blocks`)
+  - [ ] Hybrid block editor (TipTap) with slash commands, wikilink autocomplete, transclusion, callouts, LaTeX
+  - [ ] Knowledge graph, PDF viewer with highlighter and pen writing the annotation layer, stylus ink, OCR
 - [ ] **Phase 3 – Multi-Client Tasks & GitHub Sync:** Kanban/Outliner/Gantt/Table/My Day views, NLP Quick-Capture, priority matrix, two-way GitHub Issues sync.
 - [ ] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid:** `Doc ↔ Canvas` toggle, sticky notes, facilitation tools, live task cards.
 - [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.

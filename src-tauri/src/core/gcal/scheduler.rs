@@ -230,7 +230,12 @@ pub fn propose(tasks: &[SchedTask], busy: &[Busy], from: NaiveDate, days: u32, o
                     i += 1;
                     continue;
                 }
-                let len = need.min(o.max_block as i64).min(room);
+                let mut len = need.min(o.max_block as i64).min(room);
+                // Never leave a remainder shorter than a minimum block.
+                let rest = need - len;
+                if rest > 0 && rest < o.min_block as i64 && len - (o.min_block as i64 - rest) >= o.min_block as i64 {
+                    len -= o.min_block as i64 - rest;
+                }
                 let piece_end = start + Duration::minutes(len);
                 pieces.push(ProposedBlock {
                     task_id: t.id.clone(),
@@ -364,6 +369,14 @@ mod tests {
         assert_eq!(p.blocks[0].minutes, 30, "only the rest of the estimate");
         assert_eq!(p.blocks[1].minutes, 60);
         assert!(p.blocks[1].reason.contains("no estimate"));
+    }
+
+    #[test]
+    fn no_crumbs_shorter_than_a_minimum_block() {
+        // 65 min of work, a 60 min gap before a meeting: 35 + 30, not 60 + 5.
+        let busy = [Busy { start: t("2026-11-25T10:10"), end: t("2026-11-25T11:00") }];
+        let p = propose(&[task("x", 50.0, Some(65), None)], &busy, day(), 1, &opts("2026-11-25T09:00"));
+        assert_eq!(p.blocks.iter().map(|b| b.minutes).collect::<Vec<_>>(), vec![35, 30]);
     }
 
     #[test]

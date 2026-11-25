@@ -22,5 +22,6 @@ demo: true
 # Globex support agent review
 
 Agenda:
+
 - Escalation rules
 - Pilot shops

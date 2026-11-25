@@ -243,8 +243,8 @@ function Sequence({ blocks, now }: { blocks: TimeBlock[]; now: Date }) {
         </ol>
       ) : (
         <p className="m-0 leading-relaxed text-steel">
-          No time blocks today. Blocks come from <span className="font-mono text-[13px]">type: event</span> notes; Google
-          Calendar sync follows in Phase 5.
+          {/* --- calendar --- */}
+          No time blocks today. Drag tasks into the Calendar or let it plan your day; Google Calendar events appear here too.
         </p>
       )}
       <div className="flex-1" />

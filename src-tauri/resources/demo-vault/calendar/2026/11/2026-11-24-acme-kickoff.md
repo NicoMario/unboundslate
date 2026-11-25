@@ -26,6 +26,7 @@ demo: true
 # Acme kickoff
 
 Agenda:
+
 - Walk through the RFP
 - Architecture whiteboard
 - Timeline to the pilot

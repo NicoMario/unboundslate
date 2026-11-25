@@ -307,14 +307,25 @@ impl Vault {
         match (p.op, note) {
             ("insert", Some(n)) => {
                 let ev = store::event_for_insert(&p.id, &n.fields, n.task.as_deref());
-                let remote = match api.insert_event(cal, &ev) {
-                    Ok(r) => r,
-                    // A retry after a lost answer: the event is there already.
-                    Err(CalError::Duplicate) => api.get_event(cal, &p.id)?,
+                match api.insert_event(cal, &ev) {
+                    Ok(remote) => {
+                        cs.known.insert(p.id.clone(), Known { path: n.path.clone(), etag: remote.etag.clone(), link: remote.html_link.clone(), fields: n.fields.clone() });
+                        report.pushed.push(format!("Created “{}” on {account}", n.fields.title));
+                    }
+                    // The event exists on Google already (a retry after a lost answer,
+                    // or sync state that was lost): Google's version is the base.
+                    Err(CalError::Duplicate) => {
+                        let remote = api.get_event(cal, &p.id)?;
+                        let series = remote.recurring_event_id.as_ref().and_then(|s| cs.series.get(s)).cloned();
+                        let rf = fields_from_google(&remote, series.as_deref()).unwrap_or_else(|| n.fields.clone());
+                        if rf != n.fields {
+                            self.keep_copy(&n.path, now);
+                            let _ = self.write_event_note(&n.path, &rf, Some(&extras_from_google(&remote)));
+                        }
+                        cs.known.insert(p.id.clone(), Known { path: n.path.clone(), etag: remote.etag.clone(), link: remote.html_link.clone(), fields: rf });
+                    }
                     Err(e) => return Err(e),
-                };
-                cs.known.insert(p.id.clone(), Known { path: n.path.clone(), etag: remote.etag.clone(), link: remote.html_link.clone(), fields: n.fields.clone() });
-                report.pushed.push(format!("Created “{}” on {account}", n.fields.title));
+                }
             }
             ("patch", Some(n)) => {
                 let Some(k) = cs.known.get(&p.id).cloned() else { return Ok(()) };
@@ -826,6 +837,18 @@ mod tests {
         let moved = g.event("primary", "series1_20261125t080000z").unwrap();
         assert_eq!(moved.start.unwrap().date_time.unwrap(), to_rfc3339(at("2026-11-25T09:30")));
         assert_eq!(g.calls_matching("get primary series1"), 1);
+    }
+
+    #[test]
+    fn lost_sync_state_relinks_without_duplicates() {
+        let (_d, v, g) = setup();
+        g.remote_add("primary", timed("ev00001", "Acme weekly sync", "2026-11-25T10:00", "2026-11-25T10:45"));
+        v.calendar_sync_account(&g, ME, now()).unwrap();
+        v.save_calendar_state(&SyncState::default()).unwrap();
+        let r = v.calendar_sync_account(&g, ME, now()).unwrap();
+        assert!(r.created.is_empty(), "the existing note is reused: {r:?}");
+        assert_eq!(g.live_events("primary").len(), 1);
+        assert!(v.calendar_queue().unwrap().is_empty());
     }
 
     #[test]

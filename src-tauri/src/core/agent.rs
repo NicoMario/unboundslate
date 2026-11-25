@@ -691,6 +691,10 @@ pub enum CanvasOp {
         /// Node or connector id, or a node's exact text / frame name.
         target: String,
     },
+    // --- canvas (Mural) ---
+    /// comment, resolve_comment, react, group, ungroup, rotate (see canvas_mural).
+    #[serde(untagged)]
+    Mural(super::canvas_mural::MuralOp),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -856,7 +860,7 @@ impl Vault {
                 }
             }
         };
-        let (mut added, mut connected, mut updated, mut removed) = (0, 0, 0, 0);
+        let (mut added, mut connected, mut updated, mut removed, mut commented) = (0, 0, 0, 0, 0);
         for (k, op) in input.ops.iter().enumerate() {
             match op {
                 CanvasOp::Add(n) => {
@@ -1022,10 +1026,22 @@ impl Vault {
                     }
                     removed += 1;
                 }
+                // --- canvas (Mural) ---
+                CanvasOp::Mural(op) => {
+                    let find = |c: &Canvas, t: &str| self.find_canvas_node(c, &ids, t);
+                    let mut own = ids.clone();
+                    let what = super::canvas_mural::apply(&mut c, op, &find, &mut own, k)?;
+                    ids = own;
+                    if what == "commented" {
+                        commented += 1;
+                    } else {
+                        updated += 1;
+                    }
+                }
             }
         }
         let mut parts = Vec::new();
-        for (n, what) in [(added, "added"), (connected, "connected"), (updated, "updated"), (removed, "removed")] {
+        for (n, what) in [(added, "added"), (connected, "connected"), (updated, "updated"), (removed, "removed"), (commented, "commented")] {
             if n > 0 {
                 parts.push(format!("{n} {what}"));
             }
@@ -1211,7 +1227,9 @@ impl Vault {
                 "lines": "free lines (points relative to x/y) whose ends touch two items count as a connection",
                 "reading": "get_canvas_topology returns markdown (frames, items in reading order, tables, process flows with branches, connections) besides the graph and Mermaid",
                 "colors": {"1": "red", "2": "orange", "3": "amber", "4": "green", "5": "blue", "6": "purple"},
-                "meaning": "a node belongs to the innermost frame containing its centre; edges are directed from → to with an optional label"
+                "meaning": "a node belongs to the innermost frame containing its centre; edges are directed from → to with an optional label",
+                // --- canvas (Mural) ---
+                "mural": super::canvas_mural::schema()
             },
             "vault": {
                 "node_types_in_use": types,

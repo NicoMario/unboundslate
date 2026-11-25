@@ -21,6 +21,9 @@ pub struct AppConfig {
     pub mcp_enabled: bool,
     #[serde(default)]
     pub recent_vaults: Vec<PathBuf>,
+    /// Name on stickies, comments and reactions (default: the OS user's full name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 fn default_port() -> u16 {
@@ -39,6 +42,7 @@ impl Default for AppConfig {
             api_token: String::new(),
             mcp_enabled: true,
             recent_vaults: vec![],
+            display_name: None,
         }
     }
 }
@@ -101,5 +105,24 @@ impl AppConfig {
         self.recent_vaults.insert(0, path.clone());
         self.recent_vaults.truncate(10);
         self.vault_path = Some(path);
+    }
+}
+
+/// The OS user's full name (macOS `id -F`), else the login name.
+pub fn os_user_name() -> String {
+    #[cfg(unix)]
+    if let Ok(out) = std::process::Command::new("id").arg("-F").output() {
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !name.is_empty() {
+            return name;
+        }
+    }
+    std::env::var("USER").or_else(|_| std::env::var("USERNAME")).ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "Me".into())
+}
+
+impl AppConfig {
+    /// The configured display name or the OS user name.
+    pub fn display_name(&self) -> String {
+        self.display_name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(os_user_name)
     }
 }

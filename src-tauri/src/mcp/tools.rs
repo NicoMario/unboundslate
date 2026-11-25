@@ -192,13 +192,13 @@ pub fn definitions() -> Value {
         {
             "name": "edit_canvas",
             "title": "Edit a whiteboard",
-            "description": "Change a .canvas.json whiteboard with a list of operations, applied in order: add (sticky, text, frame, shape, card for a live task/note, file for a note section, link), connect (directed, optional label), update (text, colour, move into a frame, position, size) and remove. Without coordinates new nodes are placed in the named frame or next to the board. Nodes are addressed by id, by your own `id` from an earlier op, or by their exact text / frame name. Omit `canvas` and give `title` to create a board. Returns the new topology and Mermaid. Logged and undoable; dry_run previews.",
+            "description": "Change a .canvas.json whiteboard with a list of operations, applied in order: add (sticky, text, frame, shape, card for a live task/note, file for a note section, link), connect (directed, optional label), update (text, colour, move into a frame, position, size), remove, and the Mural ops comment (on an item, a connector or the board; reply_to for replies), resolve_comment, react (+1, check, question, important), group / ungroup (without a frame) and rotate (degrees). Without coordinates new nodes are placed in the named frame or next to the board. Nodes are addressed by id, by your own `id` from an earlier op, or by their exact text / frame name. Omit `canvas` and give `title` to create a board. Returns the new topology and Mermaid. Logged and undoable; dry_run previews.",
             "inputSchema": {"type": "object", "properties": {
                 "canvas": {"type": "string", "description": "Board id, path or title"},
                 "title": {"type": "string", "description": "Create a new board with this title"},
                 "client": {"type": "string", "description": "Client of a new board"},
                 "ops": {"type": "array", "items": {"type": "object", "properties": {
-                    "op": {"type": "string", "enum": ["add", "connect", "update", "remove"]},
+                    "op": {"type": "string", "enum": ["add", "connect", "update", "remove", "comment", "resolve_comment", "react", "group", "ungroup", "rotate"]},
                     "id": {"type": "string", "description": "add/connect: your id for later ops"},
                     "type": {"type": "string", "enum": ["sticky", "text", "frame", "shape", "card", "file", "link"], "description": "add: default sticky"},
                     "text": {"type": "string"},
@@ -212,7 +212,16 @@ pub fn definitions() -> Value {
                     "frame": {"type": "string", "description": "add/update: frame to put the node in"},
                     "from": {"type": "string"}, "to": {"type": "string"},
                     "target": {"type": "string", "description": "update/remove: the node or connector"},
-                    "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"}
+                    "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"},
+                    // --- canvas (Mural) ---
+                    "reply_to": {"type": "string", "description": "comment: id of the thread to reply to"},
+                    "comment": {"type": "string", "description": "resolve_comment: the thread id"},
+                    "resolved": {"type": "boolean", "description": "resolve_comment: false opens it again"},
+                    "author": {"type": "string", "description": "comment / react: who (default Agent)"},
+                    "reaction": {"type": "string", "enum": ["+1", "check", "question", "important"]},
+                    "remove": {"type": "boolean", "description": "react: take the reaction back"},
+                    "targets": {"type": "array", "items": {"type": "string"}, "description": "group: the nodes"},
+                    "degrees": {"type": "number", "description": "rotate: clockwise"}
                 }, "required": ["op"]}},
                 "dry_run": {"type": "boolean", "default": false}
             }, "required": ["ops"]},

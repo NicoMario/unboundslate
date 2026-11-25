@@ -602,6 +602,46 @@ fn open_capture(app: AppHandle) {
     toggle_capture(&app);
 }
 
+// --- canvas (Mural) ---
+/// Name on new stickies, comments and reactions.
+#[tauri::command]
+fn get_display_name(state: State<'_, SlateState>) -> String {
+    state.config.lock().map(|c| c.display_name()).unwrap_or_else(|_| config::os_user_name())
+}
+
+#[tauri::command]
+fn set_display_name(state: State<'_, SlateState>, name: String) -> CmdResult<String> {
+    let mut cfg = state.config.lock().map_err(|_| CoreError::Invalid("config lock".into()))?;
+    cfg.display_name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+    cfg.save()?;
+    Ok(cfg.display_name())
+}
+
+/// Write an export (PNG / SVG / Markdown / JSON) to a path chosen in the save dialog.
+#[tauri::command]
+fn write_export_file(path: String, data: String, base64: bool) -> CmdResult<()> {
+    use base64::Engine as _;
+    let bytes = if base64 {
+        base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|e| CoreError::Invalid(e.to_string()))?
+    } else {
+        data.into_bytes()
+    };
+    std::fs::write(&path, bytes)?;
+    Ok(())
+}
+
+/// One PDF page per SVG (frames in presenting order, or the whole board).
+#[tauri::command]
+async fn export_board_pdf(path: String, pages: Vec<String>) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pdf = crate::core::board_export::svg_pages_to_pdf(&pages)?;
+        std::fs::write(&path, pdf)?;
+        Ok::<(), CoreError>(())
+    })
+    .await
+    .map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("UNBOUNDSLATE_LOG").unwrap_or_else(|_| "info".into()))
@@ -686,6 +726,11 @@ pub fn run() {
             list_templates,
             create_from_template,
             link_mention,
+            // --- canvas (Mural) ---
+            get_display_name,
+            set_display_name,
+            write_export_file,
+            export_board_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

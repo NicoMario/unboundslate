@@ -572,6 +572,11 @@ export const api = {
   createDatabase: (title: string, folder?: string | null, client?: string | null) => invoke<NodeSummary>("create_database", { title, folder: folder ?? null, client: client ?? null }),
   saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),
   installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
+  // --- canvas (Mural) ---
+  getDisplayName: () => invoke<string>("get_display_name"),
+  setDisplayName: (name: string) => invoke<string>("set_display_name", { name }),
+  writeExportFile: (path: string, data: string, base64: boolean) => invoke<void>("write_export_file", { path, data, base64 }),
+  exportBoardPdf: (path: string, pages: string[]) => invoke<void>("export_board_pdf", { path, pages }),
 };
 
 /**

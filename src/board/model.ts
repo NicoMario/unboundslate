@@ -1,6 +1,7 @@
 // Pure board logic for the interactive canvas: geometry, connectors, frame
 // membership, mindmap placement, culling and history. No React, unit-tested.
 import type { CanvasDoc, CanvasEdge, CanvasNode, Side } from "../lib/api";
+import { dropOrphanComments, regroup, rotatePoint, rotatedBounds, rotationOf } from "./mural";
 
 export interface Point {
   x: number;
@@ -40,7 +41,14 @@ export function colorOf(c?: string): string | null {
   return PRESETS[c] ?? (/^#[0-9a-f]{3,8}$/i.test(c) ? c : null);
 }
 
+/** Anchor of a side, turned with the item when it is rotated. */
 export function anchor(b: Box, side: Side): Point {
+  const p = flatAnchor(b, side);
+  const deg = rotationOf(b);
+  return deg ? rotatePoint(p, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, deg) : p;
+}
+
+function flatAnchor(b: Box, side: Side): Point {
   switch (side) {
     case "top":
       return { x: b.x + b.width / 2, y: b.y };
@@ -74,6 +82,8 @@ export function nearestSide(b: Box, p: Point): Side {
 export function facingSides(a: Box, b: Box): [Side, Side] {
   const ca = center(a);
   const cb = center(b);
+  // Rotated items: the sides whose (turned) anchors face the other item.
+  if (rotationOf(a) || rotationOf(b)) return [nearestSide(a, cb), nearestSide(b, ca)];
   const dx = cb.x - ca.x;
   const dy = cb.y - ca.y;
   if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? ["right", "left"] : ["left", "right"];
@@ -110,8 +120,8 @@ export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "t
   }
   const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
   const c = Math.max(36, Math.min(160, dist / 2.5));
-  const d1 = DIR[sa];
-  const d2 = DIR[sb];
+  const d1 = rotatePoint(DIR[sa], { x: 0, y: 0 }, rotationOf(from));
+  const d2 = rotatePoint(DIR[sb], { x: 0, y: 0 }, rotationOf(to));
   const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
   const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
   // Point at t = 0.5 on the curve, for the label.
@@ -209,6 +219,9 @@ export function contains(frame: Box, b: Box): boolean {
   return c.x >= frame.x && c.x <= frame.x + frame.width && c.y >= frame.y && c.y <= frame.y + frame.height;
 }
 
+/** The axis-aligned box an item covers (rotated items cover more). */
+export const nodeBox = (n: Box): Box => (rotationOf(n) ? rotatedBounds(n) : n);
+
 export function intersects(a: Box, b: Box): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
@@ -278,7 +291,8 @@ export function mindmapSlot(doc: CanvasDoc, node: CanvasNode, mode: "child" | "s
 
 /** Delete nodes and every edge touching them. */
 export function removeNodes(doc: CanvasDoc, ids: Set<string>): CanvasDoc {
-  return { ...doc, nodes: doc.nodes.filter((n) => !ids.has(n.id)), edges: doc.edges.filter((e) => !ids.has(e.fromNode) && !ids.has(e.toNode) && !ids.has(e.id)) };
+  // Comments on removed items go with them.
+  return dropOrphanComments({ ...doc, nodes: doc.nodes.filter((n) => !ids.has(n.id)), edges: doc.edges.filter((e) => !ids.has(e.fromNode) && !ids.has(e.toNode) && !ids.has(e.id)) });
 }
 
 /** Copies of nodes (and the edges among them), offset and with fresh ids. */
@@ -291,8 +305,13 @@ export function duplicate(doc: CanvasDoc, ids: Set<string>, dx = 32, dy = 32): {
       const id = newId(n.type, taken);
       taken.add(id);
       map.set(n.id, id);
-      return { ...n, id, x: n.x + dx, y: n.y + dy, votes: undefined };
+      return { ...n, id, x: n.x + dx, y: n.y + dy, votes: undefined, reactions: undefined };
     });
+  const copies = regroup(nodes, () => {
+    const g = newId("group", taken);
+    taken.add(g);
+    return g;
+  });
   const edges = doc.edges
     .filter((e) => map.has(e.fromNode) && map.has(e.toNode))
     .map((e) => {
@@ -300,7 +319,7 @@ export function duplicate(doc: CanvasDoc, ids: Set<string>, dx = 32, dy = 32): {
       taken.add(id);
       return { ...e, id, fromNode: map.get(e.fromNode)!, toNode: map.get(e.toNode)! };
     });
-  return { doc: { ...doc, nodes: [...doc.nodes, ...nodes], edges: [...doc.edges, ...edges] }, created: nodes.map((n) => n.id) };
+  return { doc: { ...doc, nodes: [...doc.nodes, ...copies], edges: [...doc.edges, ...edges] }, created: copies.map((n) => n.id) };
 }
 
 /** Frames in reading order (rows top to bottom, then left to right) for presenting. */

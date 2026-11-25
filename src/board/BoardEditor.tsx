@@ -10,7 +10,10 @@
 // text or table cells (or creates a sticky on empty space).
 // Keys: Tab child, ⏎ sibling (mindmap), ⌫ delete, ⌘Z / ⇧⌘Z, ⌘C / ⌘X / ⌘V,
 // ⌘D duplicate, ⌘A all, ⌘] / ⌘[ front / back, ⌘L lock, arrows nudge,
-// 0 fit, + − zoom. Images: paste, drop or the Image tool.
+// 0 fit, ⇧2 zoom to selection, + − zoom, ⌘G / ⇧⌘G group, C comment,
+// M minimap, ? shortcut help. Images: paste, drop or the Image tool.
+// Mural features (comments, reactions, rotation, groups, export) live in
+// mural.ts, Comments.tsx, Minimap.tsx and exporter.ts.
 // Every change is saved (debounced) through `save_board`, which recomputes
 // what agents read; the right column shows it live.
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
@@ -24,6 +27,35 @@ import { DRAG_MIME, IconPalette, ShapePalette, TemplatePalette } from "./Library
 import { StyleBar } from "./StyleBar";
 import { shapeDef } from "./shapes";
 import { TEMPLATES } from "./templates";
+import { CommentComposer, CommentsPanel } from "./Comments";
+import { Minimap } from "./Minimap";
+import { ShortcutHelp } from "./Shortcuts";
+import { exportBoard, type ExportFormat } from "./exporter";
+import {
+  addReply,
+  addThread,
+  alignNodes,
+  angleTo,
+  centerOf,
+  corners,
+  deleteThread,
+  distributeNodes,
+  dropOrphanComments,
+  expandGroups,
+  getComments,
+  groupNodes,
+  groupOf,
+  reactionsOf,
+  REACTIONS,
+  regroup,
+  resizeRotated,
+  rotatePoint,
+  rotationOf,
+  setResolved,
+  toggleReaction,
+  ungroupNodes,
+  type CommentThread,
+} from "./mural";
 import {
   PRESETS,
   SIDES,
@@ -44,6 +76,7 @@ import {
   mindmapSlot,
   nearestSide,
   newId,
+  nodeBox,
   removeNodes,
   snap,
   toWorld,
@@ -54,7 +87,7 @@ import {
   type View,
 } from "./model";
 
-type Tool = "select" | "hand" | "sticky" | "text" | "frame" | "shape" | "line" | "pen" | "table" | "icon";
+type Tool = "select" | "hand" | "sticky" | "text" | "frame" | "shape" | "line" | "pen" | "table" | "icon" | "comment";
 const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: "select", label: "Select", key: "V" },
   { id: "hand", label: "Hand", key: "H" },
@@ -64,15 +97,17 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: "pen", label: "Pen", key: "P" },
   { id: "frame", label: "Frame", key: "F" },
   { id: "table", label: "Table", key: "B" },
+  { id: "comment", label: "Comment", key: "C" },
 ];
 type Placeable = "sticky" | "text" | "frame" | "shape" | "table" | "icon";
 const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [208, 144], text: [280, 72], frame: [560, 360], table: [480, 160], icon: [96, 112] };
-type Panel = "shapes" | "icons" | "templates" | null;
+type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | null;
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
-  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean }
-  | { kind: "resize"; id: string; start: Point; w: number; h: number; before: CanvasDoc }
+  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean; dup?: boolean; refine?: string; sel0?: string[] }
+  | { kind: "resize"; id: string; start: Point; x: number; y: number; w: number; h: number; before: CanvasDoc }
+  | { kind: "rotate"; id: string; c: Point; before: CanvasDoc }
   | { kind: "box"; start: Point; now: Point; add: boolean }
   | { kind: "connect"; from: string; side: Side; start: Point; now: Point }
   | { kind: "line"; start: Point; now: Point; from: string | null; fromSide?: Side }
@@ -183,6 +218,19 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const [saving, setSaving] = useState<"saved" | "dirty" | "saving">("saved");
   const [readAs, setReadAs] = useState<"markdown" | "mermaid">("markdown");
   const [barW, setBarW] = useState(560);
+  const [me, setMe] = useState("Me");
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [composer, setComposer] = useState<{ target?: string; at: Point } | null>(null);
+  const [minimap, setMinimap] = useState(() => {
+    try {
+      return localStorage.getItem("us-minimap") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [help, setHelp] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
 
   const root = useRef<HTMLDivElement>(null);
@@ -252,6 +300,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   const refocus = () => window.setTimeout(() => root.current?.focus({ preventScroll: true }), 0);
 
+  // The name on new stickies, comments and reactions (app settings, default: the OS user).
+  useEffect(() => {
+    api
+      .getDisplayName()
+      .then((n) => n && setMe(n))
+      .catch(() => {});
+  }, []);
+
   // The canvas takes the keyboard when it opens, so V S T L ... work at once.
   useEffect(() => {
     root.current?.focus({ preventScroll: true });
@@ -290,6 +346,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const el = root.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // Panels on the canvas (comments, help) scroll themselves.
+      if ((e.target as HTMLElement).closest?.("[data-overlay]")) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01)));
@@ -316,6 +374,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       ];
     if (type === "sticky") {
       base.color = "3";
+      if (me && me !== "Me") base.author = me;
       if (privateMode) base.hidden = true;
     }
     return { ...base, ...extra };
@@ -470,13 +529,24 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       const h = handle.dataset.handle!;
       if (h === "resize") {
         const n = byId.get(id)!;
-        setGesture({ kind: "resize", id, start: p, w: n.width, h: n.height, before: doc });
+        setGesture({ kind: "resize", id, start: p, x: n.x, y: n.y, w: n.width, h: n.height, before: doc });
+      } else if (h === "rotate") {
+        const n = byId.get(id)!;
+        setGesture({ kind: "rotate", id, c: centerOf(n), before: doc });
       } else if (h === "end0" || h === "end1") setGesture({ kind: "lineEnd", id, end: h === "end0" ? 0 : 1, before: doc });
       else setGesture({ kind: "connect", from: id, side: h as Side, start: p, now: p });
       return;
     }
     if (tool === "pen") {
       setGesture({ kind: "ink", points: [p] });
+      return;
+    }
+    if (tool === "comment") {
+      // On the item or connector under the pointer, else on the board here.
+      const el = target.closest<HTMLElement | SVGElement>("[data-id], [data-edge]");
+      const tid = el ? ((el as HTMLElement).dataset.id ?? (el as HTMLElement).dataset.edge) : undefined;
+      setComposer({ target: tid, at: p });
+      if (!e.shiftKey) setTool("select");
       return;
     }
     if (tool === "line") {
@@ -505,23 +575,40 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...x, votes: votes || undefined } : x)) });
         return;
       }
+      // A click selects the whole group; a second click on a member of the selected group picks that member.
+      const gid = groupOf(n);
+      const whole = gid ? expandGroups(doc.nodes, [id]) : null;
       let next = sel;
       if (e.shiftKey) {
         next = new Set(sel);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-      } else if (!sel.has(id)) next = new Set([id]);
+        const ids = whole ?? new Set([id]);
+        if (next.has(id)) for (const x of ids) next.delete(x);
+        else for (const x of ids) next.add(x);
+      } else if (!sel.has(id)) next = whole ?? new Set([id]);
+      const refine = !e.shiftKey && whole && sel.has(id) && sel.size > 1 && [...whole].every((x) => sel.has(x)) ? id : undefined;
       setSel(next);
       setEdgeSel(null);
       // Frames carry what sits inside them; locked items stay put.
       const moving = new Set([...next].filter((m) => !byId.get(m)?.locked));
       for (const m of [...moving]) for (const c of frameMembers(doc.nodes, m)) if (!byId.get(c)?.locked) moving.add(c);
+      // ⌥-drag moves a copy (with the connectors among the copies).
+      if (e.altKey && !voting && moving.size) {
+        const d = duplicate(doc, moving, 0, 0);
+        const origCopy = new Map<string, Point>();
+        for (const n of d.doc.nodes.slice(doc.nodes.length)) origCopy.set(n.id, { x: n.x, y: n.y });
+        setDoc(d.doc);
+        docRef.current = d.doc;
+        setSel(new Set(d.created));
+        setGesture({ kind: "move", start: p, orig: origCopy, before: doc, moved: false, dup: true, sel0: [...next] });
+        return;
+      }
       const orig = new Map<string, Point>();
       for (const m of moving) {
         const x = byId.get(m);
         if (x) orig.set(m, { x: x.x, y: x.y });
       }
-      if (orig.size) setGesture({ kind: "move", start: p, orig, before: doc, moved: false });
+      if (orig.size) setGesture({ kind: "move", start: p, orig, before: doc, moved: false, refine });
+      else if (refine) setGesture({ kind: "move", start: p, orig, before: doc, moved: false, refine });
       return;
     }
     setEdgeSel(null);
@@ -541,8 +628,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       if (!dx && !dy && !g.moved) return;
       if (!g.moved) setGesture({ ...g, moved: true });
       // Smart guides: line up with what is around (not with what moves).
+      const cur = g.dup ? new Map(docRef.current.nodes.map((n) => [n.id, n])) : byId;
       const moved = [...g.orig.entries()].map(([id, o]) => {
-        const n = byId.get(id)!;
+        const n = cur.get(id)!;
         return { x: o.x + dx, y: o.y + dy, width: n.width, height: n.height };
       });
       const box = bounds(moved);
@@ -556,9 +644,13 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       }
       setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => (g.orig.has(n.id) ? { ...n, x: g.orig.get(n.id)!.x + dx, y: g.orig.get(n.id)!.y + dy } : n)) }));
     } else if (g.kind === "resize") {
-      const w = Math.max(32, snap(g.w + p.x - g.start.x));
-      const h = Math.max(24, snap(g.h + p.y - g.start.y));
-      setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === g.id ? { ...n, width: w, height: h } : n)) }));
+      setDoc((d) => ({
+        ...d,
+        nodes: d.nodes.map((n) => (n.id === g.id ? { ...n, ...resizeRotated({ ...n, x: g.x, y: g.y }, g.start, p, g.w, g.h, snap) } : n)),
+      }));
+    } else if (g.kind === "rotate") {
+      const deg = angleTo(g.c, p, e.shiftKey);
+      setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === g.id ? { ...n, rotation: deg || undefined } : n)) }));
     } else if (g.kind === "box" || g.kind === "connect") setGesture({ ...g, now: p });
     else if (g.kind === "line") setGesture({ ...g, now: e.shiftKey ? snap45(g.start, p) : p });
     else if (g.kind === "lineEnd") {
@@ -594,6 +686,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     setGuides({ xs: [], ys: [] });
     if (!g) return;
     const p = world(e);
+    if (g.kind === "move" && !g.moved) {
+      // ⌥-click without a drag makes no copy; a click on a member of the selected group picks it.
+      if (g.dup) {
+        setDoc(g.before);
+        docRef.current = g.before;
+        setSel(new Set(g.sel0 ?? []));
+      } else if (g.refine) setSel(new Set([g.refine]));
+    }
+    if (g.kind === "move" && g.dup && !g.moved) return;
     if (g.kind === "move" && g.moved) {
       // Connectors of moved nodes re-attach to the sides that now face each other.
       const d = docRef.current;
@@ -607,12 +708,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         return { ...ed, fromSide, toSide };
       });
       commit({ ...d, edges }, g.before);
-    } else if (g.kind === "resize" || g.kind === "lineEnd") commit(docRef.current, g.before);
+    } else if (g.kind === "resize" || g.kind === "lineEnd" || g.kind === "rotate") commit(docRef.current, g.before);
     else if (g.kind === "box") {
       const r: Box = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), width: Math.abs(p.x - g.start.x), height: Math.abs(p.y - g.start.y) };
       if (r.width < 4 && r.height < 4) return;
-      const picked = doc.nodes.filter((n) => (n.type === "group" ? contains(r, n) && intersects(r, n) && r.width >= n.width * 0.9 : intersects(r, n))).map((n) => n.id);
-      setSel(new Set([...(g.add ? sel : []), ...picked]));
+      const picked = doc.nodes.filter((n) => (n.type === "group" ? contains(r, n) && intersects(r, n) && r.width >= n.width * 0.9 : intersects(r, nodeBox(n)))).map((n) => n.id);
+      setSel(expandGroups(doc.nodes, [...(g.add ? sel : []), ...picked]));
     } else if (g.kind === "connect") {
       const src = byId.get(g.from)!;
       // A click (no drag) on a side dot adds the next step beside it.
@@ -734,19 +835,25 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       const id = newId(n.type, ids);
       ids.add(id);
       map.set(n.id, id);
-      return { ...n, id, x: n.x + dx, y: n.y + dy, votes: undefined };
+      return { ...n, id, x: n.x + dx, y: n.y + dy, votes: undefined, reactions: undefined };
+    });
+    const grouped = regroup(nodes, () => {
+      const gid = newId("group", ids);
+      ids.add(gid);
+      return gid;
     });
     const edges = c.edges.map((e) => {
       const id = newId("edge", ids);
       ids.add(id);
       return { ...e, id, fromNode: map.get(e.fromNode)!, toNode: map.get(e.toNode)! };
     });
-    addNodes(nodes, edges);
+    addNodes(grouped, edges);
     return true;
   };
 
   const onPaste = (e: React.ClipboardEvent) => {
-    if (editing || editingEdge || cardQuery !== null) return;
+    if (editing || editingEdge || cardQuery !== null || composer) return;
+    if ((e.target as HTMLElement).closest("input, textarea, [data-overlay]")) return;
     const files = [...e.clipboardData.files];
     if (files.length) {
       e.preventDefault();
@@ -774,6 +881,87 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     addNodes(created);
   };
 
+  // ---- comments, reactions, export ----------------------------------------
+
+  const toggleMinimap = () =>
+    setMinimap((v) => {
+      try {
+        localStorage.setItem("us-minimap", v ? "0" : "1");
+      } catch {
+        /* the toggle still works for this session */
+      }
+      return !v;
+    });
+
+  const threads = getComments(doc);
+
+  const firstLine = (n: CanvasNode | undefined) => (n?.type === "group" ? n.label : n?.text ?? n?.label)?.split("\n")[0]?.trim() ?? "";
+
+  const threadLabel = (t: CommentThread): string => {
+    if (!t.target) return "On the board";
+    const n = byId.get(t.target);
+    if (n) {
+      const name = firstLine(n);
+      return `On ${name ? `“${name.slice(0, 48)}”` : n.type === "group" ? "a frame" : `a ${n.type.replace("_", " ")}`}`;
+    }
+    const ed = doc.edges.find((x) => x.id === t.target);
+    if (ed) return `On the connector ${firstLine(byId.get(ed.fromNode))} → ${firstLine(byId.get(ed.toNode))}`;
+    return "On a removed item";
+  };
+
+  const postComment = (text: string) => {
+    if (!composer) return;
+    const id = newId("comment", new Set([...taken(), ...threads.map((t) => t.id)]));
+    commit(addThread(doc, { id, author: me, text, ...(composer.target ? { target: composer.target } : { x: Math.round(composer.at.x), y: Math.round(composer.at.y) }) }));
+    setComposer(null);
+    setActiveThread(id);
+    refocus();
+    notify("Comment added");
+  };
+
+  const focusThread = (t: CommentThread) => {
+    setActiveThread(t.id);
+    setCommentsOpen(true);
+    const n = t.target ? byId.get(t.target) : null;
+    const ed = t.target && !n ? doc.edges.find((x) => x.id === t.target) : null;
+    let c: Point | null = n ? centerOf(nodeBox(n)) : t.x !== undefined ? { x: t.x, y: t.y ?? 0 } : null;
+    if (ed) {
+      const a = byId.get(ed.fromNode);
+      const b = byId.get(ed.toNode);
+      if (a && b) c = edgePath(a, b, ed).mid;
+      setEdgeSel(ed.id);
+      setSel(new Set());
+    } else if (n) {
+      setSel(new Set([n.id]));
+      setEdgeSel(null);
+    }
+    // Keep the thread's item in view, left of the panel.
+    const at = c;
+    if (at) setView((v) => ({ ...v, x: (size.w - 340) / 2 - at.x * v.k, y: size.h / 2 - at.y * v.k }));
+  };
+
+  const runExport = async (format: ExportFormat, selection: boolean) => {
+    setPanel(null);
+    setExporting(true);
+    try {
+      await flush();
+      const name = await exportBoard(format, {
+        doc: docRef.current,
+        selection: selection ? sel : null,
+        markdown: topology.markdown,
+        vault: vaultPath,
+        live,
+        title: doc.title ?? board.path.split("/").pop()?.replace(/\.canvas\.json$/, "") ?? "Board",
+      });
+      if (name) notify(`Exported ${name.split("/").pop()}`);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setExporting(false);
+      refocus();
+    }
+  };
+
   // ---- keyboard ---------------------------------------------------------
 
   const frames = useMemo(() => frameOrder(doc.nodes), [doc.nodes]);
@@ -784,8 +972,18 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     commit({ ...doc, nodes: where === "front" ? [...rest, ...picked] : [...picked, ...rest] });
   };
 
+  const zoomToSelection = () => {
+    const b = bounds(selNodes.map(nodeBox));
+    if (b) setView(fitView(b, size.w, size.h, 96, 2));
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (editing || editingEdge || cardQuery !== null) return;
+    if (editing || editingEdge || cardQuery !== null || composer) return;
+    if ((e.target as HTMLElement).closest("input, textarea, [data-overlay]")) return;
+    if (help) {
+      if (e.key === "Escape" || e.key === "?") setHelp(false);
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     if (present !== null) {
@@ -830,6 +1028,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       setSel(new Set(d.created));
       return;
     }
+    if (mod && k === "g" && sel.size) {
+      e.preventDefault();
+      if (e.shiftKey) commit(ungroupNodes(doc, sel));
+      else if (sel.size > 1) commit(groupNodes(doc, sel, newId("group", taken())));
+      return;
+    }
     if (mod && (e.key === "]" || e.key === "[") && sel.size) {
       e.preventDefault();
       reorder(e.key === "]" ? "front" : "back");
@@ -845,7 +1049,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (e.key === "Backspace" || e.key === "Delete") {
       e.preventDefault();
       if (edgeSel) {
-        commit({ ...doc, edges: doc.edges.filter((x) => x.id !== edgeSel) });
+        commit(dropOrphanComments({ ...doc, edges: doc.edges.filter((x) => x.id !== edgeSel) }));
         setEdgeSel(null);
       } else if (sel.size) {
         const removable = new Set([...sel].filter((id) => !byId.get(id)?.locked));
@@ -872,6 +1076,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       setPanel(null);
       return;
     }
+    if (e.key === "?") {
+      setHelp(true);
+      return;
+    }
+    if (e.shiftKey && e.code === "Digit2") {
+      e.preventDefault();
+      zoomToSelection();
+      return;
+    }
     if (e.key.startsWith("Arrow") && sel.size) {
       e.preventDefault();
       const step = e.shiftKey ? 32 : 8;
@@ -884,6 +1097,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     else if (k === "+" || k === "=") setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1.2));
     else if (k === "-") setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1 / 1.2));
     else if (k === "k") setCardQuery("");
+    else if (k === "m") toggleMinimap();
     else if (k === "r") {
       setTool("shape");
       setPanel("shapes");
@@ -919,13 +1133,29 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   // ---- derived ----------------------------------------------------------
 
   const visible = visibleRect(view, size.w, size.h);
-  const shown = doc.nodes.filter((n) => sel.has(n.id) || intersects(visible, n));
+  const shown = doc.nodes.filter((n) => sel.has(n.id) || intersects(visible, nodeBox(n)));
   const groups = shown.filter((n) => n.type === "group").sort((a, b) => b.width * b.height - a.width * a.height);
   const others = shown.filter((n) => n.type !== "group");
   // Far out, text is unreadable anyway: draw plain blocks (fast with thousands of nodes).
   const lod = view.k < 0.35 && others.length > 400;
   const selNodes = useMemo(() => [...sel].map((id) => byId.get(id)).filter((n): n is CanvasNode => !!n), [sel, byId]);
   const single = selNodes.length === 1 ? selNodes[0] : null;
+  // Groups whose members are all selected get a dashed outline.
+  const selGroups = useMemo(() => {
+    const out: Box[] = [];
+    const seen = new Set<string>();
+    for (const n of selNodes) {
+      const gid = groupOf(n);
+      if (!gid || seen.has(gid)) continue;
+      seen.add(gid);
+      const members = doc.nodes.filter((x) => groupOf(x) === gid);
+      if (members.every((m) => sel.has(m.id))) {
+        const b = bounds(members.map(nodeBox));
+        if (b) out.push(b);
+      }
+    }
+    return out;
+  }, [selNodes, doc.nodes, sel]);
   const selEdge = edgeSel ? doc.edges.find((e) => e.id === edgeSel) ?? null : null;
   const hiddenCount = doc.nodes.filter((n) => n.hidden).length;
   const remaining = timer ? Math.max(0, Math.ceil((timer.ends - now) / 1000)) : 0;
@@ -1045,10 +1275,11 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         const m = edgePath(a, b, selEdge).mid;
         return { x: m.x, y: m.y - 24, width: 0, height: 0 };
       })()
-    : bounds(selNodes);
+    : bounds(selNodes.map(nodeBox));
   const showBar = tool === "select" && !editing && !g && (selEdge || selNodes.length > 0) && selBox && present === null;
   const barLeft = selBox ? Math.max(8, Math.min(size.w - barW - 8, (selBox.x + selBox.width / 2) * view.k + view.x - barW / 2)) : 0;
-  const barTop = selBox ? Math.max(8, selBox.y * view.k + view.y - 56) : 0;
+  // High enough to leave the rotate handle (28 px above the item) free.
+  const barTop = selBox ? Math.max(8, selBox.y * view.k + view.y - (single && !selEdge && single.type !== "group" && single.type !== "line" && single.type !== "ink" ? 88 : 56)) : 0;
 
   const patchSelected = (patch: (n: CanvasNode) => CanvasNode) => commit({ ...doc, nodes: doc.nodes.map((n) => (sel.has(n.id) ? patch(n) : n)) });
   const patchEdge = (patch: (e: CanvasEdge) => CanvasEdge) => commit({ ...doc, edges: doc.edges.map((e) => (e.id === edgeSel ? patch(e) : e)) });
@@ -1063,7 +1294,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative shrink-0">
-        <div className="flex h-12 shrink-0 items-center gap-5 overflow-x-auto overflow-y-visible border-b border-line px-6 whitespace-nowrap text-steel [scrollbar-width:none]">
+        <div className="flex h-12 shrink-0 items-center gap-4 overflow-x-auto overflow-y-visible border-b border-line px-6 whitespace-nowrap text-steel [scrollbar-width:none]">
           <div role="toolbar" aria-label="Canvas tools" className="flex items-center gap-4">
             {TOOLS.slice(0, 4).map((t) => toolBtn(t.id, t.label, t.key))}
             <button
@@ -1078,7 +1309,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             >
               Shapes ▾
             </button>
-            {TOOLS.slice(4).map((t) => toolBtn(t.id, t.label, t.key))}
+            {TOOLS.slice(4)
+              .filter((t) => t.id !== "comment")
+              .map((t) => toolBtn(t.id, t.label, t.key))}
             <button
               aria-pressed={tool === "icon"}
               aria-expanded={panel === "icons"}
@@ -1119,26 +1352,79 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             </span>
           )}
           <span className="flex-1" />
-          <button aria-pressed={voting} onClick={() => setVoting(!voting)} title="Click stickies to vote, ⌥-click to take a vote back" className={voting ? "text-bone" : "hover:text-bone"}>
-            Vote
+          <button aria-pressed={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)} title="Comments (C to add one)" className={commentsOpen ? "text-bone" : "hover:text-bone"}>
+            Comments{threads.filter((t) => !t.resolved).length ? <span className="ml-1.5 font-mono text-[12px] text-bone">{threads.filter((t) => !t.resolved).length}</span> : null}
           </button>
-          <button aria-pressed={privateMode} onClick={() => setPrivateMode(!privateMode)} title="New stickies stay hidden until revealed" className={privateMode ? "text-bone" : "hover:text-bone"}>
-            Private
+          <button aria-expanded={panel === "export"} disabled={exporting} onClick={() => setPanel(panel === "export" ? null : "export")} className={`${panel === "export" ? "text-bone" : "hover:text-bone"} disabled:opacity-40`}>
+            {exporting ? "Exporting…" : "Export ▾"}
           </button>
+          {voting && (
+            <button aria-pressed onClick={() => setVoting(false)} title="Voting: click stickies to vote, ⌥-click takes a vote back. Click to stop." className="text-bone">
+              Voting
+            </button>
+          )}
+          {privateMode && (
+            <button aria-pressed onClick={() => setPrivateMode(false)} title="New stickies stay hidden until revealed. Click to stop." className="text-bone">
+              Private
+            </button>
+          )}
           {hiddenCount > 0 && (
             <button onClick={() => commit({ ...doc, nodes: doc.nodes.map((n) => (n.hidden ? { ...n, hidden: undefined } : n)) })} className="text-amber hover:text-bone">
               Reveal {hiddenCount}
             </button>
           )}
-          <TimerControl remaining={remaining} running={!!timer && remaining > 0} onStart={(m) => setTimer({ ends: Date.now() + m * 60_000, total: m })} onStop={() => setTimer(null)} />
-          <button onClick={() => setPresent(frames.length ? 0 : null)} disabled={!frames.length} className="hover:text-bone disabled:opacity-40">
-            Present
-          </button>
-          <button onClick={() => fit()} title="Fit (0)" className="w-12 text-right font-mono text-[12px] hover:text-bone">
-            {Math.round(view.k * 100)}%
+          {!!timer && remaining > 0 && <TimerControl remaining={remaining} running onStart={() => {}} onStop={() => setTimer(null)} />}
+          <button aria-expanded={panel === "facilitate"} onClick={() => setPanel(panel === "facilitate" ? null : "facilitate")} title="Vote, private mode, timer" className={panel === "facilitate" ? "text-bone" : "hover:text-bone"}>
+            Facilitate ▾
           </button>
         </div>
-          {panel && (
+          {panel === "export" && (
+            <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
+          )}
+          {panel === "facilitate" && (
+            <div role="menu" aria-label="Facilitate" className="absolute top-12 right-6 z-30 w-80 border border-rule bg-carbon text-[14px]" onPointerDown={(e) => e.stopPropagation()}>
+              <button
+                role="menuitem"
+                disabled={!frames.length}
+                onClick={() => {
+                  setPanel(null);
+                  setPresent(0);
+                  refocus();
+                }}
+                className="flex w-full items-baseline justify-between gap-4 border-b border-line px-4 py-2.5 text-left hover:bg-graphite disabled:opacity-40"
+              >
+                <span className="text-bone">Present</span>
+                <span className="text-[12px] text-steel">{frames.length ? `${frames.length} frames · ← →` : "needs frames"}</span>
+              </button>
+              <button role="menuitemcheckbox" aria-checked={voting} onClick={() => setVoting(!voting)} className="flex w-full items-baseline justify-between gap-4 px-4 py-2.5 text-left hover:bg-graphite">
+                <span className={voting ? "text-bone" : "text-soft"}>Vote</span>
+                <span className="text-[12px] text-steel">{voting ? "on · click stickies" : "click stickies to vote"}</span>
+              </button>
+              <button role="menuitemcheckbox" aria-checked={privateMode} onClick={() => setPrivateMode(!privateMode)} className="flex w-full items-baseline justify-between gap-4 border-t border-line px-4 py-2.5 text-left hover:bg-graphite">
+                <span className={privateMode ? "text-bone" : "text-soft"}>Private mode</span>
+                <span className="text-[12px] text-steel">{privateMode ? "on" : "stickies hidden until revealed"}</span>
+              </button>
+              <div className="flex items-baseline justify-between gap-4 border-t border-line px-4 py-2.5">
+                <span className="text-soft">Timer</span>
+                <span className="flex gap-3 font-mono text-[12px] text-steel">
+                  {[3, 5, 10, 15].map((m) => (
+                    <button
+                      key={m}
+                      role="menuitem"
+                      onClick={() => {
+                        setTimer({ ends: Date.now() + m * 60_000, total: m });
+                        setPanel(null);
+                      }}
+                      className="hover:text-bone"
+                    >
+                      {m} min
+                    </button>
+                  ))}
+                </span>
+              </div>
+            </div>
+          )}
+          {panel && panel !== "export" && panel !== "facilitate" && (
             <div className="absolute top-12 left-6 z-30">
               {panel === "shapes" && (
                 <ShapePalette
@@ -1195,7 +1481,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           }}
           className="field focus-line relative min-h-0 flex-1 touch-none overflow-hidden outline-none select-none"
           style={{
-            cursor: g?.kind === "pan" ? "grabbing" : space.current || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair",
+            cursor: g?.kind === "pan" ? "grabbing" : g?.kind === "rotate" ? "grabbing" : g?.kind === "move" && g.moved ? (g.dup ? "copy" : "move") : space.current || tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "comment" ? "cell" : "crosshair",
             backgroundPosition: `${view.x}px ${view.y}px`,
             backgroundSize: `${40 * view.k}px ${40 * view.k}px`,
           }}
@@ -1254,7 +1540,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                     key={n.id}
                     data-id={n.id}
                     className={`absolute ${sel.has(n.id) ? "outline outline-1 outline-signal" : ""}`}
-                    style={{ left: n.x, top: n.y, width: n.width, height: n.height, background: n.type === "sticky" ? `color-mix(in srgb, ${colorOf(n.color) ?? "#8A919C"} 22%, #0C0E11)` : "#16191E" }}
+                    style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotationOf(n) ? `rotate(${rotationOf(n)}deg)` : undefined, background: n.type === "sticky" ? `color-mix(in srgb, ${colorOf(n.color) ?? "#8A919C"} 22%, #0C0E11)` : "#16191E" }}
                   />
                 ))
               : others.map((n) => (
@@ -1298,16 +1584,105 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                       />
                     );
                   })}
-                {single.type !== "line" && (
-                  <span
-                    data-handle="resize"
-                    data-node={single.id}
-                    className="absolute size-2 cursor-nwse-resize bg-bone"
-                    style={{ left: single.x + single.width - 4, top: single.y + single.height - 4, transform: `scale(${1 / view.k})` }}
-                  />
-                )}
+                {single.type !== "line" &&
+                  (() => {
+                    const br = corners(single)[2];
+                    return (
+                      <span
+                        data-handle="resize"
+                        data-node={single.id}
+                        className="absolute size-2 cursor-nwse-resize bg-bone hover:bg-signal"
+                        style={{ left: br.x, top: br.y, transform: `translate(-50%, -50%) scale(${1 / view.k}) rotate(${rotationOf(single)}deg)` }}
+                      />
+                    );
+                  })()}
+                {single.type !== "line" &&
+                  single.type !== "group" &&
+                  single.type !== "ink" &&
+                  (() => {
+                    const c = centerOf(single);
+                    const top = rotatePoint({ x: c.x, y: single.y - 28 / view.k }, c, rotationOf(single));
+                    return (
+                      <span
+                        data-handle="rotate"
+                        data-node={single.id}
+                        title="Drag to rotate · ⇧ snaps to 15°"
+                        className="absolute size-2.5 cursor-grab rounded-full border border-bone bg-void hover:bg-bone"
+                        style={{ left: top.x, top: top.y, transform: `translate(-50%, -50%) scale(${1 / view.k})` }}
+                      />
+                    );
+                  })()}
               </>
             )}
+            {selGroups.map((b, i) => (
+              <div
+                key={i}
+                aria-hidden="true"
+                className="pointer-events-none absolute border border-dashed border-signal/70"
+                style={{ left: b.x - 8 / view.k, top: b.y - 8 / view.k, width: b.width + 16 / view.k, height: b.height + 16 / view.k, borderWidth: 1 / view.k }}
+              />
+            ))}
+            {!lod &&
+              others.map((n) => {
+                const rs = n.reactions ? reactionsOf(n) : [];
+                if (!rs.length) return null;
+                const b = nodeBox(n);
+                return (
+                  <div
+                    key={`r-${n.id}`}
+                    className="absolute flex origin-top-left gap-px"
+                    style={{ left: b.x, top: b.y + b.height + 6, transform: view.k > 1 ? `scale(${1 / view.k})` : undefined }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {rs.map(([key, who]) => {
+                      const mine = who.includes(me);
+                      return (
+                        <button
+                          key={key}
+                          title={`${REACTIONS.find((x) => x.key === key)?.label}: ${who.join(", ")}`}
+                          onClick={() => commit({ ...docRef.current, nodes: docRef.current.nodes.map((x) => (x.id === n.id ? toggleReaction(x, key, me) : x)) })}
+                          className={`flex h-[22px] items-center gap-1.5 border px-1.5 font-mono text-[11px] ${mine ? "border-edge bg-graphite text-bone" : "border-line bg-carbon text-steel hover:text-bone"}`}
+                        >
+                          <span>{REACTIONS.find((x) => x.key === key)?.glyph ?? key}</span>
+                          <span>{who.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            {threads.map((t) => {
+              if (t.resolved) return null;
+              const n = t.target ? byId.get(t.target) : null;
+              const ed = t.target && !n ? doc.edges.find((x) => x.id === t.target) : null;
+              let p: Point | null = null;
+              if (n) {
+                const b = nodeBox(n);
+                p = { x: b.x + b.width, y: b.y };
+              } else if (ed) {
+                const a = byId.get(ed.fromNode);
+                const b = byId.get(ed.toNode);
+                if (a && b) p = edgePath(a, b, ed).mid;
+              } else if (!t.target) p = { x: t.x ?? 0, y: t.y ?? 0 };
+              if (!p || !intersects(visible, { x: p.x, y: p.y, width: 1, height: 1 })) return null;
+              const count = 1 + (t.replies?.length ?? 0);
+              return (
+                <button
+                  key={t.id}
+                  data-comment={t.id}
+                  title={`${t.author}: ${t.text}`}
+                  aria-label={`Comment by ${t.author}, ${count} message${count === 1 ? "" : "s"}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    focusThread(t);
+                  }}
+                  className={`absolute flex h-5 min-w-5 origin-bottom-left items-center justify-center rounded-[2px] rounded-bl-none border px-1 font-mono text-[11px] ${activeThread === t.id && commentsOpen ? "border-signal bg-graphite text-bone" : "border-edge bg-graphite text-bone hover:border-signal"}`}
+                  style={{ left: p.x - 2 / view.k, top: p.y - 20 / view.k, transform: `scale(${1 / view.k})`, transformOrigin: "0 100%" }}
+                >
+                  {count}
+                </button>
+              );
+            })}
           </div>
           {g?.kind === "box" && (
             <div
@@ -1336,8 +1711,17 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                 onEdge={patchEdge}
                 onOrder={reorder}
                 onDelete={() => {
-                  commit({ ...doc, edges: doc.edges.filter((x) => x.id !== edgeSel) });
+                  commit(dropOrphanComments({ ...doc, edges: doc.edges.filter((x) => x.id !== edgeSel) }));
                   setEdgeSel(null);
+                }}
+                me={me}
+                onAlign={(m) => commit({ ...doc, nodes: alignNodes(doc.nodes, sel, m) })}
+                onDistribute={(a) => commit({ ...doc, nodes: distributeNodes(doc.nodes, sel, a) })}
+                onGroup={(on) => commit(on ? groupNodes(doc, sel, newId("group", taken())) : ungroupNodes(doc, sel))}
+                onReact={(key) => patchSelected((n) => toggleReaction(n, key, me))}
+                onComment={() => {
+                  const b = selEdge ? selBox : single ? nodeBox(single) : null;
+                  if (b) setComposer({ target: selEdge?.id ?? single?.id, at: { x: b.x + b.width, y: b.y } });
                 }}
               />
             </div>
@@ -1382,7 +1766,74 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               ))}
             </div>
           )}
-          <span className="pointer-events-none absolute right-4 bottom-3 font-mono text-[11px] text-dim">{saving === "saved" ? "Saved" : saving === "saving" ? "Saving" : "Edited"}</span>
+          {minimap && present === null && <Minimap nodes={doc.nodes} view={view} size={size} onNavigate={(c) => setView((v) => ({ ...v, x: size.w / 2 - c.x * v.k, y: size.h / 2 - c.y * v.k }))} />}
+          {composer && (
+            <CommentComposer
+              x={Math.max(8, Math.min(size.w - 296, composer.at.x * view.k + view.x + 8))}
+              y={Math.max(8, Math.min(size.h - 150, composer.at.y * view.k + view.y))}
+              label={composer.target ? threadLabel({ id: "", author: "", at: "", text: "", target: composer.target }) : "On the board"}
+              onSend={postComment}
+              onCancel={() => {
+                setComposer(null);
+                refocus();
+              }}
+            />
+          )}
+          {commentsOpen && (
+            <div data-overlay="">
+              <CommentsPanel
+                threads={threads}
+                active={activeThread}
+                me={me}
+                labelOf={threadLabel}
+                onFocus={focusThread}
+                onReply={(id, text) => commit(addReply(doc, id, { id: newId("reply", taken()), author: me, text }))}
+                onResolve={(id, r) => commit(setResolved(doc, id, r))}
+                onDelete={(id) => commit(deleteThread(doc, id))}
+                onRename={(name) => {
+                  if (!name.trim() || name.trim() === me) return;
+                  api
+                    .setDisplayName(name.trim())
+                    .then(setMe)
+                    .catch((e) => setError(errorMessage(e)));
+                }}
+                onClose={() => {
+                  setCommentsOpen(false);
+                  refocus();
+                }}
+              />
+            </div>
+          )}
+          {help && (
+            <div data-overlay="">
+              <ShortcutHelp
+                onClose={() => {
+                  setHelp(false);
+                  refocus();
+                }}
+              />
+            </div>
+          )}
+          {present === null && (
+            <div className="absolute right-4 bottom-4 z-10 flex h-8 items-stretch border border-rule bg-carbon font-mono text-[12px] text-steel" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              <button aria-pressed={minimap} onClick={toggleMinimap} title="Minimap (M)" className={`px-2.5 font-sans text-[13px] ${minimap ? "text-bone" : "hover:text-bone"}`}>
+                Map
+              </button>
+              <button onClick={() => setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1 / 1.2))} title="Zoom out (−)" aria-label="Zoom out" className="border-l border-line px-2.5 hover:text-bone">
+                −
+              </button>
+              <button onClick={() => fit()} title="Fit the board (0) · ⇧2 zooms to the selection" className="w-14 border-l border-line text-center text-bone hover:text-signal">
+                {Math.round(view.k * 100)}%
+              </button>
+              <button onClick={() => setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1.2))} title="Zoom in (+)" aria-label="Zoom in" className="border-l border-line px-2.5 hover:text-bone">
+                +
+              </button>
+              <button onClick={() => setHelp(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" className="border-l border-line px-2.5 hover:text-bone">
+                ?
+              </button>
+            </div>
+          )}
+          <span className="pointer-events-none absolute bottom-3 left-4 font-mono text-[11px] text-dim">{saving === "saved" ? "Saved" : saving === "saving" ? "Saving" : "Edited"}</span>
         </div>
       </div>
 
@@ -1458,6 +1909,37 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           {readAs === "markdown" ? "Copy for an AI" : "Copy Mermaid"}
         </button>
       </aside>}
+    </div>
+  );
+}
+
+const EXPORTS: { f: ExportFormat; label: string; note: string }[] = [
+  { f: "png", label: "PNG", note: "image, 2×" },
+  { f: "svg", label: "SVG", note: "vector image" },
+  { f: "pdf", label: "PDF", note: "one page per frame" },
+  { f: "md", label: "Markdown", note: "what agents read" },
+  { f: "json", label: "JSON Canvas", note: "the board file" },
+];
+
+function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
+  const [selection, setSelection] = useState(hasSelection);
+  return (
+    <div role="menu" aria-label="Export" className="absolute top-12 right-6 z-30 w-72 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
+      {hasSelection && (
+        <div role="radiogroup" aria-label="What to export" className="flex gap-5 border-b border-line px-4 py-2.5 text-[13px]">
+          {[false, true].map((v) => (
+            <button key={String(v)} role="radio" aria-checked={selection === v} onClick={() => setSelection(v)} className={`border-b pb-0.5 ${selection === v ? "border-bone text-bone" : "border-transparent text-steel hover:text-bone"}`}>
+              {v ? "Selection" : "Whole board"}
+            </button>
+          ))}
+        </div>
+      )}
+      {EXPORTS.map((x) => (
+        <button key={x.f} role="menuitem" onClick={() => onPick(x.f, selection && (x.f === "png" || x.f === "svg" || x.f === "pdf"))} className="flex w-full items-baseline justify-between gap-4 px-4 py-2 text-left hover:bg-graphite">
+          <span className="text-bone">{x.label}</span>
+          <span className="text-[12px] text-steel">{x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>
+        </button>
+      ))}
     </div>
   );
 }

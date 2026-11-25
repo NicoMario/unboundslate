@@ -9,6 +9,7 @@ import { cleanTitle, shortDate, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { MarkdownView } from "../components/MarkdownView";
 import { colorOf } from "./model";
+import { rotationOf } from "./mural";
 import { shapeDef } from "./shapes";
 import { ICONS } from "./icons";
 
@@ -45,8 +46,9 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   const color = colorOf(n.color);
   const text = n.type === "group" ? n.label ?? "" : n.text ?? "";
   const base = "absolute";
-  const style = { left: n.x, top: n.y, width: n.width, height: n.height };
-  const ring = selected ? "outline outline-1 outline-offset-2 outline-signal" : "";
+  const deg = rotationOf(n);
+  const style: CSSProperties = { left: n.x, top: n.y, width: n.width, height: n.height, ...(deg ? { transform: `rotate(${deg}deg)` } : null) };
+  const ring = selected ? "outline outline-1 outline-offset-2 outline-signal" : "hover:outline hover:outline-1 hover:outline-offset-2 hover:outline-edge";
   const st = n.style ?? {};
   const fill = st.fill && st.fill !== "none" ? colorOf(st.fill) ?? st.fill : null;
 
@@ -141,7 +143,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     );
   }
 
-  if (n.type === "table") return <TableNode n={n} ring={ring} editing={editing} onCommit={(cells) => onCommitCells(n.id, cells)} />;
+  if (n.type === "table") return <TableNode n={n} ring={ring} rotate={style.transform} editing={editing} onCommit={(cells) => onCommitCells(n.id, cells)} />;
 
   if (n.type === "icon") {
     const Icon = ICONS[n.icon ?? ""] ?? null;
@@ -224,7 +226,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     );
   }
 
-  if (n.type === "file" && n.file && IMAGE.test(n.file)) return <ImageNode n={n} ring={ring} />;
+  if (n.type === "file" && n.file && IMAGE.test(n.file)) return <ImageNode n={n} ring={ring} rotate={style.transform} />;
   if (n.type === "file") return <FileCard n={n} style={style} ring={ring} onOpen={onOpen} />;
 
   if (n.type === "link") {
@@ -247,11 +249,11 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   return null;
 });
 
-function ImageNode({ n, ring }: { n: CanvasNode; ring: string }) {
+function ImageNode({ n, ring, rotate }: { n: CanvasNode; ring: string; rotate?: CSSProperties["transform"] }) {
   const vault = useSlate((s) => s.info?.vault_path ?? "");
   const [failed, setFailed] = useState(false);
   return (
-    <div data-id={n.id} className={`absolute flex items-center justify-center bg-carbon ${ring}`} style={{ left: n.x, top: n.y, width: n.width, height: n.height }}>
+    <div data-id={n.id} className={`absolute flex items-center justify-center bg-carbon ${ring}`} style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotate }}>
       {failed ? (
         <span className="text-[13px] text-amber">Missing image {n.file}</span>
       ) : (
@@ -262,7 +264,7 @@ function ImageNode({ n, ring }: { n: CanvasNode; ring: string }) {
 }
 
 /** Hairline grid; the first row is the header. Editing shows a field per cell (Tab moves on). */
-function TableNode({ n, ring, editing, onCommit }: { n: CanvasNode; ring: string; editing: boolean; onCommit: (cells: string[][]) => void }) {
+function TableNode({ n, ring, rotate, editing, onCommit }: { n: CanvasNode; ring: string; rotate?: CSSProperties["transform"]; editing: boolean; onCommit: (cells: string[][]) => void }) {
   const cells = n.cells?.length ? n.cells : [[""]];
   const cols = Math.max(...cells.map((r) => r.length));
   const [draft, setDraft] = useState(cells);
@@ -287,7 +289,7 @@ function TableNode({ n, ring, editing, onCommit }: { n: CanvasNode; ring: string
       ref={rootRef}
       data-id={n.id}
       className={`absolute overflow-hidden border border-rule bg-carbon ${ring}`}
-      style={{ left: n.x, top: n.y, width: n.width, height: n.height, display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)" }}
+      style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotate, display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)" }}
       onBlur={(e) => {
         if (editing && !e.currentTarget.contains(e.relatedTarget as Node)) finish();
       }}

@@ -95,6 +95,7 @@ fn describe(n: &TopologyNode, node: Option<&CanvasNode>) -> String {
                 s.push_str(&format!(" — {}", rest.join(" / ")));
             }
         }
+        s.push_str(&super::canvas_mural::item_suffix(node, n.comments));
     }
     s
 }
@@ -295,6 +296,8 @@ pub fn to_markdown(canvas: &Canvas, topo: &Topology) -> String {
             out.push('\n');
         }
     }
+
+    out.push_str(&super::canvas_mural::markdown_sections(topo));
 
     let mut voted: Vec<&TopologyNode> = topo.nodes.iter().filter(|n| n.votes.unwrap_or(0) > 0).collect();
     if !voted.is_empty() {

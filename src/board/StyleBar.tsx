@@ -1,10 +1,12 @@
 // Contextual style bar above the selection: colour, fill, stroke width and
 // dash, text size and alignment, shape, arrowheads, connector route, table
-// rows and columns, layer order, lock. Only what applies to the selection is shown.
-import type { ReactNode } from "react";
+// rows and columns, layer order, lock, alignment and distribution, groups,
+// rotation, reactions, tags and comments. Only what applies to the selection is shown.
+import { useState, type ReactNode } from "react";
 import type { CanvasEdge, CanvasNode, Dash, EdgeStyle, NodeStyle } from "../lib/api";
 import { PRESETS } from "./model";
 import { SHAPES } from "./shapes";
+import { groupOf, REACTIONS, rotationOf, type Align } from "./mural";
 
 interface Props {
   nodes: CanvasNode[];
@@ -13,6 +15,55 @@ interface Props {
   onEdge: (patch: (e: CanvasEdge) => CanvasEdge) => void;
   onOrder: (where: "front" | "back") => void;
   onDelete: () => void;
+  /** Mural: align, distribute, group, react, comment. */
+  me?: string;
+  onAlign?: (mode: Align) => void;
+  onDistribute?: (axis: "horizontal" | "vertical") => void;
+  onGroup?: (group: boolean) => void;
+  onReact?: (key: string) => void;
+  onComment?: () => void;
+}
+
+/** Hairline glyphs for alignment and distribution (14 × 14). */
+function AlignGlyph({ mode }: { mode: Align | "dh" | "dv" }) {
+  const bars: Record<string, string> = {
+    left: "M2 1 V13 M4 3 H12 M4 9 H9",
+    center: "M7 1 V13 M3 3 H11 M4.5 9 H9.5",
+    right: "M12 1 V13 M2 3 H10 M5 9 H10",
+    top: "M1 2 H13 M3 4 V12 M9 4 V9",
+    middle: "M1 7 H13 M3 3 V11 M9 4.5 V9.5",
+    bottom: "M1 12 H13 M3 2 V10 M9 5 V10",
+    dh: "M1 1 V13 M13 1 V13 M5 4 V10 M9 4 V10",
+    dv: "M1 1 H13 M1 13 H13 M4 5 H10 M4 9 H10",
+  };
+  return (
+    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true">
+      <path d={bars[mode]} stroke="currentColor" strokeWidth={1.25} fill="none" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function TagsField({ tags, onDone }: { tags: string[]; onDone: (tags: string[]) => void }) {
+  const [v, setV] = useState(tags.map((t) => `#${t}`).join(" "));
+  const commit = () => {
+    const next = [...new Set(v.split(/[\s,]+/).map((t) => t.replace(/^#/, "").trim()).filter(Boolean))];
+    if (next.join(" ") !== tags.join(" ")) onDone(next);
+  };
+  return (
+    <input
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+      placeholder="#tag"
+      aria-label="Sticky tags"
+      spellCheck={false}
+      className="selectable h-6 w-28 border border-rule bg-void px-1.5 font-mono text-[11px] text-bone outline-none placeholder:text-dim focus:border-signal"
+    />
+  );
 }
 
 const WIDTHS = [1, 2, 4, 6];
@@ -55,7 +106,7 @@ function LinePreview({ width, dash }: { width: number; dash: Dash }) {
   );
 }
 
-export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete }: Props) {
+export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete, me = "", onAlign, onDistribute, onGroup, onReact, onComment }: Props) {
   const types = new Set(nodes.map((n) => n.type));
   const first = nodes[0];
   const st: NodeStyle = first?.style ?? {};
@@ -105,6 +156,13 @@ export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete }: Pr
             →
           </Btn>
         </Group>
+        {onComment && (
+          <Group label="Comment">
+            <Btn label="Comment on this connector" onClick={onComment}>
+              Comment
+            </Btn>
+          </Group>
+        )}
         <Group label="Remove">
           <Btn label="Delete connector" onClick={onDelete}>
             Delete
@@ -228,6 +286,69 @@ export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete }: Pr
           </Btn>
           <Btn label="Remove last column" onClick={() => onNodes((n) => (cols > 1 ? { ...n, cells: n.cells!.map((r) => r.slice(0, cols - 1)), width: Math.max(96, n.width - 140) } : n))}>
             − Column
+          </Btn>
+        </Group>
+      )}
+      {nodes.length >= 2 && onAlign && (
+        <Group label="Align">
+          {(["left", "center", "right", "top", "middle", "bottom"] as Align[]).map((m) => (
+            <Btn key={m} label={`Align ${m}`} onClick={() => onAlign(m)}>
+              <AlignGlyph mode={m} />
+            </Btn>
+          ))}
+          {nodes.length >= 3 && onDistribute && (
+            <>
+              <Btn label="Distribute horizontally" onClick={() => onDistribute("horizontal")}>
+                <AlignGlyph mode="dh" />
+              </Btn>
+              <Btn label="Distribute vertically" onClick={() => onDistribute("vertical")}>
+                <AlignGlyph mode="dv" />
+              </Btn>
+            </>
+          )}
+        </Group>
+      )}
+      {only("sticky") && nodes.length === 1 && (
+        <Group label="Tags">
+          <TagsField key={first.id} tags={first.tags ?? []} onDone={(tags) => onNodes((n) => ({ ...n, tags: tags.length ? tags : undefined }))} />
+        </Group>
+      )}
+      {onReact && nodes.length === 1 && first.type !== "group" && (
+        <Group label="React">
+          {REACTIONS.map((r) => {
+            const who = ((first.reactions ?? {}) as Record<string, string[]>)[r.key] ?? [];
+            return (
+              <Btn key={r.key} label={`${r.label}${who.length ? ` (${who.join(", ")})` : ""}`} on={who.includes(me)} onClick={() => onReact(r.key)}>
+                <span className="font-mono">{r.glyph}</span>
+                {who.length > 0 && <span className="ml-1 font-mono text-[11px] text-steel">{who.length}</span>}
+              </Btn>
+            );
+          })}
+        </Group>
+      )}
+      {(onComment || onGroup) && (
+        <Group label="Collaborate">
+          {onComment && nodes.length === 1 && (
+            <Btn label="Comment on this item (C)" onClick={onComment}>
+              Comment
+            </Btn>
+          )}
+          {onGroup && nodes.length >= 2 && !(groupOf(first) && nodes.every((n) => groupOf(n) === groupOf(first))) && (
+            <Btn label="Group (⌘G)" onClick={() => onGroup(true)}>
+              Group
+            </Btn>
+          )}
+          {onGroup && nodes.some((n) => groupOf(n)) && (
+            <Btn label="Ungroup (⇧⌘G)" onClick={() => onGroup(false)}>
+              Ungroup
+            </Btn>
+          )}
+        </Group>
+      )}
+      {nodes.length === 1 && rotationOf(first) !== 0 && (
+        <Group label="Rotation">
+          <Btn label={`Rotated ${rotationOf(first)}°, click to reset`} onClick={() => onNodes((n) => ({ ...n, rotation: undefined }))}>
+            <span className="font-mono">{rotationOf(first)}°</span>
           </Btn>
         </Group>
       )}

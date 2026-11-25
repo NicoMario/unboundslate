@@ -218,6 +218,22 @@ pub struct TopologyNode {
     pub table: Option<Vec<Vec<String>>>,
     /// Position and size on the board: x, y, width, height.
     pub bounds: [f64; 4],
+    /// Degrees clockwise around the centre (rotated items only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
+    /// Group id when grouped without a frame (see `Topology::groups`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Reaction (`+1`, `check`, `question`, `important`) → count.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reactions: BTreeMap<String, u32>,
+    /// Comments and replies on this item.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub comments: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,6 +264,12 @@ pub struct Topology {
     /// tables, process flows and connections in reading order.
     #[serde(default)]
     pub markdown: String,
+    /// Items grouped without a frame.
+    #[serde(default)]
+    pub groups: Vec<super::canvas_mural::TopologyGroup>,
+    /// Comment threads on items, connectors and the board.
+    #[serde(default)]
+    pub comments: Vec<super::canvas_mural::TopologyComment>,
 }
 
 /// Human-readable label of a canvas node. `resolve` maps a `node_ref` id to
@@ -471,6 +493,10 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
             icon: n.icon.clone(),
             table: (n.kind == CanvasNodeKind::Table && !n.cells.is_empty()).then(|| n.cells.clone()),
             bounds: [n.x.round(), n.y.round(), n.width.round(), n.height.round()],
+            rotation: super::canvas_mural::rotation(n),
+            group: super::canvas_mural::group_of(n),
+            reactions: super::canvas_mural::reaction_counts(n),
+            comments: 0,
         })
         .collect();
 
@@ -507,7 +533,10 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
         edges,
         mermaid: String::new(),
         markdown: String::new(),
+        groups: vec![],
+        comments: vec![],
     };
+    super::canvas_mural::enrich(canvas, &mut topo);
     topo.mermaid = to_mermaid(canvas, &topo);
     topo.markdown = super::canvas_md::to_markdown(canvas, &topo);
     topo

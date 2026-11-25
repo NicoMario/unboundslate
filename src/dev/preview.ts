@@ -302,6 +302,15 @@ mockIPC((cmd, args) => {
       (globalThis as Any).__US_LAST_SAVE__ = a.raw;
       return n?.id ?? "ok";
     }
+    // --- canvas (Mural) ---
+    case "get_display_name":
+      (globalThis as Any).__US_PREVIEW__ = true;
+      return ((globalThis as Any).__US_NAME__ ??= "Robin Meyer");
+    case "set_display_name":
+      return ((globalThis as Any).__US_NAME__ = String(a.name ?? "").trim() || "Robin Meyer");
+    case "write_export_file":
+    case "export_board_pdf":
+      return null;
     default:
       return null;
   }

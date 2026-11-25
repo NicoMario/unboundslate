@@ -9,6 +9,9 @@ pub mod assets;
 pub mod board;
 pub mod canvas;
 pub mod canvas_md;
+// --- canvas (Mural) ---
+pub mod canvas_mural;
+pub mod board_export;
 pub mod capture;
 pub mod database;
 pub mod demo;

@@ -302,6 +302,93 @@ mockIPC((cmd, args) => {
       (globalThis as Any).__US_LAST_SAVE__ = a.raw;
       return n?.id ?? "ok";
     }
+    // --- sync ---
+    // Multi-device sync (Agents → Sync across devices). ?sync=off shows the setup form.
+    case "sync_status":
+    case "sync_setup":
+    case "sync_now":
+    case "sync_conflicts":
+    case "sync_conflict_versions":
+    case "sync_resolve":
+    case "sync_disable":
+    case "sync_resume": {
+      const sy: Any = ((globalThis as Any).__US_SYNC__ ??= {
+        configured: params.get("sync") !== "off",
+        enabled: true,
+        conflicts: [
+          { id: "conf-1", path: "clients/acme-corp/rfp-review.md", kind: "content", at: "2026-11-25T08:31:12Z", detail: "2 places changed on both Studio and MacBook Air; Studio's version is in the file", hunks: 2, mine: { device_name: "Studio", this_device: true, deleted: false }, theirs: { device_name: "MacBook Air", this_device: false, deleted: false }, in_place: "mine", copy_path: null },
+          { id: "conf-2", path: "clients/acme-corp/architecture-workshop.canvas.json", kind: "content", at: "2026-11-25T08:31:12Z", detail: "1 place changed on both Studio and MacBook Air; Studio's version is in the file", hunks: 1, mine: { device_name: "Studio", this_device: true, deleted: false }, theirs: { device_name: "MacBook Air", this_device: false, deleted: false }, in_place: "mine", copy_path: null },
+          { id: "conf-3", path: "assets/acme-logo.png", kind: "binary", at: "2026-11-24T17:02:40Z", detail: "changed on both Mac mini and Studio; the newer one (Mac mini) is in place, the other is assets/acme-logo (conflict Studio 2026-11-24 1802).png", hunks: 1, mine: { device_name: "Studio", this_device: true, deleted: false }, theirs: { device_name: "Mac mini", this_device: false, deleted: false }, in_place: "theirs", copy_path: "assets/acme-logo (conflict Studio 2026-11-24 1802).png" },
+        ],
+      });
+      const status = () => ({
+        configured: sy.configured,
+        enabled: sy.enabled,
+        backend_kind: sy.configured ? "folder" : null,
+        backend_label: sy.configured ? "Folder ~/Library/Mobile Documents/com~apple~CloudDocs/UnboundSlate" : null,
+        backend: sy.configured ? { kind: "folder", path: "~/Library/Mobile Documents/com~apple~CloudDocs/UnboundSlate" } : null,
+        store_id: sy.configured ? "7f3a9c2e41d0b685" : null,
+        device_id: sy.configured ? "a41c09e2d7f3" : null,
+        device_name: "Studio",
+        last_sync: sy.configured ? "2026-11-25T08:38:04Z" : null,
+        last_attempt: sy.configured ? "2026-11-25T08:38:04Z" : null,
+        last_error: null,
+        pending: sy.configured ? 2 : 0,
+        pending_paths: sy.configured ? ["clients/acme-corp/tasks/deploy-eu-cluster.md", "notes/weekly-review.md"] : [],
+        conflicts: sy.conflicts.length,
+        files: 214,
+        devices: sy.configured
+          ? [
+              { id: "a41c09e2d7f3", name: "Studio", last_seen: "2026-11-25T08:38:04Z", this_device: true },
+              { id: "c2e81f0a9b44", name: "MacBook Air", last_seen: "2026-11-25T08:31:12Z", this_device: false },
+              { id: "f09d3b7c1e25", name: "Mac mini", last_seen: "2026-11-24T17:02:40Z", this_device: false },
+            ]
+          : [],
+        interval_minutes: 5,
+        last_report: sy.configured ? { at: "2026-11-25T08:38:04Z", uploaded: ["a", "b", "c"], downloaded: ["d", "e", "f", "g", "h"], merged: ["clients/acme-corp/sso-decision.md"], trashed: [], conflicts: [], notes: ["clients/acme-corp/sso-decision.md: kept frontmatter `due_date`: removed on one device, changed on the other"], errors: [], devices: 3 } : null,
+        running: false,
+      });
+      switch (cmd) {
+        case "sync_status":
+          return status();
+        case "sync_conflicts":
+          return sy.conflicts;
+        case "sync_conflict_versions": {
+          const c = sy.conflicts.find((x: Any) => x.id === a.id);
+          if (!c) throw `open sync conflict \`${a.id}\` not found`;
+          if (c.kind === "binary") return { id: c.id, path: c.path, binary: true, mine: null, theirs: null, current: null };
+          if (c.path.endsWith(".canvas.json"))
+            return { id: c.id, path: c.path, binary: false, mine: '{\n  "id": "n4",\n  "type": "sticky",\n  "text": "Webhooks retry 3x, then dead-letter queue",\n  "x": 640\n}', theirs: '{\n  "id": "n4",\n  "type": "sticky",\n  "text": "Webhooks retry 5x with backoff",\n  "x": 640\n}', current: null };
+          return {
+            id: c.id,
+            path: c.path,
+            binary: false,
+            mine: "## Open questions\n\n- Inventory updates are polled every 5 minutes; we propose webhooks.\n- SSO via Okta, SCIM in phase 2.\n\n## Budget\n\nFixed price 48k, two milestones.\n",
+            theirs: "## Open questions\n\n- Inventory updates are polled every 5 minutes; we propose a streaming feed.\n- SSO via Okta, SCIM in phase 2.\n\n## Budget\n\nFixed price 52k, three milestones.\n",
+            current: null,
+          };
+        }
+        case "sync_resolve": {
+          const c = sy.conflicts.find((x: Any) => x.id === a.id);
+          if (!c) throw `open sync conflict \`${a.id}\` not found`;
+          sy.conflicts = sy.conflicts.filter((x: Any) => x.id !== a.id);
+          return c;
+        }
+        case "sync_setup":
+          sy.configured = true;
+          sy.conflicts = [];
+          return { store_id: "7f3a9c2e41d0b685", device_id: "a41c09e2d7f3", recovery_key: a.request?.mode === "create" ? "K7Q2-9XHM-3VTB-W8RA-1PZN-6CDG-Y4JE-0FSK-T2MV-H9QB-5NXW-R3AE-8GZC-P6DJ" : null };
+        case "sync_now":
+          return { at: "2026-11-25T08:40:00Z", uploaded: ["clients/acme-corp/tasks/deploy-eu-cluster.md", "notes/weekly-review.md"], downloaded: [], merged: [], trashed: [], conflicts: [], notes: [], errors: [], devices: 3 };
+        case "sync_disable":
+          if (a.forget) sy.configured = false;
+          else sy.enabled = false;
+          return null;
+        default:
+          sy.enabled = true;
+          return null;
+      }
+    }
     default:
       return null;
   }

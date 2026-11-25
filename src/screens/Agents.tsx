@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, onVaultEvent, inTauri, type AgentAction, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry, TextAction } from "../components/ui";
+import { Sync } from "./Sync"; // --- sync ---
 
 function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -116,6 +117,9 @@ export function Agents() {
         <Semantic />
 
         <GitHub />
+
+        {/* --- sync --- */}
+        <Sync />
 
         <div className="flex flex-col">
           <span className="pb-2 text-steel">Tools · writes are logged above and can be undone</span>

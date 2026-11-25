@@ -572,6 +572,12 @@ export const api = {
   createDatabase: (title: string, folder?: string | null, client?: string | null) => invoke<NodeSummary>("create_database", { title, folder: folder ?? null, client: client ?? null }),
   saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),
   installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
+  // --- import ---
+  importPreview: (format: ImportFormat, source: string, dest?: string | null, options?: ImportOptions) =>
+    invoke<ImportPreview>("import_preview", { format, source, dest: dest || null, options: options ?? null }),
+  importRun: (format: ImportFormat, source: string, dest?: string | null, options?: ImportOptions) =>
+    invoke<ImportRunReport>("import_run", { format, source, dest: dest || null, options: options ?? null }),
+  importUndo: (paths: string[]) => invoke<number>("import_undo", { paths }),
 };
 
 /**
@@ -602,3 +608,30 @@ export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
   return JSON.stringify(e);
 }
+
+// --- import ---
+export type ImportFormat = "trello" | "jira" | "miro" | "mural" | "ics" | "notion" | "obsidian" | "onenote";
+
+export interface ImportOptions {
+  /** Miro / Mural: scale positions and sizes. */
+  scale?: number | null;
+  /** ICS: expand recurring events between these days (YYYY-MM-DD). */
+  window_start?: string | null;
+  window_end?: string | null;
+}
+
+export interface ImportPreview {
+  format: string;
+  source: string;
+  dest: string;
+  /** Files by kind: note, task, database, row, event, canvas, asset. */
+  counts: Record<string, number>;
+  files: { path: string; kind: string; title: string; conflict: boolean }[];
+  conflicts: number;
+  warnings: string[];
+  /** The first note or board as it will be written. */
+  sample: string | null;
+}
+
+/** Report of `import_run`; `created` (for Undo) and `warnings` are set by the plan-based importers. */
+export type ImportRunReport = ImportReport & { created?: string[]; warnings?: string[] };

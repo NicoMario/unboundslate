@@ -124,6 +124,9 @@ pub fn preview(vault: &Vault, plan: &ImportPlan) -> CoreResult<ImportPreview> {
         conflicts += conflict as usize;
         files.push(PreviewFile { path: f.path.clone(), kind: f.kind.to_string(), title: f.title.clone(), conflict });
     }
+    // Containers first (databases, boards), files last; plan order within a kind.
+    const ORDER: &[&str] = &["database", "canvas", "note", "task", "row", "event", "asset"];
+    files.sort_by_key(|f| ORDER.iter().position(|k| *k == f.kind).unwrap_or(ORDER.len()));
     let sample = plan
         .files
         .iter()

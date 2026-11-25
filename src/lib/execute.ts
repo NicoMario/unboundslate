@@ -4,6 +4,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage } from "./api";
 import type { AppAction, Step } from "./planner";
 import { useSlate } from "./store";
+import type { ImportFormat } from "./api";
+import { requestImport } from "./importRequest";
 
 async function runStep(step: Step): Promise<string> {
   const store = useSlate.getState();
@@ -109,6 +111,17 @@ export async function runAppAction(action: AppAction): Promise<void> {
       }
       case "quick_capture":
         await api.openCapture();
+        return;
+      // --- import ---
+      case "import":
+      case "import_trello":
+      case "import_jira":
+      case "import_miro":
+      case "import_mural":
+      case "import_ics":
+      case "import_notion":
+        requestImport(action === "import" ? null : (action.slice("import_".length) as ImportFormat));
+        store.go("agents");
         return;
     }
     await store.refresh();

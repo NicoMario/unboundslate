@@ -12,7 +12,7 @@
     "tauri": "tauri",
     "icons": "node scripts/render-icon.mjs && tauri icon src-tauri/icons/source-1024.png -o src-tauri/icons",
     "mcp": "cargo run --manifest-path src-tauri/Cargo.toml --bin unboundslate-mcp --",
-    "test": "vitest run"
+    "test": "vitest run --exclude \".claude/**\" --exclude \"node_modules/**\""
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

@@ -37,6 +37,8 @@ pub mod pages;
 pub mod automation;
 pub mod checklist;
 pub mod recurrence;
+// --- sync ---
+pub mod sync;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

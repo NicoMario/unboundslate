@@ -40,6 +40,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     "move_note",
     // --- work (Trello/Jira) ---
     "upsert_automation",
+    // --- sync ---
+    "resolve_conflict",
 ];
 
 /// Tool catalogue (`tools/list`).
@@ -364,6 +366,33 @@ pub fn definitions() -> Value {
                 }, "required": ["kind"]}},
                 "remove": {"type": "boolean", "default": false, "description": "Delete the rule with this id"}
             }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        // --- sync ---
+        {
+            "name": "sync_status",
+            "title": "Multi-device sync status",
+            "description": "Whether end-to-end encrypted sync is set up for this vault, the backend (folder, WebDAV, S3, Git), this device and the others, the last sync and its result, local changes waiting to be synced (the offline queue) and the number of open conflicts.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "list_conflicts",
+            "title": "List sync conflicts",
+            "description": "Open sync conflicts: files changed on two devices in the same place (content), binary files changed on both (the other version is a `(conflict ...)` copy), or deleted on one device and changed on the other. `mine` is this device's version. Nothing is lost: both versions are kept until resolved. With include_versions the full text of both versions and of the file now is returned.",
+            "inputSchema": {"type": "object", "properties": {
+                "include_versions": {"type": "boolean", "default": false}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "resolve_conflict",
+            "title": "Resolve a sync conflict",
+            "description": "Resolve one sync conflict: `mine` keeps this device's version, `theirs` the other device's, `both` keeps the file and writes the other version next to it as `<name> (conflict <device> <date>)`. Later edits of the file are kept (the chosen version is merged onto them); removed files go to the vault trash. Logged and undoable like every agent write; other devices see the resolution on their next sync.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": {"type": "string", "description": "Conflict id from list_conflicts"},
+                "choice": {"type": "string", "enum": ["mine", "theirs", "both"]}
+            }, "required": ["id", "choice"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         }
     ])
@@ -736,6 +765,33 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
                 Ok((r, s))
             })?;
             logged(json!({ "created": created, "rule": rule }), action)
+        }
+        // --- sync ---
+        "sync_status" => to_value(&vault.sync_status()),
+        "list_conflicts" => {
+            let with = arguments.get("include_versions").and_then(Value::as_bool).unwrap_or(false);
+            let list: Vec<Value> = vault
+                .sync_conflicts()
+                .into_iter()
+                .map(|c| {
+                    let mut v = serde_json::to_value(&c).unwrap_or(Value::Null);
+                    if with {
+                        v["versions"] = vault.sync_conflict_versions(&c.id).ok().and_then(|x| serde_json::to_value(x).ok()).unwrap_or(Value::Null);
+                    }
+                    v
+                })
+                .collect();
+            Ok(json!({ "count": list.len(), "conflicts": list }))
+        }
+        "resolve_conflict" => {
+            #[derive(Deserialize)]
+            struct ResolveArgs {
+                id: String,
+                choice: crate::core::sync::Choice,
+            }
+            let a: ResolveArgs = args(arguments)?;
+            let (c, action) = vault.agent_write("resolve_conflict", agent, || vault.resolve_sync_conflict(&a.id, a.choice))?;
+            logged(json!({ "resolved": c }), action)
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }

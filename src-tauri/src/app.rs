@@ -560,6 +560,171 @@ fn start_github_loop(app: &AppHandle) {
     });
 }
 
+// --- sync ---
+// Multi-device sync (core/sync): the store key and backend password live in
+// the macOS Keychain, config and state in `<vault>/.unboundslate/sync/`.
+// Background: every few minutes, 20 s after the last local change (when
+// something is pending), and on "Sync now". Failed runs retry after a minute.
+
+static SYNC_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Mac's name as shown in Finder sharing ("Studio", "MacBook Air").
+fn sync_device_name() -> String {
+    std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "This Mac".into())
+}
+
+#[tauri::command]
+fn sync_status(state: State<'_, SlateState>) -> CmdResult<crate::core::sync::SyncStatus> {
+    let mut st = state.vault().sync_status();
+    st.running = SYNC_RUNNING.load(std::sync::atomic::Ordering::SeqCst);
+    if st.device_name.is_none() {
+        st.device_name = Some(sync_device_name());
+    }
+    Ok(st)
+}
+
+/// Create the encrypted store on the first Mac or join it on another one.
+#[tauri::command]
+async fn sync_setup(app: AppHandle, mut request: crate::core::sync::SetupRequest) -> CmdResult<crate::core::sync::SetupResult> {
+    if request.device_name.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        request.device_name = Some(sync_device_name());
+    }
+    let vault = app.state::<SlateState>().vault();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let backend = crate::core::sync::backend::open_backend(&request.backend, request.secret.clone(), &vault.sync_git_dir())?;
+        vault.sync_setup(&*backend, &request, &crate::core::sync::secrets::Keychain, None)
+    })
+    .await
+    .map_err(|e| CoreError::Invalid(e.to_string()))??;
+    let _ = app.emit("sync-status", ());
+    Ok(result)
+}
+
+fn run_vault_sync(app: &AppHandle) -> CmdResult<crate::core::sync::SyncReport> {
+    use std::sync::atomic::Ordering;
+    if SYNC_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err(CoreError::Invalid("a sync is already running".into()));
+    }
+    let _ = app.emit("sync-status", ());
+    let vault = app.state::<SlateState>().vault();
+    let keychain = crate::core::sync::secrets::Keychain;
+    let result = vault.sync_key(&keychain).and_then(|key| {
+        let backend = vault.open_sync_backend(&keychain)?;
+        vault.sync_once(&*backend, &key)
+    });
+    SYNC_RUNNING.store(false, Ordering::SeqCst);
+    let _ = app.emit("sync-status", ());
+    result
+}
+
+#[tauri::command]
+async fn sync_now(app: AppHandle) -> CmdResult<crate::core::sync::SyncReport> {
+    tauri::async_runtime::spawn_blocking(move || run_vault_sync(&app)).await.map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
+#[tauri::command]
+fn sync_conflicts(state: State<'_, SlateState>) -> Vec<crate::core::sync::ConflictView> {
+    state.vault().sync_conflicts()
+}
+
+/// Both versions of a conflict ("Open both").
+#[tauri::command]
+fn sync_conflict_versions(state: State<'_, SlateState>, id: String) -> CmdResult<crate::core::sync::ConflictVersions> {
+    state.vault().sync_conflict_versions(&id)
+}
+
+#[tauri::command]
+fn sync_resolve(app: AppHandle, state: State<'_, SlateState>, id: String, choice: crate::core::sync::Choice) -> CmdResult<crate::core::sync::ConflictView> {
+    let (view, _) = state.vault().resolve_sync_conflict(&id, choice)?;
+    let _ = app.emit("sync-status", ());
+    Ok(view)
+}
+
+/// Pause sync (keeps everything) or, with `forget`, also remove the key
+/// and password from the Keychain. Neither touches vault files or the store.
+#[tauri::command]
+fn sync_disable(app: AppHandle, state: State<'_, SlateState>, forget: Option<bool>) -> CmdResult<()> {
+    state.vault().disable_sync(&crate::core::sync::secrets::Keychain, forget.unwrap_or(false))?;
+    let _ = app.emit("sync-status", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_resume(app: AppHandle, state: State<'_, SlateState>) -> CmdResult<()> {
+    let vault = state.vault();
+    if let Some(mut cfg) = vault.sync_config()? {
+        cfg.enabled = true;
+        vault.save_sync_config(&cfg)?;
+    }
+    let _ = app.emit("sync-status", ());
+    Ok(())
+}
+
+fn start_sync_loop(app: &AppHandle) {
+    use std::time::{Duration, Instant};
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let mut rx: Option<(PathBuf, tokio::sync::broadcast::Receiver<crate::core::vault::VaultEvent>)> = None;
+        let mut last_change: Option<Instant> = None;
+        // First run shortly after launch.
+        let mut last_run: Option<Instant> = None;
+        let started = Instant::now();
+        let mut retry_at: Option<Instant> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let vault = handle.state::<SlateState>().vault();
+            if rx.as_ref().map(|(p, _)| p.as_path()) != Some(vault.root()) {
+                rx = Some((vault.root().to_path_buf(), vault.subscribe()));
+                last_run = None;
+            }
+            if let Some((_, r)) = rx.as_mut() {
+                loop {
+                    use crate::core::vault::VaultEvent as E;
+                    match r.try_recv() {
+                        Ok(E::Indexed { .. } | E::Removed { .. }) => last_change = Some(Instant::now()),
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => last_change = Some(Instant::now()),
+                        Err(_) => break,
+                    }
+                }
+            }
+            let Some(cfg) = vault.sync_config().ok().flatten().filter(|c| c.enabled) else { continue };
+            if retry_at.is_some_and(|t| Instant::now() < t) {
+                continue;
+            }
+            let interval = Duration::from_secs(cfg.interval_minutes.max(1) * 60);
+            let due = match last_run {
+                Some(t) => t.elapsed() >= interval,
+                None => started.elapsed() >= Duration::from_secs(15),
+            } || retry_at.is_some();
+            let changed = last_change.is_some_and(|t| t.elapsed() >= Duration::from_secs(20));
+            if changed {
+                last_change = None;
+            }
+            let pending = changed && vault.sync_pending().map(|p| !p.is_empty()).unwrap_or(false);
+            if !(due || pending) {
+                continue;
+            }
+            last_run = Some(Instant::now());
+            match run_vault_sync(&handle) {
+                Ok(_) => retry_at = None,
+                Err(e) => {
+                    tracing::warn!("sync: {e}");
+                    retry_at = Some(Instant::now() + Duration::from_secs(60));
+                }
+            }
+        }
+    });
+}
+// --- end sync ---
+
 /// Show the quick-capture window centred and focused, or hide it.
 #[cfg(desktop)]
 fn toggle_capture(app: &AppHandle) {
@@ -766,6 +931,8 @@ pub fn run() {
             #[cfg(desktop)]
             register_capture_shortcut(app.handle())?;
             start_github_loop(app.handle());
+            // --- sync ---
+            start_sync_loop(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -838,6 +1005,15 @@ pub fn run() {
             delete_automation,
             automation_runs,
             github_create_issue,
+            // --- sync ---
+            sync_status,
+            sync_setup,
+            sync_now,
+            sync_conflicts,
+            sync_conflict_versions,
+            sync_resolve,
+            sync_disable,
+            sync_resume,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

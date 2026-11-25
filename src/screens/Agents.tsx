@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, onVaultEvent, inTauri, type AgentAction, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry, TextAction } from "../components/ui";
+import { Sync } from "./Sync"; // --- sync ---
 
 function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -51,6 +52,9 @@ const TOOLS: [string, string, boolean][] = [
   ["edit_canvas", "Add, connect, update and remove whiteboard elements", true],
   ["annotate_pdf", "Highlight a passage of a PDF, with a comment", true],
   ["undo_agent_change", "Revert one logged change", true],
+  ["sync_status", "Encrypted multi-device sync: backend, devices, queue, conflicts", false],
+  ["list_conflicts", "Sync conflicts with both versions", false],
+  ["resolve_conflict", "Keep mine, theirs or both", true],
 ];
 
 export function Agents() {
@@ -116,6 +120,9 @@ export function Agents() {
         <Semantic />
 
         <GitHub />
+
+        {/* --- sync --- */}
+        <Sync />
 
         <div className="flex flex-col">
           <span className="pb-2 text-steel">Tools · writes are logged above and can be undone</span>

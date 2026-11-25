@@ -33,7 +33,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -95,17 +95,18 @@ pub fn definitions() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "id": {"type": "string", "description": "Existing task id/path/title to update. Omit to create."},
                 "title": {"type": "string"},
-                "type": {"type": "string", "enum": ["task", "story", "epic"], "default": "task"},
+                "type": {"type": "string", "enum": ["initiative", "epic", "story", "task", "subtask", "bug"], "default": "task"},
                 "client": {"type": "string"},
                 "project": {"type": "string"},
                 "status": {"type": "string", "description": "e.g. backlog, todo, in_progress, review, done"},
                 "priority_score": {"type": "number", "minimum": 0, "maximum": 100},
                 "due_date": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM-DDTHH:MM (empty string clears)"},
+                "start_date": {"type": "string", "description": "Planned start, YYYY-MM-DD (empty string clears)"},
                 "duration_minutes": {"type": "integer", "minimum": 0},
                 "github_issue_url": {"type": "string"},
                 "tags": {"type": "array", "items": {"type": "string"}},
                 "relations": {"type": "array", "items": {"type": "object", "properties": {
-                    "type": {"type": "string", "description": "blocks, blocked_by, parent, related"},
+                    "type": {"type": "string", "description": "blocks, blocked_by, parent (hierarchy for the outline and Gantt roll-ups), related"},
                     "target": {"type": "string"}
                 }, "required": ["type", "target"]}},
                 "body": {"type": "string", "description": "Replaces the Markdown body"},
@@ -125,6 +126,27 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
+            "name": "quick_capture",
+            "title": "Capture a task from a sentence",
+            "description": "Turn one natural-language sentence into a task, like the app's ⌥Space window: dates (today, tomorrow 10:00, fri, next week, in 3 days, 3 Dec, 2.1., 2026-12-24), durations (90m, 1.5h), client (known name, `for X`, `@X`), priority (p1/!high, p2/!, p3/!low) and #tags. With dry_run it only returns the parsed result and warnings.",
+            "inputSchema": {"type": "object", "properties": {
+                "text": {"type": "string", "description": "e.g. \"Draft offer for Acme fri 2h p1 #sales\""},
+                "client": {"type": "string", "description": "Client to use when the sentence names none"},
+                "dry_run": {"type": "boolean", "default": false}
+            }, "required": ["text"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "get_work_plan",
+            "title": "Work plan with critical path",
+            "description": "All tasks, stories and epics with hierarchy (parent), dependencies (blocked_by / blocks as ids), priority score, and a critical-path schedule per open task (start, end, slack in days, critical, late). Use it to answer what is late, what blocks a deadline, or what to do next.",
+            "inputSchema": {"type": "object", "properties": {
+                "client": {"type": "string", "description": "Focus on one client"},
+                "include_done": {"type": "boolean", "default": false}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
             "name": "get_vault_overview",
             "title": "Vault overview",
             "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, and the vault location. A good first call.",
@@ -132,6 +154,19 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
+}
+
+#[derive(Deserialize)]
+struct CaptureArgs {
+    text: String,
+    client: Option<String>,
+    dry_run: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct WorkPlanArgs {
+    client: Option<String>,
+    include_done: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -256,6 +291,34 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool) -> Re
             let a: PriorityArgs = args(arguments)?;
             let groups = priority::client_priorities(vault, a.client.as_deref(), a.limit_per_client.unwrap_or(10), None)?;
             Ok(json!({ "clients": groups }))
+        }
+        "quick_capture" => {
+            let a: CaptureArgs = args(arguments)?;
+            let now = chrono::Local::now().naive_local();
+            if a.dry_run.unwrap_or(false) {
+                let cap = vault.parse_capture(&a.text, a.client.as_deref(), now)?;
+                return Ok(json!({ "created": false, "capture": cap }));
+            }
+            let (cap, task) = vault.capture_task(&a.text, a.client.as_deref(), now)?;
+            Ok(json!({ "created": true, "capture": cap, "task": task }))
+        }
+        "get_work_plan" => {
+            let a: WorkPlanArgs = args(arguments)?;
+            let mut items = vault.work_items(a.client.as_deref(), None)?;
+            if !a.include_done.unwrap_or(false) {
+                items.retain(|i| !i.done);
+            }
+            let critical: Vec<&str> = items
+                .iter()
+                .filter(|i| i.schedule.as_ref().is_some_and(|s| s.critical))
+                .map(|i| i.task.title.as_str())
+                .collect();
+            let late: Vec<&str> = items
+                .iter()
+                .filter(|i| i.schedule.as_ref().is_some_and(|s| s.late))
+                .map(|i| i.task.title.as_str())
+                .collect();
+            Ok(json!({ "count": items.len(), "critical_path": critical, "late": late, "items": items }))
         }
         "get_vault_overview" => Ok(json!({
             "vault": vault.root().display().to_string(),

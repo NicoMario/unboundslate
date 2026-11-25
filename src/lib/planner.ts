@@ -1,14 +1,15 @@
 // The command planner: turns one sentence into a reviewable plan (steps,
 // conflicts, consequences). Nothing runs until the user presses Run.
 //
-// Phase 2 ships this rule-based parser in the UI. Phase 3 moves the NLP
-// quick-capture into the Rust core so agents and the Quick-Capture window
-// share it; the Plan shape below stays the contract.
+// The capture rules (dates, durations, clients, priorities, tags) exist twice:
+// here for instant feedback while typing, and in Rust (core/capture.rs) for
+// the ⌥Space window and the `quick_capture` MCP tool. Both must pass the same
+// cases in src-tauri/tests/capture-cases.json (see capture.test.ts).
 import type { ClientInfo, PrioritizedTask, TaskInput } from "./api";
 import { addDays, isoDate, parseLocal, shortDate, startOfDay, statusLabel } from "./format";
 
 export type Screen = "today" | "work" | "knowledge" | "canvas" | "calendar" | "agents";
-export type AppAction = "open_vault" | "open_demo" | "import_obsidian" | "import_onenote" | "rescan";
+export type AppAction = "open_vault" | "open_demo" | "import_obsidian" | "import_onenote" | "rescan" | "github_sync" | "quick_capture";
 
 export type Step =
   | { op: "create_task"; input: TaskInput; label: string; detail: string; target: string }
@@ -56,6 +57,8 @@ const APP_ACTIONS: [RegExp, AppAction, string][] = [
   [/^import obsidian$/, "import_obsidian", "Import an Obsidian vault"],
   [/^import onenote$/, "import_onenote", "Import a OneNote export"],
   [/^(?:rescan|re-?index)(?: vault)?$/, "rescan", "Re-index the vault"],
+  [/^(?:sync github|github sync|sync issues|github)$/, "github_sync", "Sync GitHub issues now"],
+  [/^(?:quick capture|capture window)$/, "quick_capture", "Open quick capture (⌥Space)"],
 ];
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -146,9 +149,10 @@ export function extract(text: string, ctx: PlannerContext): Extracted {
 
   // Dates
   const due = (d: Date) => (out.due = isoDate(d));
-  take(/\s(?:due|by|on)?\s*(\d{4}-\d{2}-\d{2})(?=\s)/i, (m) => {
-    if (!parseLocal(m[1])) return false;
-    out.due = m[1];
+  take(/\s(?:due|by|on)?\s*(\d{4})-(\d{2})-(\d{2})(?=\s)/i, (m) => {
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    if (d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return false;
+    out.due = `${m[1]}-${m[2]}-${m[3]}`;
   });
   if (!out.due)
     take(/\s(?:due|by|on)?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})?(?=\s)/i, (m) => {
@@ -183,6 +187,12 @@ export function extract(text: string, ctx: PlannerContext): Extracted {
       // "next friday" means the one in the coming week, not this week's.
       if (m[1] && weekStart(d) === weekStart(today)) d = addDays(d, 7);
       due(d);
+    });
+
+  // A time of day only counts together with a date ("tomorrow 10:00").
+  if (out.due)
+    take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)(?=\s)/i, (m) => {
+      out.due = `${out.due}T${m[1].padStart(2, "0")}:${m[2]}`;
     });
 
   // Priority: !high, !!, p1–p3

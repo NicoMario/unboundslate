@@ -42,6 +42,9 @@ try {
     docs[n.id] = { context, raw: n.kind === "markdown" ? readFileSync(join(vault, n.path), "utf8") : null };
   }
   const priorities = await get("/api/priorities?limit=50");
+  const plan = await (
+    await fetch(`${base}/api/tools/get_work_plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_done: true }) })
+  ).json();
   const annotations = {};
   for (const n of nodes.filter((n) => n.kind === "asset")) {
     try {
@@ -50,7 +53,7 @@ try {
       /* no layer */
     }
   }
-  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations };
+  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items };
   writeFileSync(join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
   copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
   console.log(`fixtures: ${nodes.length} nodes, ${Object.keys(annotations).length} annotation layers`);

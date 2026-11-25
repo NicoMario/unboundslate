@@ -10,6 +10,7 @@ import {
   type PrioritizedTask,
   type TaskInput,
   type TimeBlock,
+  type WorkItem,
 } from "./api";
 import type { Screen } from "./planner";
 
@@ -39,6 +40,8 @@ interface SlateState {
   screen: Screen;
   priorities: ClientPriorities[];
   blocks: TimeBlock[];
+  /** Work items in scope (open and done) with hierarchy and schedule. */
+  work: WorkItem[];
   /** Everything in scope: notes, canvases, assets and tasks. */
   nodes: NodeSummary[];
   /** Selected task on Work. */
@@ -66,7 +69,7 @@ interface SlateState {
   closeCommand: () => void;
   setCommandText: (text: string) => void;
   /** Upsert a task and record the inverse change for Undo. */
-  updateTask: (task: NodeSummary, patch: TaskInput, label: string) => Promise<void>;
+  updateTask: (task: NodeSummary, patch: TaskInput, label: string, before?: TaskInput) => Promise<void>;
   pushUndo: (entry: UndoEntry, message?: string) => void;
   undo: () => Promise<void>;
   startFocus: (taskId: string) => void;
@@ -94,6 +97,7 @@ export const useSlate = create<SlateState>((set, get) => ({
   screen: (localStorage.getItem("us-screen") as Screen | null) ?? "today",
   priorities: [],
   blocks: [],
+  work: [],
   nodes: [],
   taskId: null,
   doc: null,
@@ -114,14 +118,15 @@ export const useSlate = create<SlateState>((set, get) => ({
   refresh: async () => {
     try {
       const scope = get().scope;
-      const [info, clients, priorities, blocks, nodes] = await Promise.all([
+      const [info, clients, priorities, blocks, nodes, work] = await Promise.all([
         api.appInfo(),
         api.listClients(),
         api.clientPriorities(scope),
         api.timeBlocks(),
         api.listNodes({ client: scope, limit: 5000 }),
+        api.workItems(scope),
       ]);
-      set({ info, clients, priorities, blocks, nodes });
+      set({ info, clients, priorities, blocks, nodes, work });
       const doc = get().doc;
       if (doc) {
         try {
@@ -175,16 +180,19 @@ export const useSlate = create<SlateState>((set, get) => ({
   closeCommand: () => set({ commandOpen: false, commandText: "" }),
   setCommandText: (commandText) => set({ commandText }),
 
-  updateTask: async (task, patch, label) => {
+  updateTask: async (task, patch, label, known) => {
     const before: TaskInput = { id: task.id };
     for (const key of Object.keys(patch) as (keyof TaskInput)[]) {
       if (key === "id") continue;
-      const prev = (task as unknown as Record<string, unknown>)[key];
-      // upsert_task cannot clear a field, so a missing status restores to the default.
-      (before as Record<string, unknown>)[key] = prev ?? (key === "status" ? "todo" : undefined);
+      const prev = known && key in known ? known[key] : (task as unknown as Record<string, unknown>)[key];
+      // A missing status restores to the default; an empty date string clears the date.
+      (before as Record<string, unknown>)[key] =
+        prev ?? (key === "status" ? "todo" : key === "due_date" || key === "start_date" ? "" : undefined);
     }
     try {
       await api.upsertTask({ ...patch, id: task.id });
+      // Linked GitHub issues follow status and title changes right away.
+      if (task.github_issue_url && ("status" in patch || "title" in patch)) void api.githubSync().catch(() => {});
       get().pushUndo(
         {
           label,

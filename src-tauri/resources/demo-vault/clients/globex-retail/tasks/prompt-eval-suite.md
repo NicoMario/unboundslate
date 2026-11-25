@@ -7,10 +7,12 @@ project: Support Agent
 status: todo
 priority_score: 55
 due_date: 2026-12-10
-duration_minutes: 90
+duration_minutes: 960
 tags:
 - evals
 relations:
+- type: parent
+  target: Support Agent v1
 - type: blocked_by
   target: Build RAG index
 demo: true

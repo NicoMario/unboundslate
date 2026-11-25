@@ -10,6 +10,9 @@ duration_minutes: 60
 github_issue_url: https://github.com/globex/support-agent/issues/7
 tags:
 - integration
+relations:
+- type: parent
+  target: Support Agent v1
 demo: true
 ---
 # Shopify order sync

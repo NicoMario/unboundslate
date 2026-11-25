@@ -94,6 +94,8 @@ pub struct TaskInput {
     pub status: Option<String>,
     pub priority_score: Option<f64>,
     pub due_date: Option<String>,
+    /// Planned start, `YYYY-MM-DD`; empty string clears it.
+    pub start_date: Option<String>,
     pub duration_minutes: Option<u32>,
     pub github_issue_url: Option<String>,
     pub gcal_event_id: Option<String>,
@@ -542,6 +544,9 @@ impl Vault {
         }
         if let Some(v) = input.due_date {
             fm.due_date = if v.is_empty() { None } else { Some(v.parse::<DueDate>()?) };
+        }
+        if let Some(v) = input.start_date {
+            fm.start_date = if v.is_empty() { None } else { Some(v.parse::<DueDate>()?) };
         }
         if let Some(v) = input.duration_minutes {
             fm.duration_minutes = Some(v);

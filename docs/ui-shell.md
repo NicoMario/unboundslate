@@ -50,9 +50,9 @@ flowchart TB
 ```
 
 - **Top bar:** navigation as one line of text, client scope (persisted) and clock on the right. The window uses `titleBarStyle: Overlay`; the bar starts after the traffic lights and its empty areas drag the window (`data-tauri-drag-region`, permission `core:window:allow-start-dragging`).
-- **Command line:** one input at the bottom for commands, capture and questions. ⌘K toggles the overlay, ⌘Z undoes the last change (outside text fields), ⌘1–⌘5 switch screens.
+- **Command line:** one input at the bottom for commands, capture and questions (`⌥Space` opens the same capture as a floating window from anywhere, see [work.md](work.md)). ⌘K toggles the overlay, ⌘Z undoes the last change (outside text fields), ⌘1–⌘5 switch screens.
 - **Today:** four telemetry numbers (time left in the running block or until the next one, priorities due or scheduled today, planned hours vs. free time in a 09:00–17:00 day, things that need attention = overdue or blocked within 7 days). "Now" is the task of the running time block, else the highest-ranked unblocked task. Its reasons come from the priority engine (due date, what it unblocks, rank and score). One primary action: **Start focus** (sets the task to `in_progress`, with Undo, and starts a focus timer). The right column is today's sequence of time blocks.
-- **Work:** object tree (client → project, counts), telemetry (open, blocked, days to the next deadline or overdue count), and three views. Table: issue number, task, state, due, priority bar. Board: columns by status with drag and drop (writes the status, with Undo). Timeline: bars end on the due date and span the estimate (8 h = 1 day), with Signal lines from a blocker to what it blocks. The inspector shows schedule, due date, estimate, GitHub, the score breakdown (manual, client tier, deadline, leverage) and connected nodes.
+- **Work:** object tree (client → project, counts), telemetry (open, blocked, late on plan or days to the next deadline) and five views of the same work items: Outline, Board, Gantt, Table and Matrix. The inspector edits start, due date and estimate (with Undo) and shows the schedule from the critical path. Details: [work.md](work.md).
 - **Knowledge:** tree of documents by folder with a **Pages · Graph** switch. A page opens in the hybrid editor (Newsreader, autosave) with a Markdown source tab; PDFs open in the annotation viewer; backlinks, links and unlinked mentions on the right. Details: [knowledge.md](knowledge.md).
 - **Canvas:** the board rendered from its live Mermaid topology (Mermaid 12, lazy-loaded, themed to the tokens, `securityLevel: "strict"`), and "What agents read": areas, elements, flows, live cards and the Mermaid source. Primary action: **Copy Mermaid**.
 - **Calendar:** read-only day view of the time blocks with previous/next day.
@@ -114,7 +114,6 @@ npm run dev                               # then open http://localhost:1420/prev
 - **The planner is rule-based and English-only.** It runs in the UI for now; Phase 3 moves NLP quick-capture into Rust (shared with agents and the Quick-Capture window) behind the same `Step` shape. It does not call a language model.
 - **Undo lives in memory** and is lost when the app quits. Status undo restores the previous status; create undo moves the file to `.unboundslate/trash/`, which is never emptied automatically.
 - **Time blocks are read-only.** Writing blocks (drag and drop, Google Calendar) is Phase 5. "Free time" assumes a 09:00–17:00 day (`DAY_START`/`DAY_END` in `Today.tsx`).
-- **Timeline bars are derived** (due date minus estimate); tasks have no start date yet.
 - **Canvas is a rendering** of the topology, not an editor. The interactive canvas is Phase 4.
 - **Focus timer** is session state only; it is not logged anywhere yet.
 - **Fixtures** in `src/dev/fixtures.json` (and `src/dev/acme-rfp.pdf`) come from the demo vault. Regenerate them when the demo vault changes: `node scripts/gen-fixtures.mjs`.

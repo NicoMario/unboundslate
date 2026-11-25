@@ -7,7 +7,7 @@ project: Event Platform
 status: in_progress
 priority_score: 90
 due_date: 2026-11-28
-duration_minutes: 180
+duration_minutes: 1200
 gcal_event_id: demo-gcal-block-gh142
 github_issue_url: https://github.com/acme/event-platform/issues/142
 tags:

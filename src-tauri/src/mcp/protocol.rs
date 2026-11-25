@@ -320,6 +320,17 @@ mod tests {
         let updated = tool(&s, "upsert_task", json!({"id": id, "status": "done"}));
         assert_eq!(updated["task"]["status"], "done");
 
+        let dry = tool(&s, "quick_capture", json!({"text": "Review SOW for Acme fri 1h p1", "dry_run": true}));
+        assert_eq!(dry["created"], false);
+        assert_eq!(dry["capture"]["client"], "Acme Corp");
+        assert_eq!(dry["capture"]["duration_minutes"], 60);
+        let cap = tool(&s, "quick_capture", json!({"text": "Review SOW for Acme fri 1h p1"}));
+        assert!(dir.path().join(cap["task"]["path"].as_str().unwrap()).exists());
+
+        let plan = tool(&s, "get_work_plan", json!({"client": "Acme Corp"}));
+        assert!(plan["items"].as_array().unwrap().iter().all(|i| i["done"] == false));
+        assert!(!plan["critical_path"].as_array().unwrap().is_empty());
+
         let overview = tool(&s, "get_vault_overview", json!({}));
         assert!(overview["stats"]["tasks"].as_u64().unwrap() >= 7);
     }

@@ -1,0 +1,31 @@
+{
+  "clients": ["Acme Corp", "Globex Retail"],
+  "cases": [
+    { "input": "Draft offer for Acme fri 2h p1 #sales", "now": "2026-11-25T09:40",
+      "expect": { "title": "Draft offer", "client": "Acme Corp", "due": "2026-11-27", "minutes": 120, "priority": 90, "tags": ["sales"] } },
+    { "input": "API-Konzept finalisieren tomorrow 10:00 @Acme #architecture !high 90m", "now": "2026-11-25T09:40",
+      "expect": { "title": "API-Konzept finalisieren", "client": "Acme Corp", "due": "2026-11-26T10:00", "minutes": 90, "priority": 90, "tags": ["architecture"] } },
+    { "input": "add task: Call Dana next friday", "now": "2026-11-25T09:40",
+      "expect": { "title": "Call Dana", "due": "2026-12-04" } },
+    { "input": "Review contract 3 Dec !", "now": "2026-11-25T09:40",
+      "expect": { "title": "Review contract", "due": "2026-12-03", "priority": 70 } },
+    { "input": "Pay invoice 2.1. @Globex Retail", "now": "2026-11-25T09:40",
+      "expect": { "title": "Pay invoice", "client": "Globex Retail", "due": "2027-01-02" } },
+    { "input": "Budget review in 2 weeks for 1.5h p3", "now": "2026-11-25T09:40",
+      "expect": { "title": "Budget review", "due": "2026-12-09", "minutes": 90, "priority": 40 } },
+    { "input": "Weekly sync next week @newco", "now": "2026-11-25T09:40",
+      "expect": { "title": "Weekly sync", "client": "newco", "due": "2026-11-30" } },
+    { "input": "Fix login bug today 30m", "now": "2026-11-25T09:40", "scope": "Globex Retail",
+      "expect": { "title": "Fix login bug", "client": "Globex Retail", "due": "2026-11-25", "minutes": 30 } },
+    { "input": "Ship release 2026-12-24 #release #q4", "now": "2026-11-25T09:40",
+      "expect": { "title": "Ship release", "due": "2026-12-24", "tags": ["release", "q4"] } },
+    { "input": "Prepare deck by monday", "now": "2026-11-25T09:40",
+      "expect": { "title": "Prepare deck", "due": "2026-11-30" } },
+    { "input": "Write notes, then relax.", "now": "2026-11-25T09:40",
+      "expect": { "title": "Write notes, then relax" } },
+    { "input": "Call at 10:00 about pricing", "now": "2026-11-25T09:40",
+      "expect": { "title": "Call at 10:00 about pricing" } },
+    { "input": "Retro friday 16:30 30 min", "now": "2026-11-28T12:00",
+      "expect": { "title": "Retro", "due": "2026-12-04T16:30", "minutes": 30 } }
+  ]
+}

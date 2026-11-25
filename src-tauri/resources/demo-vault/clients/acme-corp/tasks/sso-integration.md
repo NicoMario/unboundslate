@@ -7,7 +7,7 @@ project: Event Platform
 status: todo
 priority_score: 75
 due_date: 2026-12-05
-duration_minutes: 120
+duration_minutes: 1440
 github_issue_url: https://github.com/acme/event-platform/issues/151
 tags:
 - security

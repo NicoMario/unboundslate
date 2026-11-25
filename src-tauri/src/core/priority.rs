@@ -88,7 +88,7 @@ pub fn client_priorities(vault: &Vault, client: Option<&str>, limit_per_client: 
         .index
         .list(&NodeFilter { client: client.map(str::to_string), limit: Some(10_000), ..Default::default() })?
         .into_iter()
-        .filter(|n| matches!(n.node_type.as_str(), "task" | "story" | "epic"))
+        .filter(|n| n.kind == "markdown" && super::work::WORK_TYPES.contains(&n.node_type.as_str()))
         .filter(|n| {
             !matches!(
                 n.status.as_deref().map(str::to_ascii_lowercase).as_deref(),

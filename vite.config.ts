@@ -52,5 +52,7 @@ export default defineConfig({
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
     // Mermaid is loaded lazily (Canvas screen); its chunks are big by design.
     chunkSizeWarningLimit: 2000,
+    // Two pages: the app and the ⌥Space quick-capture window.
+    rollupOptions: { input: { main: resolve(__dirname, "index.html"), capture: resolve(__dirname, "capture.html") } },
   },
 });

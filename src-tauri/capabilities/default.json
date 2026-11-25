@@ -1,12 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities of the main window",
-  "windows": ["main"],
+  "description": "Capabilities of the main window and the quick-capture window",
+  "windows": [
+    "main",
+    "capture"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "dialog:allow-open",
-    "dialog:allow-message"
+    "dialog:allow-message",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus"
   ]
 }

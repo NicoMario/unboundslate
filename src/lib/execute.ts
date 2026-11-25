@@ -21,7 +21,9 @@ async function runStep(step: Step): Promise<string> {
     }
     case "set_status": {
       const from = step.from ?? "todo";
-      await api.upsertTask({ id: step.id, status: step.to });
+      const updated = await api.upsertTask({ id: step.id, status: step.to });
+      // A linked GitHub issue follows at once.
+      if (updated.github_issue_url) void api.githubSync().catch(() => {});
       store.pushUndo({
         label: step.label,
         undo: async () => {
@@ -96,6 +98,18 @@ export async function runAppAction(action: AppAction): Promise<void> {
         store.notify("Vault re-indexed");
         break;
       }
+      case "github_sync": {
+        const r = await api.githubSync();
+        const n = r.created.length + r.updated.length + r.pushed.length;
+        store.notify(
+          r.errors.length ? `GitHub: ${r.errors[0]}` : n ? `GitHub: ${r.created.length} created, ${r.updated.length} updated, ${r.pushed.length} pushed` : "GitHub: everything in sync",
+          r.errors.length ? "error" : "info",
+        );
+        break;
+      }
+      case "quick_capture":
+        await api.openCapture();
+        return;
     }
     await store.refresh();
   } catch (e) {

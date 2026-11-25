@@ -61,8 +61,10 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 ### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
 - ✅ **Client context:** every node can belong to a `client`; the scope in the top bar switches every screen between all clients and one client.
 - ✅ **Weighted priority engine:** manual `priority_score`, client tier, deadline proximity, unblocking leverage and a blocked penalty, with a breakdown per task.
-- ✅ **Work views:** Table, Board (drag to change status) and Timeline with dependency lines, plus an inspector with the score breakdown.
-- 🛠️ Outliner and My Day views; Quick-Capture (`Option + Space`) with NLP in Rust; two-way GitHub Issues & PR sync.
+- ✅ **Five views of one task set:** Outline (Client → Initiative → Epic → Story → Subtask with progress), Board (swimlanes, WIP limits), Gantt (critical path, dependency arrows, drag to reschedule), Table (filters, saved views) and a cross-client priority Matrix ([docs/work.md](docs/work.md)). Today is My Day.
+- ✅ **Quick capture anywhere:** `⌥Space` opens a capture line that understands dates, times, durations, @clients, priorities and #tags (parsed in Rust; agents use the same parser via MCP).
+- ✅ **Two-way GitHub Issues sync:** issues become task nodes per client; closing a task closes the issue. Token in the macOS Keychain.
+- 🛠️ Pull-request status, comments, creating issues from local tasks, working-day calendars and resource levelling.
 
 ### 📅 True Two-Way Google Calendar Sync & Smart Time-Blocking
 - 🛠️ OAuth 2.0 PKCE with macOS Keychain, incremental `syncToken` sync, drag-and-drop time-blocking, smart schedule suggestions, meeting-note generator.
@@ -85,7 +87,7 @@ my-vault/
 └── .unboundslate/index.sqlite                # Derived index (rebuildable, git-ignored)
 ```
 
-- **Built-in MCP server.** Connect Claude Code, Cursor, Windsurf, Claude Desktop or n8n. Tools: `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `upsert_task`, `list_client_priorities`, `get_vault_overview`. Resources: `slate://node/{id}`, `slate://canvas/{id}/mermaid`.
+- **Built-in MCP server.** Connect Claude Code, Cursor, Windsurf, Claude Desktop or n8n. Tools: `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `upsert_task`, `quick_capture`, `get_work_plan`, `list_client_priorities`, `get_vault_overview`. Resources: `slate://node/{id}`, `slate://canvas/{id}/mermaid`.
 - **Three transports, one engine:** stdio, Streamable HTTP (`POST /mcp`) and legacy HTTP+SSE (`GET /sse`), plus a REST API (`/api/...`) and a live change stream (`/api/events`).
 - **Rust core + SQLite/FTS5.** The filesystem is always the single source of truth. A watcher re-indexes external edits within ~250 ms.
 
@@ -138,7 +140,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 | **Networked Notes & Graph** | Obsidian | ✅ Built-in (Plain Markdown + MCP) |
 | **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlighter, pen & extraction · 🛠️ OCR & audio |
 | **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Auto-Mermaid topology · 🛠️ interactive canvas |
-| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Priority engine · 🛠️ views & GitHub sync |
+| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Five views, critical path, GitHub Issues sync |
 | **2-Way Google Calendar & Time-Blocking** | Motion / Sunsama | 🛠️ Planned (Phase 5) |
 | **AI Agent Readiness** | Fragmented APIs | ✅ Native Local MCP Server + Semantic Graphs |
 
@@ -155,7 +157,12 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] PDF viewer (pdf.js) with highlighter, pen and notes writing the annotation layer and the extracted-highlights block
   - [x] Knowledge graph (local/global, filters, path search)
   - [ ] OCR for handwriting, real embeddings (`sqlite-vec` + local model)
-- [ ] **Phase 3 – Multi-Client Tasks & GitHub Sync:** Kanban/Outliner/Gantt/Table/My Day views, NLP Quick-Capture, priority matrix, two-way GitHub Issues sync.
+- [x] **Phase 3 – Multi-Client Tasks & GitHub Sync** ([docs/work.md](docs/work.md))
+  - [x] Work model in Rust: hierarchy, dependencies, `start_date`, critical-path schedule (`work_items`, MCP `get_work_plan`)
+  - [x] Outline, Board (swimlanes, WIP limits), Gantt (critical path, drag to reschedule), Table (filters, saved views), priority Matrix; Today as My Day
+  - [x] NLP quick capture in Rust, `⌥Space` window, MCP `quick_capture`
+  - [x] Two-way GitHub Issues sync (Keychain token, repo → client mapping, conflict rules)
+  - [ ] Pull-request status, issue comments, creating issues from local tasks
 - [ ] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid:** `Doc ↔ Canvas` toggle, sticky notes, facilitation tools, live task cards.
 - [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.
 

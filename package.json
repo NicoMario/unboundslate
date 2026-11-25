@@ -20,6 +20,7 @@
     "@fontsource-variable/newsreader": "^5.2.0",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.4.1",
     "@tiptap/core": "^3.35.0",
     "@tiptap/extension-code-block-lowlight": "^3.35.0",
     "@tiptap/extension-list": "^3.35.0",

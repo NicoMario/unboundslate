@@ -182,6 +182,8 @@ export interface TaskInput {
   status?: string;
   priority_score?: number;
   due_date?: string;
+  /** Planned start `YYYY-MM-DD`; empty string clears it. */
+  start_date?: string;
   duration_minutes?: number;
   github_issue_url?: string;
   gcal_event_id?: string;
@@ -259,6 +261,72 @@ export interface SavedAnnotations {
   updated_notes: string[];
 }
 
+export interface Schedule {
+  /** First planned day `YYYY-MM-DD`. */
+  start: string;
+  /** Last planned day (inclusive). */
+  end: string;
+  days: number;
+  /** Days it can slip without delaying a deadline or the plan. */
+  slack: number;
+  critical: boolean;
+  /** Cannot finish by its due date. */
+  late: boolean;
+  cycle?: boolean;
+}
+
+export interface WorkItem {
+  task: NodeSummary;
+  start_date: string | null;
+  /** Id of the parent item. */
+  parent: string | null;
+  /** Ids of open items that block this one. */
+  blocked_by: string[];
+  /** Ids of open items this one blocks. */
+  blocks: string[];
+  done: boolean;
+  effective_score: number;
+  breakdown: ScoreBreakdown;
+  days_until_due: number | null;
+  schedule: Schedule | null;
+  assignee: string | null;
+}
+
+export interface Capture {
+  title: string;
+  client: string | null;
+  unknown_client: string | null;
+  due_date: string | null;
+  duration_minutes: number | null;
+  priority_score: number | null;
+  tags: string[];
+  path: string;
+  warnings: string[];
+}
+
+export interface RepoMapping {
+  /** `owner/name` */
+  repo: string;
+  client?: string | null;
+  project?: string | null;
+  folder?: string | null;
+}
+
+export interface GithubStatus {
+  has_token: boolean;
+  repos: RepoMapping[];
+  last_sync: Record<string, string>;
+  interval_minutes: number;
+}
+
+export interface SyncReport {
+  created: string[];
+  updated: string[];
+  pushed: string[];
+  conflicts: string[];
+  errors: string[];
+}
+
 export type VaultEvent =
   | { kind: "indexed"; path: string; id: string; node_type: string }
   | { kind: "removed"; path: string }
@@ -285,6 +353,14 @@ export const api = {
   upsertTask: (input: TaskInput) => invoke<NodeSummary>("upsert_task", { input }),
   trashNode: (path: string) => invoke<string>("trash_node", { path }),
   restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
+  workItems: (client?: string | null) => invoke<WorkItem[]>("work_items", { client: client ?? null }),
+  parseCapture: (text: string, scope?: string | null) => invoke<Capture>("parse_capture", { text, scope: scope ?? null }),
+  captureTask: (text: string, scope?: string | null) => invoke<NodeSummary>("capture_task", { text, scope: scope ?? null }),
+  openCapture: () => invoke("open_capture"),
+  githubStatus: () => invoke<GithubStatus>("github_status"),
+  githubSetToken: (token: string) => invoke<string | null>("github_set_token", { token }),
+  githubSaveRepos: (repos: RepoMapping[]) => invoke("github_save_repos", { repos }),
+  githubSync: () => invoke<SyncReport>("github_sync"),
   noteOutline: (reference: string) => invoke<Outline>("note_outline", { reference }),
   resolveEmbed: (inner: string) => invoke<Transclusion>("resolve_embed", { inner }),
   knowledgeGraph: (client?: string | null) => invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null }),

@@ -6,6 +6,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import fixtures from "./fixtures.json";
 import samplePdf from "./acme-rfp.pdf?url";
+import { plan } from "../lib/planner";
 
 type Any = Record<string, any>;
 const fx = fixtures as unknown as Any;
@@ -159,6 +160,31 @@ mockIPC((cmd, args) => {
       const task = { id: `task-${Date.now()}`, path: `tasks/${Date.now()}.md`, kind: "markdown", title: input.title, node_type: "task", client: input.client ?? null, project: null, status: input.status ?? "todo", priority_score: input.priority_score ?? null, due_date: input.due_date ?? null, duration_minutes: input.duration_minutes ?? null, gcal_event_id: null, github_issue_url: null, tags: input.tags ?? [] };
       return task;
     }
+    case "work_items":
+      return (fx.work as Any[]).filter((w) => !a.client || lower(w.task.client) === lower(a.client));
+    case "parse_capture":
+    case "capture_task": {
+      const intent = plan(String(a.text), { clients: fx.clients, tasks: [], scope: a.scope ?? null, now: new Date() });
+      const step = intent.kind === "plan" ? intent.steps[0] : null;
+      const input = step && step.op === "create_task" ? step.input : null;
+      const cap = {
+        title: input?.title ?? "",
+        client: input?.client ?? null,
+        unknown_client: null,
+        due_date: input?.due_date ?? null,
+        duration_minutes: input?.duration_minutes ?? null,
+        priority_score: input?.priority_score ?? null,
+        tags: input?.tags ?? [],
+        path: `${input?.client ? `clients/${String(input.client).toLowerCase().replace(/[^a-z0-9]+/g, "-")}/tasks` : "tasks"}/${String(input?.title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.md`,
+        warnings: intent.kind === "plan" ? intent.notes.filter((n) => n.tone === "warn").map((n) => n.text) : [],
+      };
+      if (cmd === "parse_capture") return cap;
+      return { id: `task-${Date.now()}`, path: cap.path, kind: "markdown", title: cap.title, node_type: "task", client: cap.client, project: null, status: "todo", priority_score: cap.priority_score, due_date: cap.due_date, duration_minutes: cap.duration_minutes, gcal_event_id: null, github_issue_url: null, tags: cap.tags };
+    }
+    case "github_status":
+      return { has_token: true, repos: [{ repo: "acme/event-platform", client: "Acme Corp", project: "Event Platform" }], last_sync: { "acme/event-platform": "2026-11-25T08:35:00Z" }, interval_minutes: 5 };
+    case "github_sync":
+      return { created: [], updated: ["clients/acme-corp/tasks/gh-142-webhook-pipeline.md"], pushed: [], conflicts: [], errors: [] };
     case "note_outline": {
       const n = resolve(a.reference);
       if (!n) throw `not found: ${a.reference}`;
@@ -186,4 +212,7 @@ mockIPC((cmd, args) => {
   }
 });
 
-await import("../main");
+if (params.get("window") === "capture") {
+  document.body.classList.add("capture");
+  await import("../capture/main");
+} else await import("../main");

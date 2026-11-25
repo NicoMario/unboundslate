@@ -7,7 +7,7 @@ project: Event Platform
 status: backlog
 priority_score: 70
 due_date: 2026-12-12
-duration_minutes: 240
+duration_minutes: 960
 github_issue_url: https://github.com/acme/event-platform/issues/157
 tags:
 - infrastructure

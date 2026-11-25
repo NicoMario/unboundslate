@@ -77,7 +77,7 @@ sequenceDiagram
 | `<asset>.annotations.json` | JSON | `highlight`, `ink`, `margin_note`, `text_callout`; highlights store the passage text, ink stores SVG path + OCR text. |
 | `.unboundslate/index.sqlite` | SQLite (WAL) | Derived cache, git-ignored, rebuilt by a full scan. |
 
-Phase 2 added `core/knowledge.rs` (note outline, live embed resolution, knowledge graph, validated annotation saves); see [knowledge.md](knowledge.md).
+Phase 2 added `core/knowledge.rs` (note outline, live embed resolution, knowledge graph, validated annotation saves); see [knowledge.md](knowledge.md). Phase 3 added `core/work.rs` (work items, critical path), `core/capture.rs` (quick capture) and `core/github.rs` (Issues sync) and the optional `start_date` frontmatter key; see [work.md](work.md).
 
 Link resolution, in order: node id → vault path (with or without `.md` / `.canvas.json`) → file name → file stem → title (all case-insensitive). The same rules apply to `[[links]]`, relation targets and `resolve()` calls from agents.
 

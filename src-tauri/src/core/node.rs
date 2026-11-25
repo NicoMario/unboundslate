@@ -182,6 +182,9 @@ pub struct Frontmatter {
     pub priority_score: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<DueDate>,
+    /// Planned start (Gantt). Optional; without it work starts when blockers end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<DueDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

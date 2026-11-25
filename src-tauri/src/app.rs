@@ -12,7 +12,10 @@ use crate::config::{self, AppConfig};
 use crate::core::annotations::AnnotationLayer;
 use crate::core::import::{self, ImportReport};
 use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, SearchMode};
+use crate::core::capture::Capture;
+use crate::core::github::{self as gh, RepoMapping, SyncReport};
 use crate::core::knowledge::{KnowledgeGraph, Outline, SavedAnnotations};
+use crate::core::work::WorkItem;
 use crate::core::markdown;
 use crate::core::node::NodeType;
 use crate::core::priority::{self, ClientPriorities};
@@ -32,6 +35,8 @@ pub struct SlateState {
     mcp_status: Mutex<McpStatus>,
     /// Bumped on every vault switch so old event forwarders stop.
     generation: Mutex<u64>,
+    /// One GitHub sync at a time (manual and background).
+    github_lock: Mutex<()>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -235,6 +240,25 @@ fn restore_node(state: State<'_, SlateState>, trash_path: String, path: String) 
     state.vault().restore_file(&trash_path, &path)
 }
 
+/// Tasks, stories and epics with hierarchy, dependencies, priority and a
+/// critical-path schedule (Work views).
+#[tauri::command]
+fn work_items(state: State<'_, SlateState>, client: Option<String>) -> CmdResult<Vec<WorkItem>> {
+    state.vault().work_items(client.as_deref(), None)
+}
+
+/// Parse a quick-capture sentence without writing anything.
+#[tauri::command]
+fn parse_capture(state: State<'_, SlateState>, text: String, scope: Option<String>) -> CmdResult<Capture> {
+    state.vault().parse_capture(&text, scope.as_deref(), chrono::Local::now().naive_local())
+}
+
+/// Parse a quick-capture sentence and create the task.
+#[tauri::command]
+fn capture_task(state: State<'_, SlateState>, text: String, scope: Option<String>) -> CmdResult<NodeSummary> {
+    Ok(state.vault().capture_task(&text, scope.as_deref(), chrono::Local::now().naive_local())?.1)
+}
+
 /// Headings and block ids of a note (editor autocomplete for `[[Note#`).
 #[tauri::command]
 fn note_outline(state: State<'_, SlateState>, reference: String) -> CmdResult<Outline> {
@@ -299,6 +323,134 @@ fn start_mcp(app: &AppHandle) {
     });
 }
 
+// ---------------------------------------------------------------------------
+// GitHub: the token lives in the macOS Keychain, the repository mapping and
+// sync state in `<vault>/.unboundslate/github.json`.
+
+const KEYCHAIN_SERVICE: &str = "dev.unboundslate.github";
+const GITHUB_SYNC_MINUTES: u64 = 5;
+
+fn keychain() -> Result<keyring::Entry, CoreError> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, "token").map_err(|e| CoreError::Invalid(format!("keychain: {e}")))
+}
+
+fn github_token() -> Option<String> {
+    keychain().ok()?.get_password().ok().filter(|t| !t.is_empty())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GithubStatus {
+    pub has_token: bool,
+    pub repos: Vec<RepoMapping>,
+    pub last_sync: std::collections::BTreeMap<String, String>,
+    pub interval_minutes: u64,
+}
+
+#[tauri::command]
+fn github_status(state: State<'_, SlateState>) -> CmdResult<GithubStatus> {
+    let cfg = state.vault().github_config()?;
+    Ok(GithubStatus { has_token: github_token().is_some(), repos: cfg.repos, last_sync: cfg.last_sync, interval_minutes: GITHUB_SYNC_MINUTES })
+}
+
+/// Check a personal access token against GitHub and store it in the Keychain.
+/// An empty token removes it. Returns the GitHub login.
+#[tauri::command]
+async fn github_set_token(token: String) -> CmdResult<Option<String>> {
+    let token = token.trim().to_string();
+    let entry = keychain()?;
+    if token.is_empty() {
+        let _ = entry.delete_credential();
+        return Ok(None);
+    }
+    let login = tauri::async_runtime::spawn_blocking({
+        let t = token.clone();
+        move || gh::RestApi::new(t).login()
+    })
+    .await
+    .map_err(|e| CoreError::Invalid(e.to_string()))??;
+    entry.set_password(&token).map_err(|e| CoreError::Invalid(format!("keychain: {e}")))?;
+    Ok(Some(login))
+}
+
+#[tauri::command]
+fn github_save_repos(state: State<'_, SlateState>, repos: Vec<RepoMapping>) -> CmdResult<()> {
+    let vault = state.vault();
+    let mut cfg = vault.github_config()?;
+    cfg.repos = repos;
+    vault.save_github_config(&cfg)
+}
+
+fn run_github_sync(app: &AppHandle) -> CmdResult<SyncReport> {
+    let token = github_token().ok_or_else(|| CoreError::Invalid("no GitHub token: add one under Agents → GitHub".into()))?;
+    let state = app.state::<SlateState>();
+    let _guard = state.github_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let report = state.vault().github_sync(&gh::RestApi::new(token), &now)?;
+    let _ = app.emit("github-sync", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+async fn github_sync(app: AppHandle) -> CmdResult<SyncReport> {
+    tauri::async_runtime::spawn_blocking(move || run_github_sync(&app)).await.map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
+/// Background sync every few minutes while a token and repositories exist.
+fn start_github_loop(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(GITHUB_SYNC_MINUTES * 60));
+        let configured = handle.state::<SlateState>().vault().github_config().map(|c| !c.repos.is_empty()).unwrap_or(false);
+        if configured && github_token().is_some() {
+            if let Err(e) = run_github_sync(&handle) {
+                tracing::warn!("github sync: {e}");
+            }
+        }
+    });
+}
+
+/// Show the quick-capture window centred and focused, or hide it.
+#[cfg(desktop)]
+fn toggle_capture(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("capture") else { return };
+    if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+        let _ = win.hide();
+    } else {
+        let _ = win.center();
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = win.emit("capture-open", ());
+    }
+}
+
+/// ⌥Space opens quick capture from anywhere on the system.
+#[cfg(desktop)]
+fn register_capture_shortcut(app: &AppHandle) -> tauri::Result<()> {
+    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+    let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::Space);
+    app.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(move |app, s, event| {
+                if s == &shortcut && event.state() == ShortcutState::Pressed {
+                    toggle_capture(app);
+                }
+            })
+            .build(),
+    )?;
+    // Another app may own the shortcut; capture then stays reachable via ⌘K.
+    if let Err(e) = app.global_shortcut().register(shortcut) {
+        tracing::warn!("could not register ⌥Space: {e}");
+    }
+    Ok(())
+}
+
+/// Open quick capture from the UI (same as ⌥Space).
+#[tauri::command]
+fn open_capture(app: AppHandle) {
+    #[cfg(desktop)]
+    toggle_capture(&app);
+}
+
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("UNBOUNDSLATE_LOG").unwrap_or_else(|_| "info".into()))
@@ -324,9 +476,13 @@ pub fn run() {
                 config: Mutex::new(cfg),
                 mcp_status: Mutex::new(McpStatus::default()),
                 generation: Mutex::new(0),
+                github_lock: Mutex::new(()),
             });
             activate_vault(app.handle(), path)?;
             start_mcp(app.handle());
+            #[cfg(desktop)]
+            register_capture_shortcut(app.handle())?;
+            start_github_loop(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -345,6 +501,14 @@ pub fn run() {
             time_blocks,
             trash_node,
             restore_node,
+            work_items,
+            open_capture,
+            github_status,
+            github_set_token,
+            github_save_repos,
+            github_sync,
+            parse_capture,
+            capture_task,
             note_outline,
             resolve_embed,
             knowledge_graph,

@@ -6,9 +6,11 @@
 pub mod annotations;
 pub mod assets;
 pub mod canvas;
+pub mod capture;
 pub mod demo;
 pub mod embedding;
 pub mod error;
+pub mod github;
 pub mod import;
 pub mod index;
 pub mod knowledge;
@@ -18,6 +20,7 @@ pub mod priority;
 pub mod schedule;
 pub mod vault;
 pub mod watcher;
+pub mod work;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

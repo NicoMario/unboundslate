@@ -1,6 +1,6 @@
 // The full editor: schema (schema.ts) + React node views + input rules +
 // slash menu + [[wikilink]] autocomplete + block-id decorations.
-import { Extension, InputRule, PasteRule, type AnyExtension, type Editor, type Range } from "@tiptap/core";
+import { Extension, InputRule, PasteRule, type AnyExtension, type Editor, type NodeViewRenderer, type Range } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -10,12 +10,16 @@ import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import { api, type NodeSummary } from "../lib/api";
 import { cleanTitle } from "../lib/format";
-import { baseExtensions, parseLinkInner } from "./schema";
+import { baseExtensions, formatLink, parseLinkInner, type LinkParts } from "./schema";
 import { HostExtension, hostOf, type EditorHost } from "./host";
 import { menuRenderer, type MenuItem } from "./SuggestionMenu";
-import { CalloutView, ColumnsView, EmbedView, MathBlockView, MathInlineView, RawBlockView, WikiLinkView } from "./views";
+import { CalloutView, ColumnsView, EmbedView, MathBlockView, MathInlineView, RawBlockView } from "./views";
 import { COLUMNS_FENCE, columnFence } from "./schema";
 import { ListFold, foldables, toggleFold } from "./outline";
+import { Fidelity } from "./fidelity";
+import { TableKeys, TableToolbar, insertTable } from "./tables";
+import { KeepTabInEditor, leaveCallout } from "./keys";
+import "./editor.css";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
 
 // ---------------------------------------------------------------------------
@@ -36,6 +40,46 @@ function linkRule(find: RegExp): { find: RegExp; handler: (p: { state: { tr: imp
 }
 
 const MATH_TYPED = /(?:^|[^$\\\w])\$([^$\s](?:[^$\n]*[^$\s\\])?)\$$/;
+
+// ---------------------------------------------------------------------------
+// Wikilinks render as plain DOM (not React): a note can hold hundreds, and a
+// React root per link made opening large notes slow.
+
+const wikiLinkView: NodeViewRenderer = ({ node: initial, editor }) => {
+  const dom = document.createElement("span");
+  dom.className = "inline";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.contentEditable = "false";
+  dom.appendChild(button);
+  let node = initial;
+  const draw = () => {
+    const host = hostOf(editor);
+    const a = node.attrs as LinkParts;
+    const resolved = host.resolve(a.target);
+    button.textContent = a.alias ?? (a.sub ? `${a.target} › ${a.sub.replace(/^\^/, "")}` : a.target);
+    button.title = resolved ? `Open ${a.target}` : `${a.target} does not exist yet`;
+    button.className = `wikilink ${resolved ? "" : "unresolved"}`;
+  };
+  draw();
+  button.addEventListener("click", () => {
+    const a = node.attrs as LinkParts;
+    hostOf(editor).open(formatLink({ target: a.target, sub: a.sub }));
+  });
+  return {
+    dom,
+    update: (next) => {
+      if (next.type !== node.type) return false;
+      node = next;
+      draw();
+      return true;
+    },
+    selectNode: () => button.classList.add("is-selected"),
+    deselectNode: () => button.classList.remove("is-selected"),
+    ignoreMutation: () => true,
+    stopEvent: (e) => e.type === "click" && e.target === button,
+  };
+};
 
 // ---------------------------------------------------------------------------
 // Block ids (`text ^block-id`) stay plain text; this only dims them.
@@ -84,8 +128,6 @@ const BlockIds = Extension.create({
 
 // ---------------------------------------------------------------------------
 // Slash menu
-
-const TABLE_TEMPLATE = "| Column | Column |\n| --- | --- |\n| | |";
 
 function columnsBlock(n: number) {
   const w = `${Math.round(100 / n)}%`;
@@ -144,9 +186,10 @@ function slashItems(): MenuItem[] {
     ),
     block("code", "Code block", "```", (e, r) => e.chain().focus().deleteRange(r).setCodeBlock().run()),
     block("rule", "Divider", "---", (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run()),
-    block("table", "Table", "Markdown", (e, r) =>
-      e.chain().focus().deleteRange(r).insertContent({ type: "rawBlock", attrs: { source: TABLE_TEMPLATE, kind: "table" } }).run(),
-    ),
+    block("table", "Table", "| a | b |", (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      insertTable(e);
+    }),
     block("math", "Math block", "$$", (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: "mathBlock", attrs: { latex: "" } }).run(), "Math"),
     block("mathInline", "Inline math", "$x$", (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: "mathInline", attrs: { latex: "" } }).run(), "Math"),
     block("link", "Link to a note", "[[", (e, r) => e.chain().focus().deleteRange(r).insertContent("[[").run(), "Links"),
@@ -341,7 +384,7 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
     switch (ext.name) {
       case "wikiLink":
         views[ext.name] = ext.extend({
-          addNodeView: () => ReactNodeViewRenderer(WikiLinkView, { as: "span" }),
+          addNodeView: () => wikiLinkView,
           addInputRules: () => [new InputRule(linkRule(LINK_TYPED))],
           addPasteRules: () => [new PasteRule(linkRule(LINK_PASTED))],
         });
@@ -387,7 +430,12 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
         views[ext.name] = ext.extend({ addNodeView: () => ReactNodeViewRenderer(RawBlockView) });
         break;
       case "callout":
-        views[ext.name] = ext.extend({ addNodeView: () => ReactNodeViewRenderer(CalloutView) });
+        views[ext.name] = ext.extend({
+          addNodeView: () => ReactNodeViewRenderer(CalloutView),
+          addKeyboardShortcuts(this: { editor: Editor }) {
+            return { Enter: () => leaveCallout(this.editor) };
+          },
+        });
         break;
       case "columns":
         views[ext.name] = ext.extend({ addNodeView: () => ReactNodeViewRenderer(ColumnsView) });
@@ -400,6 +448,10 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
     HostExtension.configure({ host }),
     ...Object.values(views),
     Markdown.configure({ indentation: { style: "space", size: 2 } }),
+    Fidelity,
+    TableKeys,
+    TableToolbar,
+    KeepTabInEditor,
     BlockIds,
     ListFold.configure({ onChange: (keys) => host.onFolds(keys) }),
     AudioNotes,

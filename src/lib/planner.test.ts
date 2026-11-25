@@ -72,15 +72,18 @@ describe("plan", () => {
       op: "create_task",
       input: { title: "Prepare workshop agenda", client: "Globex Retail", due_date: "2026-11-26", duration_minutes: 90, status: "todo" },
     });
-    expect(p.notes[0]).toEqual({ tone: "ok", text: "No conflicts." });
+    expect(p.notes[0]).toEqual({ tone: "ok", text: "No conflicts with your open tasks or time blocks." });
+    expect(p.notes.at(-1)?.text).toContain("clients/globex-retail/tasks/prepare-workshop-agenda.md");
   });
   it("flags past due dates and duplicates", () => {
     const p = plan("Deploy EU cluster 2026-11-01", ctx);
     if (p.kind !== "plan") throw new Error("expected plan");
-    expect(p.notes.filter((n) => n.tone === "warn")).toHaveLength(2);
+    const warns = p.notes.filter((n) => n.tone === "warn").map((n) => n.text).join(" ");
+    expect(warns).toContain("in the past");
+    expect(warns).toContain("exists already");
   });
   it("uses the client scope when the sentence names none", () => {
-    const p = plan("write summary", { ...ctx, scope: "Acme Corp" });
+    const p = plan("task write summary", { ...ctx, scope: "Acme Corp" });
     if (p.kind !== "plan") throw new Error("expected plan");
     expect(p.steps[0]).toMatchObject({ input: { client: "Acme Corp" } });
   });
@@ -105,6 +108,55 @@ describe("plan", () => {
     expect(plan("What is blocking the pilot?", ctx)).toMatchObject({ kind: "search", query: "What is blocking the pilot" });
     expect(plan("open rfp review", ctx)).toMatchObject({ kind: "open", query: "rfp review" });
     expect(plan("   ", ctx)).toEqual({ kind: "empty" });
+  });
+});
+
+describe("intent", () => {
+  const pages = [
+    { id: "p1", title: "Sicherheitsregeln", path: "Sicherheitsregeln.md" },
+    { id: "p2", title: "00 Übersicht", path: "20 Kunden/Nordwind/00 Übersicht.md" },
+    { id: "p3", title: "2026-11-22 – Ablage", path: "20 Kunden/Nordwind/05 Meetings/2026-11-22 – Ablage.md" },
+  ];
+  const c = { ...ctx, pages };
+  it("never plans a task for a page title or unknown words", () => {
+    for (const q of ["Sicherheitsregeln", "00 Übersicht", "2026-11-22 – Ablage", "settings sync stuff", "Set up monitoring", "dark mode"])
+      expect(plan(q, c).kind, q).not.toBe("plan");
+    expect(plan("Sicherheitsregeln", c)).toMatchObject({ kind: "open", query: "Sicherheitsregeln" });
+  });
+  it("plans a task with explicit intent, a date or a known client", () => {
+    expect(plan("+ Sicherheitsregeln", c).kind).toBe("plan");
+    expect(plan("task Sicherheitsregeln prüfen", c).kind).toBe("plan");
+    expect(plan("Angebot für Acme bis Freitag erstellen, 2 Stunden", c)).toMatchObject({ kind: "plan", steps: [{ input: { title: "Angebot erstellen", client: "Acme Corp", due_date: "2026-11-27", duration_minutes: 120 } }] });
+    expect(plan("Rückruf morgen um 10 Uhr", c)).toMatchObject({ kind: "plan", steps: [{ input: { due_date: "2026-11-26T10:00" } }] });
+  });
+  it("reaches settings and app commands by name", () => {
+    expect(plan("settings", c)).toMatchObject({ kind: "navigate", screen: "settings" });
+    expect(plan("sync", c)).toMatchObject({ kind: "navigate", screen: "settings", tab: "sync" });
+    expect(plan("conventions", c)).toMatchObject({ kind: "navigate", screen: "settings", tab: "conventions" });
+    expect(plan("einstellungen", c)).toMatchObject({ kind: "navigate", screen: "settings" });
+    expect(plan("undo", c)).toMatchObject({ kind: "app", action: "undo" });
+    expect(plan("help", c)).toMatchObject({ kind: "app", action: "quick_switcher" });
+  });
+  it("understands German status changes", () => {
+    expect(plan("erledigt webhook", c)).toMatchObject({ kind: "plan", steps: [{ op: "set_status", id: "task-gh-142", to: "done" }] });
+    expect(plan("webhook erledigt", c)).toMatchObject({ kind: "plan", steps: [{ to: "done" }] });
+    expect(plan("starte deploy eu", c)).toMatchObject({ kind: "plan", steps: [{ to: "in_progress" }] });
+  });
+  it("reports real conflicts", () => {
+    const blocks = [{ start: "2026-11-26T09:30", end: "2026-11-26T11:00", minutes: 90, title: "Acme weekly sync", task: null, gcal_event_id: null, source_id: "e" }];
+    const p = plan("Call Dana tomorrow 10:00 30m", { ...c, blocks });
+    if (p.kind !== "plan") throw new Error("expected plan");
+    expect(p.notes.some((n) => n.tone === "warn" && n.text.includes("Overlaps “Acme weekly sync” 09:30–11:00"))).toBe(true);
+    const sat = plan("Inventur 28.11.", c);
+    if (sat.kind !== "plan") throw new Error("expected plan");
+    expect(sat.notes.some((n) => n.tone === "warn" && n.text.includes("Saturday"))).toBe(true);
+    expect(sat.notes.some((n) => n.tone === "info" && n.text.startsWith("No client"))).toBe(true);
+  });
+  it("writes where the vault's conventions say", () => {
+    const conventions = { placement: { client: "20 Kunden/{client}/", tasks: "20 Kunden/{client}/06 Aufgaben/", meetings: "", notes: "01 Inbox/", tasks_no_client: "01 Inbox/", meetings_no_client: "" }, file_names: "title", meeting_file_name: "" } as never;
+    const p = plan("Angebot für Acme morgen", { ...c, conventions });
+    if (p.kind !== "plan") throw new Error("expected plan");
+    expect(p.notes.at(-1)?.text).toContain("20 Kunden/Acme Corp/06 Aufgaben/Angebot.md");
   });
 });
 

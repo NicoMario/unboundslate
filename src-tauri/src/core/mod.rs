@@ -36,6 +36,9 @@ pub mod pages;
 // --- work (Trello/Jira) ---
 pub mod automation;
 pub mod checklist;
+// --- conventions/ux ---
+pub mod conventions;
+pub mod lifecycle;
 pub mod recurrence;
 // --- sync ---
 pub mod sync;

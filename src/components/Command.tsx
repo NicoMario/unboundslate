@@ -1,11 +1,15 @@
 // One input for commands, capture and questions. The bottom line is always
 // visible; typing or ⌘K opens the overlay, which turns the sentence into a
 // plan (steps, conflicts, consequences). Nothing runs before "Run".
+// Unknown input searches and navigates; a task is only planned with explicit
+// intent ("+ …", "task …") or a sentence with a date or a known client.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type NodeSummary } from "../lib/api";
 import { runAppAction, runPlan } from "../lib/execute";
 import { cleanTitle } from "../lib/format";
 import { plan, type Intent, type PlanNote } from "../lib/planner";
+import { disambiguate, rank } from "../lib/fuzzy";
+import { titleOf } from "./QuickSwitcher";
 import { rankedTasks, useSlate } from "../lib/store";
 import { Dot, PrimaryButton, TextAction } from "./ui";
 
@@ -56,19 +60,64 @@ function useSearch(query: string | null) {
 const NOTE_TONE: Record<PlanNote["tone"], "verified" | "amber" | "steel"> = { ok: "verified", warn: "amber", info: "steel" };
 
 export function CommandOverlay() {
-  const { commandText, setCommandText, closeCommand, clients, priorities, scope, go, openDoc } = useSlate();
+  const { commandText, setCommandText, closeCommand, clients, priorities, scope, go, openDoc, openCanvas, blocks, conventions, recent, openSettings } = useSlate();
   const [running, setRunning] = useState(false);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const tasks = useMemo(() => rankedTasks(priorities), [priorities]);
+  // --- conventions/ux --- every page of the vault, for titles and fuzzy navigation
+  const [all, setAll] = useState<NodeSummary[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .listNodes({ limit: 10000 })
+      .then((n) => live && setAll(n))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const pages = useMemo(() => all.map((n) => ({ id: n.id, title: titleOf(n), path: n.path, node: n })), [all]);
+  const where = useMemo(() => disambiguate(pages), [pages]);
 
+  // Time blocks of the day a planned task is due on (conflict check).
+  const [dayBlocks, setDayBlocks] = useState<{ day: string; blocks: typeof blocks }>({ day: "", blocks: [] });
+  const ctxBlocks = useMemo(() => [...blocks, ...dayBlocks.blocks], [blocks, dayBlocks]);
   const intent: Intent = useMemo(
-    () => plan(commandText, { clients, tasks, scope, now: new Date() }),
-    [commandText, clients, tasks, scope],
+    () => plan(commandText, { clients, tasks, scope, now: new Date(), pages, blocks: ctxBlocks, conventions: conventions?.conventions ?? null }),
+    [commandText, clients, tasks, scope, pages, ctxBlocks, conventions],
   );
+  const dueDay = intent.kind === "plan" && intent.steps[0]?.op === "create_task" ? (intent.steps[0].input.due_date ?? "").slice(0, 10) : "";
+  useEffect(() => {
+    if (!dueDay || dueDay === dayBlocks.day) return;
+    let live = true;
+    api
+      .timeBlocks(dueDay)
+      .then((b) => live && setDayBlocks({ day: dueDay, blocks: b.filter((x) => !blocks.some((y) => y.start === x.start && y.title === x.title)) }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [dueDay, dayBlocks.day, blocks]);
   const searchQuery = intent.kind === "search" || intent.kind === "open" ? intent.query : intent.kind === "plan" ? commandText : null;
-  const results = useSearch(searchQuery);
+  const found = useSearch(searchQuery);
   const listMode = intent.kind === "search" || intent.kind === "open";
+  // Page names first (fuzzy over title and folder), then full-text hits.
+  const results = useMemo(() => {
+    if (intent.kind !== "open") return found;
+    const byName = rank(intent.query, pages, recent, 8).map((m) => m.item.node);
+    const seen = new Set(byName.map((n) => n.id));
+    return [...byName, ...found.filter((n) => !seen.has(n.id))].slice(0, 10);
+  }, [intent, pages, recent, found]);
+  const recentPages = useMemo(() => {
+    const byId = new Map(all.map((n) => [n.id, n]));
+    return recent.map((id) => byId.get(id)).filter((n): n is NodeSummary => !!n).slice(0, 5);
+  }, [all, recent]);
+  const openHit = (n: NodeSummary) => {
+    closeCommand();
+    if (n.kind === "canvas") openCanvas(n.id);
+    else void openDoc(n.id);
+  };
 
   useEffect(() => setCursor(0), [commandText]);
   useEffect(() => {
@@ -83,7 +132,8 @@ export function CommandOverlay() {
     if (running) return;
     switch (intent.kind) {
       case "navigate":
-        go(intent.screen);
+        if (intent.screen === "settings") openSettings(intent.tab);
+        else go(intent.screen);
         closeCommand();
         return;
       case "app":
@@ -93,10 +143,7 @@ export function CommandOverlay() {
       case "search":
       case "open": {
         const hit = results[cursor];
-        if (hit) {
-          closeCommand();
-          await openDoc(hit.id);
-        }
+        if (hit) openHit(hit);
         return;
       }
       case "plan": {
@@ -111,9 +158,9 @@ export function CommandOverlay() {
 
   const tops = tasks.slice(0, 2).map((t) => cleanTitle(t.task.title).toLowerCase());
   const hints = [
-    `Draft offer for ${clients[0]?.name ?? "a client"} fri 2h`,
-    tops[0] ? `start ${tops[0]}` : "go to work",
-    "find webhook",
+    `Angebot für ${clients[0]?.name ?? "Acme"} bis Freitag, 2 Stunden`,
+    tops[0] ? `erledigt ${tops[0]}` : "go to work",
+    "settings",
     "import obsidian",
   ];
 
@@ -158,6 +205,17 @@ export function CommandOverlay() {
           />
         </label>
 
+        {intent.kind === "empty" && recentPages.length > 0 && (
+          <div className="flex flex-col px-7 pt-5">
+            <span className="pb-2 text-steel">Recent</span>
+            {recentPages.map((r) => (
+              <button key={r.id} onClick={() => openHit(r)} className="flex items-baseline gap-3 border-t border-line py-2.5 text-left text-soft hover:text-bone">
+                <span className="truncate">{titleOf(r)}</span>
+                <span className="truncate text-[13px] text-steel">{where.get(r.id)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {intent.kind === "empty" && (
           <div className="flex flex-col gap-3.5 px-7 py-6">
             <span className="text-steel">Try</span>
@@ -180,7 +238,7 @@ export function CommandOverlay() {
 
         {listMode && (
           <div className="flex flex-col px-7 pt-5 pb-4">
-            <span className="pb-2 text-steel">{results.length ? "Results" : "No matches yet"}</span>
+            <span className="pb-2 text-steel">{results.length ? (intent.kind === "open" ? "Go to" : "Results") : "No matches yet"}</span>
             <ul role="listbox" aria-label="Results">
               {results.map((r, i) => (
                 <li key={r.id}>
@@ -188,18 +246,18 @@ export function CommandOverlay() {
                     role="option"
                     aria-selected={i === cursor}
                     onMouseEnter={() => setCursor(i)}
-                    onClick={() => {
-                      closeCommand();
-                      void openDoc(r.id);
-                    }}
+                    onClick={() => openHit(r)}
                     className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-6 border-t border-line py-3 text-left ${
                       i === cursor ? "text-bone" : "text-soft"
                     }`}
                   >
                     <span className="flex min-w-0 flex-col gap-1">
-                      <span className="truncate text-[15px]">
-                        {i === cursor && <span className="mr-2 text-signal">›</span>}
-                        {r.title}
+                      <span className="flex min-w-0 items-baseline gap-3 text-[15px]">
+                        <span className="truncate">
+                          {i === cursor && <span className="mr-2 text-signal">›</span>}
+                          {titleOf(r)}
+                        </span>
+                        <span className="truncate text-[13px] text-steel">{where.get(r.id)}</span>
                       </span>
                       {r.snippet && (
                         <span className="truncate text-[13px] text-steel">{r.snippet.replace(/[[\]]/g, "")}</span>
@@ -210,6 +268,14 @@ export function CommandOverlay() {
                 </li>
               ))}
             </ul>
+            {intent.kind === "open" && (
+              <div className="flex items-baseline gap-4 border-t border-line pt-3 text-steel">
+                <span>Not a page?</span>
+                <TextAction onClick={() => setCommandText(`+ ${commandText.trim()}`)}>Create a task instead</TextAction>
+                <span className="flex-1" />
+                <span className="text-[13px]">Start with + or a date to capture</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -247,14 +313,8 @@ export function CommandOverlay() {
               <div className="mx-7 flex flex-wrap items-baseline gap-x-6 gap-y-1 border-t border-line py-3 text-steel">
                 <span>Or open</span>
                 {results.slice(0, 3).map((r) => (
-                  <TextAction
-                    key={r.id}
-                    onClick={() => {
-                      closeCommand();
-                      void openDoc(r.id);
-                    }}
-                  >
-                    {r.title}
+                  <TextAction key={r.id} onClick={() => openHit(r)} title={r.path}>
+                    {titleOf(r)}
                   </TextAction>
                 ))}
               </div>

@@ -69,13 +69,15 @@ export async function runAppAction(action: AppAction): Promise<void> {
         const dir = await open({ directory: true, title: "Open a vault folder" });
         if (typeof dir !== "string") return;
         await api.openVault(dir);
-        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [] });
+        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [], history: [], historyIndex: -1, recent: [] });
+        void store.loadConventions(); // --- conventions/ux ---
         store.notify(`Opened ${dir.split("/").pop()}`);
         break;
       }
       case "open_demo":
         await api.openDemoVault();
-        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [] });
+        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [], history: [], historyIndex: -1, recent: [] });
+        void store.loadConventions(); // --- conventions/ux ---
         store.notify("Opened the demo vault");
         break;
       case "import_obsidian":
@@ -112,6 +114,19 @@ export async function runAppAction(action: AppAction): Promise<void> {
       case "quick_capture":
         await api.openCapture();
         return;
+      // --- conventions/ux ---
+      case "quick_switcher":
+        store.openSwitcher();
+        return;
+      case "undo":
+        await store.undo();
+        return;
+      case "back":
+        store.back();
+        return;
+      case "forward":
+        store.forward();
+        return;
       // --- import ---
       case "import":
       case "import_trello":
@@ -121,7 +136,7 @@ export async function runAppAction(action: AppAction): Promise<void> {
       case "import_ics":
       case "import_notion":
         requestImport(action === "import" ? null : (action.slice("import_".length) as ImportFormat));
-        store.go("agents");
+        store.openSettings("import"); // --- conventions/ux --- import lives in Settings
         return;
     }
     await store.refresh();

@@ -24,7 +24,16 @@ const vault = given ?? mkdtempSync(join(tmpdir(), "us-fixtures-"));
 const base = `http://127.0.0.1:${port}`;
 
 execFileSync("cargo", ["build", "--quiet", "--manifest-path", join(root, "src-tauri/Cargo.toml"), "--bin", "unboundslate-mcp"], { stdio: "inherit" });
-const server = spawn(join(root, "src-tauri/target/debug/unboundslate-mcp"), ["--vault", vault, ...(given ? [] : ["--demo"]), "--http", "--port", String(port), "--no-auth", "--no-watch"], {
+// --- conventions/ux --- honour CARGO_TARGET_DIR (shared build folders)
+const bin = join(process.env.CARGO_TARGET_DIR ?? join(root, "src-tauri/target"), "debug/unboundslate-mcp");
+// The proposal the app shows on first open, and the confirmed conventions if any.
+let conventionsProposal = null;
+try {
+  conventionsProposal = JSON.parse(execFileSync(bin, ["conventions", "--vault", vault, "--json"], { stdio: ["ignore", "pipe", "ignore"] }).toString());
+} catch {
+  /* demo vault before it is written: no proposal */
+}
+const server = spawn(bin, ["--vault", vault, ...(given ? [] : ["--demo"]), "--http", "--port", String(port), "--no-auth", "--no-watch"], {
   stdio: ["ignore", "ignore", "inherit"],
 });
 
@@ -72,7 +81,13 @@ try {
     databases[n.id] = { [""]: first };
     for (const v of first.def.views) databases[n.id][v.name] = await tool("query_database", { database: n.id, view: v.name });
   }
-  const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases, databases };
+  let conventions = null;
+  try {
+    conventions = JSON.parse(readFileSync(join(vault, ".unboundslate/conventions.json"), "utf8"));
+  } catch {
+    /* none confirmed */
+  }
+  const fixtures = { conventions, conventionsProposal, nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases, databases };
   writeFileSync(out ?? join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
   if (!given) copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
   console.log(`fixtures: ${nodes.length} nodes, ${Object.keys(annotations).length} annotation layers`);

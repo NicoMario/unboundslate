@@ -27,7 +27,7 @@ export function Mark({ size = 20 }: { size?: number }) {
  * so the bar starts after them and the empty areas drag the window.
  */
 export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
-  const { screen, go } = useSlate();
+  const { screen, go, openSettings, conventionsHint } = useSlate();
   const now = useNow(15_000);
   return (
     <header data-tauri-drag-region className="flex h-14 shrink-0 items-stretch border-b border-line pr-12 pl-[92px]">
@@ -51,8 +51,25 @@ export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
       <div data-tauri-drag-region className="flex-1" />
       <div className="flex items-center gap-8">
         {trailing}
+        {/* --- conventions/ux --- one amber text token when the vault's conventions wait for confirmation */}
+        {conventionsHint && screen !== "settings" && (
+          <button onClick={() => openSettings("conventions")} className="text-amber hover:text-bone" title="Review how this vault names clients and tasks">
+            {conventionsHint.text} · review
+          </button>
+        )}
         <ScopePicker />
         <span className="font-mono text-[13px] text-steel">{clockLabel(now)}</span>
+        {/* --- conventions/ux --- Settings (conventions, agents, sync, import, calendar) as the last text item */}
+        <button
+          onClick={() => go("settings")}
+          aria-current={screen === "settings" || screen === "agents" ? "page" : undefined}
+          title="Settings (⌘,)"
+          className={`-mb-px flex h-full items-center border-b transition-colors duration-150 ${
+            screen === "settings" || screen === "agents" ? "border-bone text-bone" : "border-transparent text-steel hover:text-bone"
+          }`}
+        >
+          Settings
+        </button>
       </div>
     </header>
   );

@@ -30,6 +30,10 @@ pub struct PrioritizedTask {
     pub breakdown: ScoreBreakdown,
     pub blocked_by: Vec<String>,
     pub days_until_due: Option<i64>,
+    // --- conventions/ux ---
+    /// Set for a `- [ ]` line in a note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkbox: Option<super::work::CheckboxRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +101,14 @@ pub fn client_priorities(vault: &Vault, client: Option<&str>, limit_per_client: 
         })
         .collect();
 
+    // --- conventions/ux --- open checkbox tasks rank with the task notes
+    let mut refs: std::collections::HashMap<String, super::work::CheckboxRef> = std::collections::HashMap::new();
+    let mut tasks = tasks;
+    for b in vault.checkbox_tasks(client)?.into_iter().filter(|b| !b.done) {
+        refs.insert(b.summary.id.clone(), b.reference);
+        tasks.push(b.summary);
+    }
+
     let mut groups: Vec<ClientPriorities> = Vec::new();
     for task in tasks {
         let client_name = task.client.clone().unwrap_or_else(|| "(no client)".into());
@@ -104,11 +116,11 @@ pub fn client_priorities(vault: &Vault, client: Option<&str>, limit_per_client: 
             .iter()
             .find(|c| c.name.eq_ignore_ascii_case(&client_name))
             .and_then(|c| c.tier.clone());
-        let blocked_by = vault.index.open_blockers(&task.id)?;
-        let blocking = vault.index.blocking_count(&task.id)?;
+        let checkbox = refs.remove(&task.id);
+        let (blocked_by, blocking) = if checkbox.is_some() { (vec![], 0) } else { (vault.index.open_blockers(&task.id)?, vault.index.blocking_count(&task.id)?) };
         let days = days_until(task.due_date.as_deref(), today);
         let (score, breakdown) = effective_score(task.priority_score, tier.as_deref(), days, blocking, !blocked_by.is_empty());
-        let entry = PrioritizedTask { task, effective_score: score, breakdown, blocked_by, days_until_due: days };
+        let entry = PrioritizedTask { task, effective_score: score, breakdown, blocked_by, days_until_due: days, checkbox };
         match groups.iter_mut().find(|g| g.client.eq_ignore_ascii_case(&client_name)) {
             Some(g) => g.tasks.push(entry),
             None => groups.push(ClientPriorities { client: client_name, tier, open_tasks: 0, top_score: 0.0, tasks: vec![entry] }),

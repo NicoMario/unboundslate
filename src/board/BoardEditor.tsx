@@ -222,6 +222,25 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [composer, setComposer] = useState<{ target?: string; at: Point } | null>(null);
+  // --- conventions/ux --- the "What agents read" column can be closed (remembered);
+  // closed by default on narrow windows.
+  const [agentsOpen, setAgentsOpen] = useState(() => {
+    try {
+      const v = localStorage.getItem("us-board-agents");
+      return v === null ? window.innerWidth >= 1440 : v === "1";
+    } catch {
+      return window.innerWidth >= 1440;
+    }
+  });
+  const toggleAgents = () =>
+    setAgentsOpen((v) => {
+      try {
+        localStorage.setItem("us-board-agents", v ? "0" : "1");
+      } catch {
+        /* per-session only */
+      }
+      return !v;
+    });
   const [minimap, setMinimap] = useState(() => {
     try {
       return localStorage.getItem("us-minimap") !== "0";
@@ -542,6 +561,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     if (tool === "comment") {
+      e.preventDefault(); // --- conventions/ux --- the composer keeps the focus
       // On the item or connector under the pointer, else on the board here.
       const el = target.closest<HTMLElement | SVGElement>("[data-id], [data-edge]");
       const tid = el ? ((el as HTMLElement).dataset.id ?? (el as HTMLElement).dataset.edge) : undefined;
@@ -555,6 +575,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     if (tool !== "select") {
+      // --- conventions/ux --- keep the browser from moving focus back to the
+      // board on mousedown: the new item's editor must receive the typing.
+      e.preventDefault();
       const n = createNode(tool, p);
       addNodes([n], [], n.type === "group" || n.type === "table" ? undefined : n.id);
       if (!e.shiftKey) setTool("select");
@@ -978,6 +1001,13 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // --- conventions/ux --- while an item is edited, a key that reaches the
+    // board belongs to its editor: move the focus there, never run a tool.
+    if (editing && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+      const ed = root.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit text"]');
+      if (ed && document.activeElement !== ed) ed.focus();
+      return;
+    }
     if (editing || editingEdge || cardQuery !== null || composer) return;
     if ((e.target as HTMLElement).closest("input, textarea, [data-overlay]")) return;
     if (help) {
@@ -1377,6 +1407,11 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           <button aria-expanded={panel === "facilitate"} onClick={() => setPanel(panel === "facilitate" ? null : "facilitate")} title="Vote, private mode, timer" className={panel === "facilitate" ? "text-bone" : "hover:text-bone"}>
             Facilitate ▾
           </button>
+          {aside && (
+            <button aria-pressed={agentsOpen} onClick={toggleAgents} title="Show or hide what agents read" className={agentsOpen ? "text-bone" : "hover:text-bone"}>
+              Agents view
+            </button>
+          )}
         </div>
           {panel === "export" && (
             <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
@@ -1837,7 +1872,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         </div>
       </div>
 
-      {aside && <aside aria-label="What agents read" className="flex w-[380px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
+      {aside && agentsOpen && <aside aria-label="What agents read" className="flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-8 pl-8 min-[1600px]:w-[380px]">
         {single && board.doc && ["sticky", "text", "shape"].includes(single.type) && (single.text ?? "").trim() && (
           <div className="flex flex-col gap-2 border-b border-line pb-6">
             <span className="text-steel">Selected card</span>

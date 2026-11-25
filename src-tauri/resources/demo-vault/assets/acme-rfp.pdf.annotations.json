@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "asset": "assets/acme-rfp.pdf",
+  "annotations": [
+    { "id": "hl-r1", "kind": "highlight", "page": 1, "rects": [{ "x": 72, "y": 112, "width": 320, "height": 14 }], "color": "#F59E0B", "text": "R1: Events must reach the data warehouse within 3 seconds.", "note": "Hard SLA, drives the queue design", "author": "Alex", "created_at": "2026-11-24T10:12:00" },
+    { "id": "hl-r2", "kind": "highlight", "page": 1, "rects": [{ "x": 72, "y": 136, "width": 330, "height": 14 }], "color": "#F59E0B", "text": "R2: All integrations must authenticate via SSO (Azure AD).", "author": "Alex", "created_at": "2026-11-24T10:13:00" },
+    { "id": "hl-r3", "kind": "highlight", "page": 1, "rects": [{ "x": 72, "y": 160, "width": 280, "height": 14 }], "color": "#10B981", "text": "R3: The platform must run in an EU data center.", "author": "Alex", "created_at": "2026-11-24T10:14:00" },
+    { "id": "hl-webhook", "kind": "highlight", "page": 2, "rects": [{ "x": 72, "y": 64, "width": 340, "height": 14 }], "color": "#F59E0B", "text": "Order events are delivered as webhook JSON to an n8n workflow.", "author": "Alex", "created_at": "2026-11-24T10:20:00" },
+    { "id": "ink-cdc", "kind": "ink", "page": 2, "path": "M430 92 C440 80 470 78 490 96 S520 120 540 104", "color": "#38BDF8", "ocr_text": "CDC instead of polling? Ask Dana", "author": "Alex", "created_at": "2026-11-24T10:22:00" }
+  ]
+}

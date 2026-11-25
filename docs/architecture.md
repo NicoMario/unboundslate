@@ -1,0 +1,110 @@
+# UnboundSlate architecture (Phase 1)
+
+## Before
+
+The repository held only two German concept documents (`docs/spec/`): the v2 requirements specification and the branding/README concept. There was no code. The goal of Phase 1 is the foundation every later phase builds on: one node engine in Rust that the desktop UI and AI agents share.
+
+## Now
+
+### Components
+
+```mermaid
+flowchart LR
+    subgraph disk["Vault folder (single source of truth)"]
+        md[".md nodes<br/>YAML frontmatter"]
+        cv[".canvas.json boards"]
+        as["assets/*.pdf, images"]
+        an["*.annotations.json<br/>highlight & ink layers"]
+    end
+    subgraph core["Rust core (src-tauri/src/core)"]
+        parse["markdown.rs / node.rs<br/>parse + serialize"]
+        canvas["canvas.rs<br/>topology + Mermaid"]
+        assets["assets.rs<br/>PDF text (lopdf)"]
+        idx[("index.rs<br/>SQLite: FTS5, links,<br/>blocks, embeddings")]
+        vault["vault.rs<br/>scan, write, context"]
+        watch["watcher.rs<br/>notify, 250 ms debounce"]
+        prio["priority.rs"]
+        imp["import/<br/>obsidian, onenote"]
+    end
+    subgraph mcp["MCP server (src-tauri/src/mcp)"]
+        proto["protocol.rs<br/>JSON-RPC 2.0"]
+        tools["tools.rs"]
+        stdio["stdio"]
+        http["HTTP: /mcp, /sse, /api"]
+    end
+    ui["React UI<br/>(Tauri commands + events)"]
+    agents["Claude Code, Cursor,<br/>n8n, scripts"]
+
+    disk --> watch --> vault
+    vault --> parse & canvas & assets --> idx
+    imp --> vault
+    vault --> disk
+    prio --> idx
+    tools --> vault & prio
+    proto --> tools
+    stdio & http --> proto
+    agents --> stdio & http
+    ui --> vault
+    vault -- vault-event --> ui
+```
+
+### Write path (an agent creates a task)
+
+```mermaid
+sequenceDiagram
+    participant A as Agent (MCP)
+    participant T as tools.rs
+    participant V as Vault
+    participant FS as Filesystem
+    participant I as SQLite index
+    participant UI as React UI
+    A->>T: tools/call upsert_task {title, client, due_date}
+    T->>V: upsert_task(TaskInput)
+    V->>V: validate frontmatter (dates, score 0–100, GitHub URL)
+    V->>FS: atomic write (temp file + rename)
+    V->>I: re-index node, links, blocks, embedding
+    V-->>UI: vault-event {indexed}
+    FS-->>V: watcher event (hash unchanged → skipped)
+    T-->>A: {created: true, task: {...}}
+```
+
+### Data model
+
+| File | Format | Notes |
+| --- | --- | --- |
+| `*.md` | CommonMark + YAML frontmatter | Typed keys in `core/node.rs`; unknown keys kept in `extra`. Files without frontmatter get a deterministic id derived from their name. |
+| `*.canvas.json` | JSON Canvas 1.0 + extensions | Extra node types: `sticky`, `shape` (`database`, `decision`, `actor`, `service`), `node_card` (`node_ref` → node id), `ink`. |
+| `<asset>.annotations.json` | JSON | `highlight`, `ink`, `margin_note`, `text_callout`; highlights store the passage text, ink stores SVG path + OCR text. |
+| `.unboundslate/index.sqlite` | SQLite (WAL) | Derived cache, git-ignored, rebuilt by a full scan. |
+
+Link resolution, in order: node id → vault path (with or without `.md` / `.canvas.json`) → file name → file stem → title (all case-insensitive). The same rules apply to `[[links]]`, relation targets and `resolve()` calls from agents.
+
+Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×) and a 384-dimension feature-hashing embedding (unigrams + bigrams, light stemming). Hybrid mode fuses both rankings with reciprocal rank fusion.
+
+Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 0.10·leverage − 15 if blocked`. The tier comes from the `tier` key (A/B/C) on the client's `type: client` node.
+
+### How to use it
+
+- **Desktop:** `npm run tauri dev`. On first launch the demo vault is written to `~/Library/Application Support/dev.unboundslate.desktop/Demo Vault`. Use the vault button at the top left to open another folder, and the **Import** entries for Obsidian / OneNote.
+- **Agents:** see the README or the **Agents** panel. The token lives in `config.json` next to the demo vault (file mode 0600), never inside a vault.
+- **REST:** `GET /api/search?q=`, `GET /api/nodes?type=task&client=`, `GET /api/nodes/<ref>`, `GET /api/canvases/<ref>/mermaid`, `GET /api/highlights?asset=`, `GET /api/priorities`, `POST /api/tasks`, `POST /api/tools/<name>`, `GET /api/events` (SSE).
+
+## Watch out for
+
+- **Semantic search is lexical-semantic.** The hashing embedding needs no model download and works offline, but it does not understand synonyms the way a neural model does. `sqlite-vec` and a local ONNX embedding model are the planned upgrade behind the `Embedder` trait.
+- **OneNote:** `.one` files are proprietary, so the importer reads exported HTML pages (Graph API page content or export tools) and Markdown exports. A direct Graph API import needs OAuth and is not built yet.
+- **OCR is not built yet.** Ink annotations carry an `ocr_text` field that the Phase 2 OCR pipeline will fill; the demo data sets it by hand.
+- **Security:** the HTTP server binds to 127.0.0.1 only, requires a bearer token, rejects non-local `Origin` headers (DNS rebinding) and offers `--read-only`. Anyone with the token can write tasks into the vault.
+- **Duplicate ids** in two files are indexed as `<id>~<hash>` with a warning instead of failing.
+- **Not covered by the spec in Phase 1:** CRDT multi-device sync, E2E encryption and the team wiki (E1.4) are out of scope for Phases 1–5 as described in the build directive.
+
+## Sources
+
+- Model Context Protocol specification 2025-06-18 (lifecycle, tools, resources, Streamable HTTP and legacy SSE transports): https://modelcontextprotocol.io/specification/2025-06-18
+- JSON Canvas 1.0 specification: https://jsoncanvas.org/spec/1.0/
+- Tauri v2 documentation (Vite setup, capabilities, asset protocol): https://v2.tauri.app/
+- SQLite FTS5 documentation (BM25, snippet, query syntax): https://www.sqlite.org/fts5.html
+- Mermaid flowchart syntax: https://mermaid.js.org/syntax/flowchart.html
+- Microsoft Graph OneNote page content (HTML, `data-tag="to-do"`): https://learn.microsoft.com/graph/onenote-get-content
+- Reciprocal rank fusion: Cormack, Clarke, Büttcher (2009), *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR.
+- No YouTube videos or other studies were used.

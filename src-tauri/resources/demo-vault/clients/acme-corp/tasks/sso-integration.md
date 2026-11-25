@@ -1,0 +1,21 @@
+---
+id: task-sso
+title: SSO integration with Azure AD
+type: task
+client: Acme Corp
+project: Event Platform
+status: todo
+priority_score: 75
+due_date: 2026-12-05
+duration_minutes: 120
+github_issue_url: https://github.com/acme/event-platform/issues/151
+tags:
+- security
+relations:
+- type: parent
+  target: Event Platform MVP
+demo: true
+---
+# SSO integration with Azure AD
+
+Requirement R2 from the [[RFP Review]]. Waiting for the tenant questionnaire.

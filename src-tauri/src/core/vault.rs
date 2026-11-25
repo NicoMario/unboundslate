@@ -1,0 +1,785 @@
+//! The vault: a folder of `.md`, `.canvas.json` and asset files plus the
+//! derived SQLite index. All writes go to the filesystem first and are then
+//! re-indexed, so the filesystem stays the single source of truth.
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
+use walkdir::WalkDir;
+
+use super::annotations::{self, AnnotationLayer, ExtractedHighlight};
+use super::canvas::{self, Topology};
+use super::error::{CoreError, CoreResult};
+use super::index::{content_hash, Index, LinkRef, NodeFilter, NodeSummary};
+use super::markdown;
+use super::node::{DueDate, Frontmatter, Node, NodeType, Relation};
+
+pub const META_DIR: &str = ".unboundslate";
+const IGNORED_DIRS: &[&str] = &[META_DIR, ".git", ".obsidian", ".trash", "node_modules", ".DS_Store"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    Markdown,
+    Canvas,
+    AnnotationLayer,
+    /// PDFs, images and audio files (indexed as `pdf` / `image` / `audio` nodes).
+    Asset,
+    Other,
+}
+
+pub const ASSET_EXTENSIONS: &[(&str, &str)] = &[
+    ("pdf", "pdf"),
+    ("png", "image"),
+    ("jpg", "image"),
+    ("jpeg", "image"),
+    ("gif", "image"),
+    ("webp", "image"),
+    ("svg", "image"),
+    ("heic", "image"),
+    ("mp3", "audio"),
+    ("m4a", "audio"),
+    ("wav", "audio"),
+    ("ogg", "audio"),
+];
+
+pub fn asset_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    ASSET_EXTENSIONS.iter().find(|(e, _)| *e == ext).map(|(_, t)| *t)
+}
+
+pub fn classify(path: &Path) -> FileKind {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if annotations::is_sidecar(path) {
+        FileKind::AnnotationLayer
+    } else if name.ends_with(".canvas.json") {
+        FileKind::Canvas
+    } else if name.ends_with(".md") || name.ends_with(".markdown") {
+        FileKind::Markdown
+    } else if asset_type(path).is_some() {
+        FileKind::Asset
+    } else {
+        FileKind::Other
+    }
+}
+
+/// Change notification for the UI (Tauri events) and MCP subscribers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VaultEvent {
+    Indexed { path: String, id: String, node_type: String },
+    Removed { path: String },
+    ScanComplete { indexed: usize, removed: usize, errors: usize },
+    Error { path: String, message: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScanReport {
+    pub indexed: usize,
+    pub unchanged: usize,
+    pub removed: usize,
+    pub errors: Vec<(String, String)>,
+}
+
+/// Input for creating or updating a task (used by the UI, quick capture and MCP `upsert_task`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaskInput {
+    /// Existing node id (or title/path) to update; omit to create.
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub node_type: Option<String>,
+    pub client: Option<String>,
+    pub project: Option<String>,
+    pub status: Option<String>,
+    pub priority_score: Option<f64>,
+    pub due_date: Option<String>,
+    pub duration_minutes: Option<u32>,
+    pub github_issue_url: Option<String>,
+    pub gcal_event_id: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub relations: Option<Vec<Relation>>,
+    /// Replaces the body when set.
+    pub body: Option<String>,
+    /// Appended to the body when set.
+    pub append: Option<String>,
+    /// Folder for new tasks (vault-relative). Default: `tasks/` or `clients/<client>/tasks/`.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Transclusion {
+    pub target: String,
+    pub target_id: Option<String>,
+    pub heading: Option<String>,
+    pub block_id: Option<String>,
+    pub content: Option<String>,
+}
+
+/// Everything an agent needs to understand one node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeContext {
+    pub node: NodeSummary,
+    pub frontmatter: serde_json::Value,
+    pub body: String,
+    pub outgoing: Vec<LinkRef>,
+    pub backlinks: Vec<LinkRef>,
+    pub transclusions: Vec<Transclusion>,
+    pub unlinked_mentions: Vec<NodeSummary>,
+    pub open_blockers: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canvas_topology: Option<Topology>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HighlightReport {
+    pub asset: String,
+    pub highlights: Vec<ExtractedHighlight>,
+    pub markdown: String,
+}
+
+pub struct Vault {
+    root: PathBuf,
+    pub index: Index,
+    events: broadcast::Sender<VaultEvent>,
+}
+
+/// File-name friendly slug of a title.
+pub fn slugify(title: &str) -> String {
+    let mut slug = String::with_capacity(title.len());
+    let mut dash = false;
+    for c in title.trim().chars() {
+        let c = match c {
+            'ä' | 'Ä' => Some("ae"),
+            'ö' | 'Ö' => Some("oe"),
+            'ü' | 'Ü' => Some("ue"),
+            'ß' => Some("ss"),
+            _ => None,
+        }
+        .map(str::to_string)
+        .unwrap_or_else(|| c.to_lowercase().to_string());
+        for ch in c.chars() {
+            if ch.is_alphanumeric() {
+                slug.push(ch);
+                dash = false;
+            } else if !dash && !slug.is_empty() {
+                slug.push('-');
+                dash = true;
+            }
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    let slug: String = slug.chars().take(80).collect();
+    if slug.is_empty() {
+        "untitled".into()
+    } else {
+        slug
+    }
+}
+
+impl Vault {
+    /// Open (or initialize) a vault at `root`.
+    pub fn open(root: impl Into<PathBuf>) -> CoreResult<Arc<Self>> {
+        let root: PathBuf = root.into();
+        std::fs::create_dir_all(&root)?;
+        let root = root.canonicalize()?;
+        let meta = root.join(META_DIR);
+        std::fs::create_dir_all(&meta)?;
+        let gitignore = meta.join(".gitignore");
+        if !gitignore.exists() {
+            std::fs::write(&gitignore, "# Derived data; rebuilt from the vault files.\n*\n")?;
+        }
+        let index = Index::open(&meta.join("index.sqlite"))?;
+        let (events, _) = broadcast::channel(1024);
+        Ok(Arc::new(Self { root, index, events }))
+    }
+
+    /// Vault backed by an in-memory index (tests).
+    pub fn open_ephemeral(root: impl Into<PathBuf>) -> CoreResult<Arc<Self>> {
+        let root: PathBuf = root.into();
+        std::fs::create_dir_all(&root)?;
+        let root = root.canonicalize()?;
+        let (events, _) = broadcast::channel(1024);
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events }))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<VaultEvent> {
+        self.events.subscribe()
+    }
+
+    fn emit(&self, event: VaultEvent) {
+        let _ = self.events.send(event);
+    }
+
+    /// Vault-relative, forward-slash path for an absolute path inside the vault.
+    pub fn rel_path(&self, abs: &Path) -> CoreResult<String> {
+        let rel = abs
+            .strip_prefix(&self.root)
+            .map_err(|_| CoreError::PathEscape(abs.display().to_string()))?;
+        Ok(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+    }
+
+    /// Absolute path for a vault-relative path, rejecting anything that escapes the vault.
+    pub fn abs_path(&self, rel: &str) -> CoreResult<PathBuf> {
+        let rel_path = Path::new(rel);
+        if rel_path.is_absolute()
+            || rel_path.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+        {
+            return Err(CoreError::PathEscape(rel.to_string()));
+        }
+        Ok(self.root.join(rel_path))
+    }
+
+    pub fn is_ignored(&self, abs: &Path) -> bool {
+        match abs.strip_prefix(&self.root) {
+            Ok(rel) => rel.components().any(|c| {
+                let s = c.as_os_str().to_string_lossy();
+                IGNORED_DIRS.contains(&s.as_ref()) || (s.starts_with('.') && s.len() > 1)
+            }),
+            Err(_) => true,
+        }
+    }
+
+    /// Walk the whole vault, index changed files and drop deleted ones.
+    pub fn full_scan(&self) -> CoreResult<ScanReport> {
+        let mut report = ScanReport::default();
+        let mut seen = std::collections::HashSet::new();
+        let walker = WalkDir::new(&self.root).follow_links(false).into_iter().filter_entry(|e| {
+            e.depth() == 0 || !self.is_ignored(e.path())
+        });
+        // Markdown first, canvases second (cards resolve titles), sidecars last.
+        let mut files: Vec<(FileKind, PathBuf)> = walker
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .map(|e| (classify(e.path()), e.into_path()))
+            .filter(|(k, _)| *k != FileKind::Other)
+            .collect();
+        files.sort_by_key(|(k, p)| {
+            let order = match k {
+                FileKind::Markdown | FileKind::Asset => 0,
+                FileKind::Canvas => 1,
+                _ => 2,
+            };
+            (order, p.clone())
+        });
+        for (_, path) in files {
+            let rel = self.rel_path(&path)?;
+            let key = if classify(&path) == FileKind::AnnotationLayer {
+                rel.trim_end_matches(annotations::SIDECAR_SUFFIX).to_string()
+            } else {
+                rel.clone()
+            };
+            seen.insert(key);
+            match self.index_file_inner(&path, false) {
+                Ok(Some(_)) => report.indexed += 1,
+                Ok(None) => report.unchanged += 1,
+                Err(e) => {
+                    tracing::warn!("failed to index {rel}: {e}");
+                    report.errors.push((rel, e.to_string()));
+                }
+            }
+        }
+        for stale in self.index.all_paths()? {
+            if !seen.contains(&stale) {
+                self.index.remove_path(&stale)?;
+                report.removed += 1;
+            }
+        }
+        self.emit(VaultEvent::ScanComplete {
+            indexed: report.indexed,
+            removed: report.removed,
+            errors: report.errors.len(),
+        });
+        Ok(report)
+    }
+
+    /// Index a single file after a change. Returns the stored id when the file was (re)indexed.
+    pub fn index_file(&self, abs: &Path) -> CoreResult<Option<String>> {
+        match self.index_file_inner(abs, true) {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                let path = self.rel_path(abs).unwrap_or_else(|_| abs.display().to_string());
+                self.emit(VaultEvent::Error { path, message: e.to_string() });
+                Err(e)
+            }
+        }
+    }
+
+    fn index_file_inner(&self, abs: &Path, emit: bool) -> CoreResult<Option<String>> {
+        if self.is_ignored(abs) {
+            return Ok(None);
+        }
+        let rel = self.rel_path(abs)?;
+        let kind = classify(abs);
+        if kind == FileKind::Other {
+            return Ok(None);
+        }
+        if !abs.exists() {
+            self.remove_file(abs)?;
+            return Ok(None);
+        }
+        if kind == FileKind::Asset {
+            let meta = std::fs::metadata(abs)?;
+            let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+            let hash = format!("asset-{}-{mtime}", meta.len());
+            if self.index.hash_for_path(&rel)?.as_deref() == Some(hash.as_str()) {
+                return Ok(None);
+            }
+            let node_type = asset_type(abs).unwrap_or("asset");
+            let text = super::assets::extract_text(abs, node_type);
+            let id = self.index.upsert_asset(&rel, node_type, &text, &hash)?;
+            if emit {
+                self.emit(VaultEvent::Indexed { path: rel, id: id.clone(), node_type: node_type.into() });
+            }
+            return Ok(Some(id));
+        }
+        let text = std::fs::read_to_string(abs)?;
+        let hash = content_hash(&text);
+        if kind != FileKind::AnnotationLayer && self.index.hash_for_path(&rel)?.as_deref() == Some(hash.as_str()) {
+            return Ok(None);
+        }
+        let (id, node_type) = match kind {
+            FileKind::Markdown => {
+                let stem = abs
+                    .file_name()
+                    .map(|n| n.to_string_lossy().trim_end_matches(".md").trim_end_matches(".markdown").to_string())
+                    .unwrap_or_default();
+                let node = markdown::parse_node(&text, &stem)?;
+                let id = self.index.upsert_markdown(&rel, &node, &hash)?;
+                // Live cards on boards show this node's title: refresh their topology.
+                for canvas_path in self.index.canvases_referencing(&id)? {
+                    if canvas_path != rel {
+                        let _ = self.reindex_canvas_rel(&canvas_path);
+                    }
+                }
+                (id, node.frontmatter.node_type.as_str().to_string())
+            }
+            FileKind::Canvas => {
+                let canvas = canvas::parse_canvas(&text)?;
+                let resolve = |r: &str| self.index.resolve(r).ok().flatten().map(|s| s.title);
+                let topo = canvas::topology(&canvas, &resolve);
+                (self.index.upsert_canvas(&rel, &canvas, &topo, &hash)?, "canvas".to_string())
+            }
+            FileKind::AnnotationLayer => {
+                let mut layer = annotations::parse_layer(&text)?;
+                let asset_rel = rel.trim_end_matches(annotations::SIDECAR_SUFFIX).to_string();
+                layer.asset = asset_rel.clone();
+                self.index.upsert_annotation_layer(&layer)?;
+                (asset_rel, "annotation_layer".to_string())
+            }
+            FileKind::Asset | FileKind::Other => return Ok(None),
+        };
+        if emit {
+            self.emit(VaultEvent::Indexed { path: rel, id: id.clone(), node_type });
+        }
+        Ok(Some(id))
+    }
+
+    fn reindex_canvas_rel(&self, rel: &str) -> CoreResult<()> {
+        let abs = self.abs_path(rel)?;
+        let text = std::fs::read_to_string(&abs)?;
+        let canvas = canvas::parse_canvas(&text)?;
+        let resolve = |r: &str| self.index.resolve(r).ok().flatten().map(|s| s.title);
+        let topo = canvas::topology(&canvas, &resolve);
+        self.index.upsert_canvas(rel, &canvas, &topo, &content_hash(&text))?;
+        Ok(())
+    }
+
+    pub fn remove_file(&self, abs: &Path) -> CoreResult<()> {
+        let rel = self.rel_path(abs)?;
+        if classify(abs) == FileKind::AnnotationLayer {
+            self.index.remove_annotation_layer(rel.trim_end_matches(annotations::SIDECAR_SUFFIX))?;
+        } else {
+            self.index.remove_path(&rel)?;
+        }
+        self.emit(VaultEvent::Removed { path: rel });
+        Ok(())
+    }
+
+    /// Write a file atomically (temp file + rename) inside the vault.
+    pub fn write_file(&self, rel: &str, contents: &str) -> CoreResult<PathBuf> {
+        let abs = self.abs_path(rel)?;
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = abs.with_file_name(format!(
+            ".{}.tmp-{}",
+            abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            std::process::id()
+        ));
+        std::fs::write(&tmp, contents)?;
+        std::fs::rename(&tmp, &abs)?;
+        Ok(abs)
+    }
+
+    /// Serialize and write a node, then index it. Returns the indexed id.
+    pub fn write_node(&self, rel: &str, node: &Node) -> CoreResult<String> {
+        let text = markdown::serialize_node(node)?;
+        let abs = self.write_file(rel, &text)?;
+        Ok(self.index_file(&abs)?.unwrap_or_else(|| node.frontmatter.id.clone()))
+    }
+
+    pub fn read_node(&self, reference: &str) -> CoreResult<(NodeSummary, Node)> {
+        let summary = self
+            .index
+            .resolve(reference)?
+            .ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
+        if summary.kind != "markdown" {
+            return Err(CoreError::Invalid(format!("`{}` is a {}, not a Markdown node", summary.title, summary.kind)));
+        }
+        let abs = self.abs_path(&summary.path)?;
+        let text = std::fs::read_to_string(abs)?;
+        let fallback = summary.title.clone();
+        Ok((summary, markdown::parse_node(&text, &fallback)?))
+    }
+
+    /// A free vault-relative path for a new file in `folder` named after `title`.
+    pub fn unique_path(&self, folder: &str, title: &str, ext: &str) -> CoreResult<String> {
+        let folder = folder.trim_matches('/');
+        let base = slugify(title);
+        for n in 0..1000 {
+            let name = if n == 0 { format!("{base}{ext}") } else { format!("{base}-{n}{ext}") };
+            let rel = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+            if !self.abs_path(&rel)?.exists() {
+                return Ok(rel);
+            }
+        }
+        Err(CoreError::Invalid(format!("no free file name for `{title}`")))
+    }
+
+    pub fn create_note(&self, title: &str, folder: &str, node_type: NodeType, body: &str) -> CoreResult<(String, String)> {
+        markdown::ensure_valid_title(title)?;
+        let fm = Frontmatter::new(title, node_type);
+        let rel = self.unique_path(folder, title, ".md")?;
+        let body = if body.is_empty() { format!("# {title}\n\n") } else { body.to_string() };
+        let id = self.write_node(&rel, &Node::new(fm, body))?;
+        Ok((id, rel))
+    }
+
+    /// Create or update a task node. Only fields that are `Some` are changed.
+    pub fn upsert_task(&self, input: TaskInput) -> CoreResult<NodeSummary> {
+        let existing = match input.id.as_deref() {
+            Some(r) if !r.trim().is_empty() => Some(self.read_node(r)?),
+            _ => None,
+        };
+        let (rel, mut node) = match existing {
+            Some((summary, node)) => (summary.path, node),
+            None => {
+                let title = input
+                    .title
+                    .clone()
+                    .filter(|t| !t.trim().is_empty())
+                    .ok_or_else(|| CoreError::Invalid("`title` is required to create a task".into()))?;
+                let folder = input.folder.clone().unwrap_or_else(|| match &input.client {
+                    Some(c) => format!("clients/{}/tasks", slugify(c)),
+                    None => "tasks".into(),
+                });
+                let rel = self.unique_path(&folder, &title, ".md")?;
+                let mut fm = Frontmatter::new(title.clone(), NodeType::Task);
+                fm.status = Some("todo".into());
+                (rel, Node::new(fm, format!("# {title}\n\n")))
+            }
+        };
+        let fm = &mut node.frontmatter;
+        if let Some(t) = input.title.filter(|t| !t.trim().is_empty()) {
+            fm.title = t;
+        }
+        if let Some(t) = input.node_type {
+            fm.node_type = t.parse().unwrap_or(NodeType::Task);
+        }
+        if let Some(v) = input.client {
+            fm.client = (!v.is_empty()).then_some(v);
+        }
+        if let Some(v) = input.project {
+            fm.project = (!v.is_empty()).then_some(v);
+        }
+        if let Some(v) = input.status {
+            fm.status = Some(v);
+        }
+        if let Some(v) = input.priority_score {
+            fm.priority_score = Some(v);
+        }
+        if let Some(v) = input.due_date {
+            fm.due_date = if v.is_empty() { None } else { Some(v.parse::<DueDate>()?) };
+        }
+        if let Some(v) = input.duration_minutes {
+            fm.duration_minutes = Some(v);
+        }
+        if let Some(v) = input.github_issue_url {
+            fm.github_issue_url = (!v.is_empty()).then_some(v);
+        }
+        if let Some(v) = input.gcal_event_id {
+            fm.gcal_event_id = (!v.is_empty()).then_some(v);
+        }
+        if let Some(v) = input.tags {
+            fm.tags = v;
+        }
+        if let Some(v) = input.relations {
+            fm.relations = v;
+        }
+        if let Some(b) = input.body {
+            node.body = b;
+        }
+        if let Some(a) = input.append {
+            if !node.body.ends_with('\n') && !node.body.is_empty() {
+                node.body.push('\n');
+            }
+            node.body.push_str(&a);
+            node.body.push('\n');
+        }
+        let id = self.write_node(&rel, &node)?;
+        self.index.get_summary(&id)?.ok_or_else(|| CoreError::NotFound(id))
+    }
+
+    /// Resolve `![[Note#^block]]` and `![[Note#Heading]]` transclusions.
+    fn transclusions(&self, body: &str) -> Vec<Transclusion> {
+        markdown::extract_wikilinks(body)
+            .into_iter()
+            .filter(|l| l.embed)
+            .map(|l| {
+                let target = self.index.resolve(&l.target).ok().flatten();
+                let content = target.as_ref().and_then(|t| {
+                    if let Some(b) = &l.block_id {
+                        self.index.block(&t.id, b).ok().flatten()
+                    } else {
+                        let body = self.index.body(&t.id).ok().flatten()?;
+                        match &l.heading {
+                            Some(h) => markdown::section_under_heading(&body, h),
+                            None => Some(body),
+                        }
+                    }
+                });
+                Transclusion {
+                    target: l.target,
+                    target_id: target.map(|t| t.id),
+                    heading: l.heading,
+                    block_id: l.block_id,
+                    content,
+                }
+            })
+            .collect()
+    }
+
+    pub fn node_context(&self, reference: &str) -> CoreResult<NodeContext> {
+        let node = self
+            .index
+            .resolve(reference)?
+            .ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
+        let body = self.index.body(&node.id)?.unwrap_or_default();
+        let canvas_topology = if node.kind == "canvas" {
+            self.index.canvas(&node.id)?.map(|(_, t)| t)
+        } else {
+            None
+        };
+        Ok(NodeContext {
+            frontmatter: self.index.frontmatter_json(&node.id)?.unwrap_or(serde_json::Value::Null),
+            outgoing: self.index.outgoing(&node.id)?,
+            backlinks: self.index.backlinks(&node.id)?,
+            transclusions: if node.kind == "markdown" { self.transclusions(&body) } else { vec![] },
+            unlinked_mentions: self.index.unlinked_mentions(&node.id)?,
+            open_blockers: self.index.open_blockers(&node.id)?,
+            canvas_topology,
+            body,
+            node,
+        })
+    }
+
+    pub fn canvas_topology(&self, reference: &str) -> CoreResult<(NodeSummary, Topology)> {
+        let node = self
+            .index
+            .resolve(reference)?
+            .filter(|n| n.kind == "canvas")
+            .ok_or_else(|| CoreError::NotFound(format!("canvas `{reference}`")))?;
+        let (_, topo) = self
+            .index
+            .canvas(&node.id)?
+            .ok_or_else(|| CoreError::NotFound(format!("canvas `{reference}`")))?;
+        Ok((node, topo))
+    }
+
+    pub fn list_canvases(&self) -> CoreResult<Vec<NodeSummary>> {
+        self.index.list(&NodeFilter { kind: Some("canvas".into()), ..Default::default() })
+    }
+
+    pub fn annotation_layer(&self, asset_rel: &str) -> CoreResult<AnnotationLayer> {
+        let abs = annotations::sidecar_path(&self.abs_path(asset_rel)?);
+        if !abs.exists() {
+            return Ok(AnnotationLayer { version: 1, asset: asset_rel.into(), annotations: vec![] });
+        }
+        let mut layer = annotations::parse_layer(&std::fs::read_to_string(abs)?)?;
+        layer.asset = asset_rel.into();
+        Ok(layer)
+    }
+
+    pub fn save_annotation_layer(&self, layer: &AnnotationLayer) -> CoreResult<()> {
+        let sidecar = format!("{}{}", layer.asset, annotations::SIDECAR_SUFFIX);
+        let abs = self.write_file(&sidecar, &annotations::serialize_layer(layer)?)?;
+        self.index_file(&abs)?;
+        Ok(())
+    }
+
+    /// Highlights of one asset (by vault path, or a node that embeds it), or of all assets.
+    pub fn pdf_highlights(&self, asset: Option<&str>) -> CoreResult<Vec<HighlightReport>> {
+        let asset = match asset.map(str::trim).filter(|a| !a.is_empty()) {
+            None => None,
+            Some(a) if self.abs_path(a).map(|p| p.exists()).unwrap_or(false) => Some(a.to_string()),
+            Some(a) => {
+                // A note reference: use the first asset it embeds.
+                let node = self.index.resolve(a)?.ok_or_else(|| CoreError::NotFound(a.to_string()))?;
+                let body = self.index.body(&node.id)?.unwrap_or_default();
+                let embedded = markdown::extract_wikilinks(&body)
+                    .into_iter()
+                    .map(|l| l.target)
+                    .find(|t| t.ends_with(".pdf") || t.ends_with(".png") || t.ends_with(".jpg"))
+                    .ok_or_else(|| CoreError::NotFound(format!("`{a}` embeds no PDF or image")))?;
+                Some(embedded)
+            }
+        };
+        let layers = self.index.annotation_layers(asset.as_deref())?;
+        Ok(layers
+            .into_iter()
+            .map(|layer| {
+                let highlights = annotations::extract(&layer);
+                HighlightReport { markdown: annotations::to_markdown(&highlights), asset: layer.asset, highlights }
+            })
+            .collect())
+    }
+
+    /// Write the `## Extracted Highlights & Annotations` block of every note
+    /// that embeds `asset_rel`. Returns the ids of updated notes.
+    pub fn sync_highlight_blocks(&self, asset_rel: &str) -> CoreResult<Vec<String>> {
+        let layer = self.annotation_layer(asset_rel)?;
+        let md = annotations::to_markdown(&annotations::extract(&layer));
+        let mut updated = Vec::new();
+        let embedders: Vec<NodeSummary> = self
+            .index
+            .list(&NodeFilter { kind: Some("markdown".into()), limit: Some(10_000), ..Default::default() })?
+            .into_iter()
+            .filter(|n| {
+                self.index
+                    .body(&n.id)
+                    .ok()
+                    .flatten()
+                    .map(|b| markdown::extract_wikilinks(&b).iter().any(|l| l.embed && l.target == asset_rel))
+                    .unwrap_or(false)
+            })
+            .collect();
+        for n in embedders {
+            let (_, mut node) = self.read_node(&n.id)?;
+            let new_body = markdown::upsert_section(&node.body, annotations::EXTRACT_HEADING, &md);
+            if new_body != node.body {
+                node.body = new_body;
+                updated.push(self.write_node(&n.path, &node)?);
+            }
+        }
+        Ok(updated)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vault() -> (tempfile::TempDir, Arc<Vault>) {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open_ephemeral(dir.path()).unwrap();
+        (dir, v)
+    }
+
+    #[test]
+    fn slugs_are_file_safe() {
+        assert_eq!(slugify("API-Konzept: finalisieren!"), "api-konzept-finalisieren");
+        assert_eq!(slugify("Über Größe"), "ueber-groesse");
+        assert_eq!(slugify("///"), "untitled");
+    }
+
+    #[test]
+    fn paths_cannot_escape() {
+        let (_d, v) = vault();
+        assert!(v.abs_path("../etc/passwd").is_err());
+        assert!(v.abs_path("/etc/passwd").is_err());
+        assert!(v.abs_path("notes/a.md").is_ok());
+    }
+
+    #[test]
+    fn scan_indexes_and_removes_files() {
+        let (dir, v) = vault();
+        std::fs::create_dir_all(dir.path().join("notes")).unwrap();
+        std::fs::write(dir.path().join("notes/a.md"), "# A\n[[B]]").unwrap();
+        std::fs::write(dir.path().join("notes/B.md"), "---\ntitle: B\n---\nbody").unwrap();
+        std::fs::create_dir_all(dir.path().join(".obsidian")).unwrap();
+        std::fs::write(dir.path().join(".obsidian/x.md"), "ignored").unwrap();
+        let r = v.full_scan().unwrap();
+        assert_eq!(r.indexed, 2);
+        assert_eq!(v.index.stats().unwrap().unresolved_links, 0);
+        let again = v.full_scan().unwrap();
+        assert_eq!((again.indexed, again.unchanged), (0, 2));
+        std::fs::remove_file(dir.path().join("notes/B.md")).unwrap();
+        assert_eq!(v.full_scan().unwrap().removed, 1);
+    }
+
+    #[test]
+    fn upsert_task_creates_and_updates_files() {
+        let (dir, v) = vault();
+        let created = v
+            .upsert_task(TaskInput {
+                title: Some("Draft API spec".into()),
+                client: Some("Acme Corp".into()),
+                due_date: Some("2026-12-01T10:00".into()),
+                duration_minutes: Some(90),
+                tags: Some(vec!["arch".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(created.path, "clients/acme-corp/tasks/draft-api-spec.md");
+        assert_eq!(created.status.as_deref(), Some("todo"));
+        let updated = v
+            .upsert_task(TaskInput { id: Some(created.id.clone()), status: Some("done".into()), append: Some("- [x] reviewed".into()), ..Default::default() })
+            .unwrap();
+        assert_eq!(updated.status.as_deref(), Some("done"));
+        let text = std::fs::read_to_string(dir.path().join(&created.path)).unwrap();
+        assert!(text.contains("status: done"));
+        assert!(text.contains("due_date: 2026-12-01T10:00"));
+        assert!(text.contains("- [x] reviewed"));
+        assert!(v.upsert_task(TaskInput { due_date: Some("soon".into()), title: Some("x".into()), ..Default::default() }).is_err());
+        assert!(v.upsert_task(TaskInput::default()).is_err());
+    }
+
+    #[test]
+    fn context_resolves_transclusions() {
+        let (dir, v) = vault();
+        std::fs::write(dir.path().join("spec.md"), "---\nid: spec\ntitle: Spec\n---\n## Scope\n\nOnly EU. ^scope\n\n## Other\n\nx\n").unwrap();
+        std::fs::write(dir.path().join("offer.md"), "---\nid: offer\ntitle: Offer\n---\n![[Spec#^scope]]\n![[Spec#Scope]]\n").unwrap();
+        v.full_scan().unwrap();
+        let ctx = v.node_context("Offer").unwrap();
+        assert_eq!(ctx.transclusions[0].content.as_deref(), Some("Only EU."));
+        assert_eq!(ctx.transclusions[1].content.as_deref(), Some("Only EU. ^scope"));
+        let spec = v.node_context("spec").unwrap();
+        assert_eq!(spec.backlinks.len(), 2);
+    }
+
+    #[test]
+    fn highlight_blocks_are_written_into_embedding_notes() {
+        let (dir, v) = vault();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/rfp.pdf"), b"%PDF-1.4\n").unwrap();
+        std::fs::write(dir.path().join("rfp-notes.md"), "---\nid: rn\ntitle: RFP notes\n---\n![[assets/rfp.pdf]]\n").unwrap();
+        std::fs::write(
+            dir.path().join("assets/rfp.pdf.annotations.json"),
+            r##"{"asset":"assets/rfp.pdf","annotations":[{"id":"h1","kind":"highlight","page":2,"text":"SSO is mandatory","color":"#F59E0B"}]}"##,
+        )
+        .unwrap();
+        v.full_scan().unwrap();
+        let reports = v.pdf_highlights(Some("RFP notes")).unwrap();
+        assert_eq!(reports[0].highlights[0].text.as_deref(), Some("SSO is mandatory"));
+        assert_eq!(v.sync_highlight_blocks("assets/rfp.pdf").unwrap(), vec!["rn"]);
+        let text = std::fs::read_to_string(dir.path().join("rfp-notes.md")).unwrap();
+        assert!(text.contains("## Extracted Highlights & Annotations\n\n### Page 2\n\n- **Highlight (amber)**: \"SSO is mandatory\""));
+        // Idempotent.
+        assert!(v.sync_highlight_blocks("assets/rfp.pdf").unwrap().is_empty());
+    }
+}

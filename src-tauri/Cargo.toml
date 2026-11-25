@@ -1,0 +1,62 @@
+[package]
+name = "unboundslate"
+version = "0.1.0"
+description = "AI-First Knowledge, Infinite Canvas & Project OS"
+authors = ["UnboundSlate contributors"]
+license = "AGPL-3.0-or-later"
+edition = "2021"
+rust-version = "1.82"
+default-run = "unboundslate"
+
+[lib]
+name = "unboundslate_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "unboundslate"
+path = "src/main.rs"
+
+# Headless MCP server for Claude Code, Cursor, n8n & co. (stdio or HTTP/SSE).
+[[bin]]
+name = "unboundslate-mcp"
+path = "src/bin/unboundslate-mcp.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+rusqlite = { version = "0.37", features = ["bundled"] }
+notify = "8"
+notify-debouncer-full = "0.5"
+regex = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+include_dir = "0.7"
+htmd = "0.5"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "net", "time"] }
+axum = "0.8"
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+once_cell = "1"
+lopdf = "0.38"
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

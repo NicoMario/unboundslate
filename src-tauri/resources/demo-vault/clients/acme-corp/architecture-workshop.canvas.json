@@ -1,0 +1,30 @@
+{
+  "version": "1.0",
+  "id": "acme-architecture-canvas",
+  "title": "System Architecture",
+  "client": "Acme Corp",
+  "project": "Event Platform",
+  "nodes": [
+    { "id": "frame-sources", "type": "group", "label": "Sources", "x": 0, "y": 0, "width": 360, "height": 420, "color": "4" },
+    { "id": "shops", "type": "shape", "shape": "actor", "text": "40 Webshops", "x": 60, "y": 60, "width": 240, "height": 90 },
+    { "id": "erp", "type": "shape", "shape": "database", "text": "ERP (inventory)", "x": 60, "y": 260, "width": 240, "height": 90 },
+    { "id": "frame-ingest", "type": "group", "label": "Ingestion Layer (EU)", "x": 460, "y": 0, "width": 760, "height": 420, "color": "5" },
+    { "id": "n8n", "type": "shape", "shape": "service", "text": "n8n Webhook Workflow", "x": 500, "y": 60, "width": 260, "height": 90 },
+    { "id": "queue", "type": "shape", "text": "Event Queue", "x": 500, "y": 260, "width": 260, "height": 90 },
+    { "id": "card-pipeline", "type": "node_card", "node_ref": "task-gh-142", "x": 860, "y": 60, "width": 320, "height": 120 },
+    { "id": "card-sso", "type": "node_card", "node_ref": "task-sso", "x": 860, "y": 250, "width": 320, "height": 120 },
+    { "id": "warehouse", "type": "shape", "shape": "database", "text": "Postgres Warehouse", "x": 1320, "y": 160, "width": 260, "height": 90 },
+    { "id": "spec", "type": "file", "file": "clients/acme-corp/architecture-workshop.md", "x": 1320, "y": 340, "width": 260, "height": 80 },
+    { "id": "s1", "type": "sticky", "text": "Risk: ERP polling may exceed latency budget", "color": "3", "author": "Dana", "votes": 3, "x": 0, "y": 520, "width": 220, "height": 160 },
+    { "id": "s2", "type": "sticky", "text": "Idea: CDC instead of polling", "color": "3", "author": "Alex", "votes": 5, "x": 260, "y": 520, "width": 220, "height": 160 },
+    { "id": "s3", "type": "sticky", "text": "Question: who owns the n8n instance?", "color": "6", "author": "Dana", "x": 520, "y": 520, "width": 220, "height": 160 }
+  ],
+  "edges": [
+    { "id": "e1", "fromNode": "shops", "fromSide": "right", "toNode": "n8n", "toSide": "left", "label": "Webhook JSON" },
+    { "id": "e2", "fromNode": "erp", "fromSide": "right", "toNode": "queue", "toSide": "left", "label": "Poll every 5 min" },
+    { "id": "e3", "fromNode": "n8n", "fromSide": "bottom", "toNode": "queue", "toSide": "top", "label": "Validated events" },
+    { "id": "e4", "fromNode": "queue", "fromSide": "right", "toNode": "warehouse", "toSide": "left", "label": "Batch ≤ 500 ms" },
+    { "id": "e5", "fromNode": "card-sso", "toNode": "n8n", "label": "Secures" },
+    { "id": "e6", "fromNode": "s1", "toNode": "s2", "toEnd": "none" }
+  ]
+}

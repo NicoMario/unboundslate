@@ -1,0 +1,148 @@
+<div align="center">
+
+<img src="public/logo.svg" width="96" alt="UnboundSlate logo" />
+
+# UnboundSlate
+
+**AI-First Knowledge, Infinite Canvas & Project OS.**
+*Humans think in sketches, PDF highlights, and whiteboards. AI agents need structured Markdown and graphs. UnboundSlate unites both, 100% local-first.*
+
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](LICENSE)
+[![Built with Rust & Tauri](https://img.shields.io/badge/Built%20with-Rust%20%26%20Tauri-orange.svg)](https://tauri.app/)
+[![MCP Native](https://img.shields.io/badge/AI-MCP%20Server%20Built--In-38BDF8.svg)](#-ai-native-architecture-everything-is-a-node)
+[![Local-First](https://img.shields.io/badge/Architecture-Local--First-10B981.svg)](#-ai-native-architecture-everything-is-a-node)
+
+[Why UnboundSlate](#-why-unboundslate) • [Core Features](#-core-features) • [AI & MCP](#-ai-native-architecture-everything-is-a-node) • [Getting Started](#-getting-started) • [Comparison](#-replacing-your-fragmented-stack) • [Roadmap](#%EF%B8%8F-roadmap)
+
+</div>
+
+---
+
+## ⚡ Why UnboundSlate?
+
+If you are building an **AI-first company**, running client workshops, or managing complex projects, your workflow is broken across five disconnected silos:
+- Your networked knowledge lives in **Obsidian**
+- Your PDF annotations & freehand notes live in **OneNote**
+- Your client architecture diagrams & brainstorms are trapped as pixels in **Mural / Miro**
+- Your sprints, client priorities & issues live in **Jira / Trello / GitHub**
+- Your actual execution time lives in **Google Calendar**
+
+Worse: **your AI agents cannot see what you sketched on a whiteboard or highlighted inside a client PDF.**
+
+**UnboundSlate** replaces all five tools with a single native desktop app built in **Rust & Tauri**, storing everything as plain Markdown & open JSON on your disk, and exposing it to your AI agents through a built-in **Model Context Protocol (MCP) server**.
+
+---
+
+## ✨ Core Features
+
+> Status markers: ✅ shipped in Phase 1 · 🛠️ planned (see [Roadmap](#%EF%B8%8F-roadmap)).
+
+### 🧠 Agent-Native Knowledge Base & PDF Highlight Extraction *(Obsidian + OneNote)*
+- ✅ **Typed Markdown nodes:** CommonMark with strictly typed YAML frontmatter (`id`, `title`, `type`, `client`, `project`, `status`, `priority_score`, `due_date`, `duration_minutes`, `gcal_event_id`, `github_issue_url`, `tags`, `relations`, `block_ids`). Unknown keys survive every round trip.
+- ✅ **Bi-directional links:** `[[WikiLinks]]`, `![[Note#^block-id]]` and `![[Note#Heading]]` transclusions, backlinks, typed relations (`blocks`, `blocked_by`, `parent`) and unlinked mentions.
+- ✅ **Search:** SQLite FTS5 full-text search plus a local embedding index, fused into hybrid ranking.
+- ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and handwritten (OCR) notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed.
+- ✅ **Importers:** Obsidian vaults (notes, JSON Canvas boards, attachments) and OneNote exports (HTML pages with notebook/section hierarchy).
+- 🛠️ Hybrid block editor (TipTap), knowledge graph, stylus ink layer, PDF viewer with highlighter.
+
+### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
+- ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.
+- ✅ **Live semantic topology & auto-Mermaid:** every board compiles to clusters (frames + color clusters), labelled directed edges and a valid **Mermaid.js** flowchart. Live cards show the current title of the note they point to.
+- 🛠️ Interactive infinite canvas, Doc ↔ Canvas toggle, mindmap shortcuts, frames, timer, voting, private mode.
+
+### 📋 Multi-Client Project Management & GitHub Sync *(Jira + Linear + Trello)*
+- ✅ **Client context:** every node can belong to a `client`; the sidebar switches between all clients and one client.
+- ✅ **Weighted priority engine:** manual `priority_score`, client tier, deadline proximity, unblocking leverage and a blocked penalty, with a breakdown per task.
+- 🛠️ Kanban, Outliner, Gantt, Table and My Day views; Quick-Capture (`Option + Space`) with NLP; two-way GitHub Issues & PR sync.
+
+### 📅 True Two-Way Google Calendar Sync & Smart Time-Blocking
+- 🛠️ OAuth 2.0 PKCE with macOS Keychain, incremental `syncToken` sync, drag-and-drop time-blocking, smart schedule suggestions, meeting-note generator.
+
+---
+
+## 🤖 AI-Native Architecture („Everything is a Node“)
+
+```text
+my-vault/
+├── clients/
+│   └── acme-corp/
+│       ├── architecture-workshop.md          # Markdown + YAML frontmatter (client, status, gcal_event_id)
+│       ├── architecture-workshop.canvas.json # JSON Canvas + live Mermaid topology
+│       └── tasks/
+│           └── gh-142-webhook-pipeline.md    # Task node linked to a GitHub issue
+├── assets/
+│   ├── acme-rfp.pdf                          # Original PDF (never modified)
+│   └── acme-rfp.pdf.annotations.json         # Non-destructive highlight & ink layer
+└── .unboundslate/index.sqlite                # Derived index (rebuildable, git-ignored)
+```
+
+- **Built-in MCP server.** Connect Claude Code, Cursor, Windsurf, Claude Desktop or n8n. Tools: `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `upsert_task`, `list_client_priorities`, `get_vault_overview`. Resources: `slate://node/{id}`, `slate://canvas/{id}/mermaid`.
+- **Three transports, one engine:** stdio, Streamable HTTP (`POST /mcp`) and legacy HTTP+SSE (`GET /sse`), plus a REST API (`/api/...`) and a live change stream (`/api/events`).
+- **Rust core + SQLite/FTS5.** The filesystem is always the single source of truth. A watcher re-indexes external edits within ~250 ms.
+
+Details: [docs/architecture.md](docs/architecture.md).
+
+---
+
+## 🚀 Getting Started
+
+Requirements: macOS 11+ (Apple Silicon or Intel), Rust 1.82+, Node.js 20+.
+
+```bash
+npm install
+npm run tauri dev          # desktop app (opens the demo vault on first launch)
+npm run tauri build        # release bundle: src-tauri/target/<target>/release/bundle/
+```
+
+### Connect an agent
+
+```bash
+# Claude Code, stdio (dev build)
+claude mcp add unboundslate -- "$PWD/src-tauri/target/debug/unboundslate-mcp" --vault "/path/to/vault"
+
+# Installed app
+claude mcp add unboundslate -- /Applications/UnboundSlate.app/Contents/MacOS/unboundslate mcp --vault "/path/to/vault"
+
+# Headless HTTP server (n8n, scripts). Token: in the app under "Agents", or pass --token.
+npm run mcp -- --vault ./my-vault --http --port 4317
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:4317/api/search?q=webhook"
+```
+
+The desktop app also serves MCP on `http://127.0.0.1:4317/mcp` while it runs. The **Agents** panel shows the exact command, URL and token.
+
+### Tests
+
+```bash
+cd src-tauri && cargo test && cargo clippy --all-targets
+npm run build
+```
+
+---
+
+## 🔄 Replacing Your Fragmented Stack
+
+| Capability | Legacy Stack | UnboundSlate |
+| :--- | :--- | :--- |
+| **Networked Notes & Graph** | Obsidian | ✅ Built-in (Plain Markdown + MCP) |
+| **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlight extraction · 🛠️ ink & audio |
+| **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Auto-Mermaid topology · 🛠️ interactive canvas |
+| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Priority engine · 🛠️ views & GitHub sync |
+| **2-Way Google Calendar & Time-Blocking** | Motion / Sunsama | 🛠️ Planned (Phase 5) |
+| **AI Agent Readiness** | Fragmented APIs | ✅ Native Local MCP Server + Semantic Graphs |
+
+---
+
+## 🗺️ Roadmap
+
+- [x] **Architecture & v2 Specification** ([docs/spec](docs/spec/lastenheft_unboundslate_v2_ai_first.md))
+- [x] **Phase 1 – Rust Core, Node Engine & MCP Server:** file watcher, SQLite/FTS5 index, Markdown/YAML serializer, link & transclusion resolver, canvas topology, Obsidian/OneNote importers, local MCP server (stdio, HTTP, SSE) and REST API, demo workspace.
+- [ ] **Phase 2 – Knowledge Base & PDF Highlight Extraction:** hybrid block editor, knowledge graph, stylus ink layer, PDF viewer with highlighter, OCR.
+- [ ] **Phase 3 – Multi-Client Tasks & GitHub Sync:** Kanban/Outliner/Gantt/Table/My Day views, NLP Quick-Capture, priority matrix, two-way GitHub Issues sync.
+- [ ] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid:** `Doc ↔ Canvas` toggle, sticky notes, facilitation tools, live task cards.
+- [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.
+
+---
+
+## 📄 License
+
+Distributed under the **GNU AGPLv3 License** to keep UnboundSlate free, local-first, and open source forever. See [`LICENSE`](LICENSE).

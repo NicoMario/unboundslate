@@ -59,11 +59,12 @@ export function Outline({ items, showDone }: { items: WorkItem[]; showDone: bool
 
   return (
     <div role="tree" aria-label="Work outline" tabIndex={0} onKeyDown={onKey} className="flex flex-col outline-none focus-visible:outline-none">
-      <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_72px_120px] pb-2.5 text-[12px] text-steel">
+      <div className="grid grid-cols-[minmax(0,1fr)_104px_112px_72px_56px_120px] pb-2.5 text-[12px] text-steel">
         <span className="pl-3">Item</span>
         <span>Type</span>
         <span>State</span>
         <span>Due</span>
+        <span>Points</span>
         <span>Progress</span>
       </div>
       {rows.map((g) => (
@@ -82,7 +83,7 @@ export function Outline({ items, showDone }: { items: WorkItem[]; showDone: bool
 }
 
 function Row({ node, selected, collapsed, onToggle, onSelect, onOpen }: { node: TreeNode; selected: boolean; collapsed: boolean; onToggle: () => void; onSelect: () => void; onOpen: () => void }) {
-  const { item, children, depth, progress } = node;
+  const { item, children, depth, progress, points } = node;
   const t = item.task;
   const pct = progress.total ? progress.done / progress.total : 0;
   const state = item.done ? "Done" : item.blocked_by.length ? "Blocked" : statusLabel(t.status ?? "todo");
@@ -94,7 +95,7 @@ function Row({ node, selected, collapsed, onToggle, onSelect, onOpen }: { node: 
       aria-level={depth + 1}
       onClick={onSelect}
       onDoubleClick={onOpen}
-      className={`grid grid-cols-[minmax(0,1fr)_120px_120px_72px_120px] items-center border-t border-line py-2.5 ${
+      className={`grid grid-cols-[minmax(0,1fr)_104px_112px_72px_56px_120px] items-center border-t border-line py-2.5 ${
         selected ? "bg-carbon shadow-[inset_2px_0_0_#F2F3F5]" : "hover:bg-carbon/60"
       } ${item.done ? "text-steel" : ""}`}
     >
@@ -113,12 +114,16 @@ function Row({ node, selected, collapsed, onToggle, onSelect, onOpen }: { node: 
         ) : (
           <span className="w-3.5 shrink-0" />
         )}
+        {item.milestone && <span aria-label="Milestone" className="inline-block size-2 shrink-0 rotate-45 bg-amber" />}
         <span className={`truncate ${item.done ? "line-through decoration-edge" : depth === 0 && children.length ? "text-bone" : ""}`}>{cleanTitle(t.title)}</span>
         {collapsed && children.length > 0 && <span className="shrink-0 font-mono text-[11px] text-dim">{children.length}</span>}
       </span>
       <span className="text-steel">{t.node_type}</span>
       <span className={item.blocked_by.length && !item.done ? "text-amber" : t.status === "in_progress" || t.status === "review" ? "text-bone" : "text-steel"}>{state}</span>
       <span className={`font-mono text-[12px] ${(item.days_until_due ?? 0) < 0 && !item.done ? "text-amber" : "text-steel"}`}>{shortDate(t.due_date) || "–"}</span>
+      <span className={`font-mono text-[12px] ${children.length && points.total ? "text-bone" : "text-steel"}`} title={children.length && points.total ? `${+points.done.toFixed(1)} of ${+points.total.toFixed(1)} points done` : undefined}>
+        {points.total ? +points.total.toFixed(1) : "–"}
+      </span>
       <span className="flex items-center gap-2.5 pr-3">
         {children.length ? (
           <>

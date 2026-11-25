@@ -150,6 +150,7 @@ export function Table({ items, showDone }: { items: WorkItem[]; showDone: boolea
             {head("start", "Start", "w-[64px]")}
             {head("due", "Due", "w-[64px]")}
             {head("slack", "Slack", "w-[52px]")}
+            {head("points", "Pts", "w-[44px]")}
             {head("score", "Priority", "w-[118px]")}
           </tr>
         </thead>
@@ -175,12 +176,13 @@ export function Table({ items, showDone }: { items: WorkItem[]; showDone: boolea
                 <td className={`border-t border-line py-3 font-mono text-[12px] ${s?.late ? "text-amber" : s?.critical ? "text-bone" : "text-steel"}`}>
                   {s ? (s.late ? "late" : `${s.slack} d`) : "–"}
                 </td>
+                <td className="border-t border-line py-3 font-mono text-[12px] text-steel">{i.story_points ?? "–"}</td>
                 <td className="border-t border-line py-3">{i.done ? <span className="text-steel">–</span> : <ScoreBar score={i.effective_score} lead={i.task.id === lead} />}</td>
               </tr>
             );
           })}
           <tr>
-            <td colSpan={8} className="border-t border-line" />
+            <td colSpan={9} className="border-t border-line" />
           </tr>
         </tbody>
       </table>

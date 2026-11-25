@@ -602,3 +602,111 @@ export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
   return JSON.stringify(e);
 }
+
+// --- work (Trello/Jira) ---
+// Cards, checklists, recurrence, automation rules and GitHub issue creation.
+// The interfaces below merge into WorkItem and TaskInput above.
+
+export interface PullRef {
+  number: number;
+  title: string;
+  /** `open`, `merged` or `closed` (closed without merging). */
+  state: string;
+  url: string;
+}
+
+export interface WorkItem {
+  story_points?: number | null;
+  /** Checked / total `- [ ]` items in the body. */
+  checklist?: { done: number; total: number } | null;
+  /** Vault path of the first image embedded in the body. */
+  cover?: string | null;
+  repeat?: string | null;
+  milestone?: boolean;
+  github_prs?: PullRef[];
+  /** Scalar frontmatter values (board columns by any key). */
+  fields?: Record<string, string | number | boolean>;
+}
+
+export interface TaskInput {
+  /** Number ≥ 0; a negative value clears it. */
+  story_points?: number;
+  /** `every 2 weeks`, `monthly on 1`, `after completion 3 days`; empty string clears it. */
+  repeat?: string;
+}
+
+export interface ChecklistItem {
+  index: number;
+  text: string;
+  done: boolean;
+  line: number;
+}
+
+export type ChecklistOp =
+  | { op: "toggle"; index: number }
+  | { op: "add"; text: string }
+  | { op: "rename"; index: number; text: string }
+  | { op: "remove"; index: number };
+
+export interface ChecklistEdit {
+  task: NodeSummary;
+  items: ChecklistItem[];
+  /** Body before the edit, for Undo. */
+  before: string;
+}
+
+export interface RepeatPreview {
+  ok: boolean;
+  description: string | null;
+  completion_based: boolean;
+  next_due: string | null;
+  error: string | null;
+}
+
+export type AutomationTrigger =
+  | { kind: "status_changed"; to?: string | null }
+  | { kind: "task_created" }
+  | { kind: "due_passed" }
+  | { kind: "pr_merged" }
+  | { kind: "issue_closed" };
+
+export type AutomationAction =
+  | { kind: "set_status"; value: string }
+  | { kind: "set_field"; field: string; value: unknown }
+  | { kind: "add_tag"; value: string }
+  | { kind: "move_to_folder"; folder: string }
+  | { kind: "create_from_template"; template: string; title?: string | null }
+  | { kind: "append_checklist"; text: string };
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  conditions: { client?: string | null; tag?: string | null; type?: string | null };
+  actions: AutomationAction[];
+}
+
+export interface AutomationRun {
+  at: string;
+  rule_id: string;
+  rule: string;
+  node_id: string;
+  node_title: string;
+  trigger: string;
+  summary: string;
+  /** Agent-log entry; undo with `undoAgentAction`. */
+  action_id: string | null;
+  error: string | null;
+}
+
+export const workApi = {
+  checklistItems: (reference: string) => invoke<ChecklistItem[]>("checklist_items", { reference }),
+  checklistEdit: (reference: string, op: ChecklistOp) => invoke<ChecklistEdit>("checklist_edit", { reference, op }),
+  parseRepeat: (rule: string, due?: string | null) => invoke<RepeatPreview>("parse_repeat", { rule, due: due ?? null }),
+  listAutomations: () => invoke<{ rules: AutomationRule[] }>("list_automations"),
+  saveAutomation: (rule: AutomationRule) => invoke<AutomationRule>("save_automation", { rule }),
+  deleteAutomation: (id: string) => invoke<AutomationRule>("delete_automation", { id }),
+  automationRuns: (limit?: number) => invoke<AutomationRun[]>("automation_runs", { limit: limit ?? null }),
+  githubCreateIssue: (reference: string, repo?: string | null) => invoke<NodeSummary>("github_create_issue", { reference, repo: repo ?? null }),
+};

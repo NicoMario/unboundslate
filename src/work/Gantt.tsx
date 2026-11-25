@@ -15,6 +15,7 @@ const ROW = 34;
 const HEAD = 44;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const BAR = 14;
+const DIAMOND = 12;
 const LEFT = 280;
 
 interface Drag {
@@ -97,7 +98,7 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-6 text-[13px] text-steel">
         <span>
-          Bars are planned work from the critical path; ticks are due dates.{" "}
+          Bars are planned work from the critical path, diamonds milestones; ticks are due dates.{" "}
           <span className={critical ? "text-amber" : ""}>{critical} critical</span>
           {late > 0 && <span className="text-amber"> · {late} late</span>}
         </span>
@@ -146,8 +147,9 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
                 const j = rowIndex.get(b);
                 const from = j !== undefined && rows[j].kind === "item" ? (rows[j] as { node: TreeNode }).node.item : null;
                 if (!from?.schedule || !it.schedule) return null;
-                const x1 = x(addDays(d(from.schedule.end), 1));
-                const x2 = x(d(it.schedule.start));
+                // Milestones are diamonds at the end of their day.
+                const x1 = x(addDays(d(from.schedule.end), 1)) + (from.milestone ? DIAMOND / 2 : 0);
+                const x2 = it.milestone ? x(addDays(d(it.schedule.start), 1)) - DIAMOND / 2 : x(d(it.schedule.start));
                 const y1 = j! * ROW + ROW / 2;
                 const y2 = i * ROW + ROW / 2;
                 const hot = from.schedule.critical && it.schedule.critical;
@@ -213,7 +215,16 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
                     style={{ left: LEFT + bar.left, width: bar.width, top: ROW / 2 - 2 }}
                   />
                 )}
-                {bar && !isSummary && s && (
+                {item.milestone && s && (
+                  <button
+                    aria-label={`Milestone ${item.task.title}: ${shortDate(s.start)}${s.critical ? ", critical" : ""}${s.late ? ", late" : ""}`}
+                    title={`${item.task.title}\nMilestone ${shortDate(s.start)} · slack ${s.slack} d${s.critical ? " · critical" : ""}${s.late ? " · late" : ""}`}
+                    onClick={() => selectTask(item.task.id)}
+                    className={`absolute z-[1] rotate-45 ${s.late ? "bg-amber" : sel ? "bg-bone" : "bg-edge"} ${s.critical && !s.late ? "outline outline-1 outline-offset-1 outline-amber" : ""}`}
+                    style={{ left: LEFT + x(addDays(d(s.start), 1)) - DIAMOND / 2, top: ROW / 2 - DIAMOND / 2, width: DIAMOND, height: DIAMOND }}
+                  />
+                )}
+                {bar && !isSummary && s && !item.milestone && (
                   <div
                     role="button"
                     tabIndex={-1}
@@ -234,7 +245,7 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
                     />
                   </div>
                 )}
-                {due && !item.done && (
+                {due && !item.done && !(item.milestone && s && s.start === item.task.due_date?.slice(0, 10)) && (
                   <span
                     aria-hidden="true"
                     className={`absolute w-px ${s?.late ? "bg-amber" : "bg-steel"}`}

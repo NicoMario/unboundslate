@@ -6,6 +6,7 @@ import { api, type NodeContext, type WorkItem } from "../lib/api";
 import { cleanTitle, issueNumber, linkLabel, shortDate, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { SecondaryButton, TextAction } from "../components/ui";
+import { Checklist, GithubSection, PointsField, RepeatField } from "./InspectorWork";
 
 export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[] }) {
   const { openDoc, updateTask, blocks, selectTask } = useSlate();
@@ -56,7 +57,7 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
     <aside aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-12 pl-8">
       <div className="flex flex-col gap-2.5">
         <span className="font-mono text-[12px] text-steel">
-          {n.node_type.toUpperCase()} {issueNumber(n) ?? ""}
+          {item.milestone ? "MILESTONE" : n.node_type.toUpperCase()} {issueNumber(n) ?? ""}
         </span>
         <span className="text-[24px] leading-tight font-light tracking-[-0.02em]">{title}</span>
       </div>
@@ -87,6 +88,14 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
           />
           <span className="text-steel">h</span>
         </dd>
+        <dt className="text-steel">Points</dt>
+        <dd className="m-0">
+          <PointsField item={item} />
+        </dd>
+        <dt className="self-start pt-0.5 text-steel">Repeat</dt>
+        <dd className="m-0">
+          <RepeatField item={item} />
+        </dd>
         <dt className="text-steel">Scheduled</dt>
         <dd className="m-0">{block ? `Today ${block.start.slice(11)} – ${block.end.slice(11)}` : <span className="text-steel">Not blocked in the calendar</span>}</dd>
         {n.github_issue_url && (
@@ -116,6 +125,8 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
           </span>
         </div>
       )}
+
+      <Checklist item={item} />
 
       {!item.done && (
         <div className="flex flex-col gap-2">
@@ -154,6 +165,8 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
           ))}
         </div>
       )}
+
+      <GithubSection item={item} />
 
       <div className="flex-1" />
       <div className="flex items-center gap-6">

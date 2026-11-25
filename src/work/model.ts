@@ -12,6 +12,8 @@ export interface TreeNode {
   progress: { done: number; total: number };
   /** Earliest start and latest end of the open items below (summary bar). */
   span: { start: string; end: string } | null;
+  /** Story points: the item's own, or the sum of its children's when it has none. */
+  points: { done: number; total: number };
 }
 
 export interface ClientGroup {
@@ -47,7 +49,11 @@ export function buildTree(items: WorkItem[]): ClientGroup[] {
       : item.schedule
         ? { start: item.schedule.start, end: item.schedule.end }
         : null;
-    return { item, children, depth, progress, span };
+    const own = item.story_points ?? 0;
+    const below = children.reduce((acc, c) => ({ done: acc.done + c.points.done, total: acc.total + c.points.total }), { done: 0, total: 0 });
+    // An item's own estimate wins (a story with subtasks); otherwise its children add up (an epic).
+    const points = own > 0 || !below.total ? { done: item.done ? own : 0, total: own } : below;
+    return { item, children, depth, progress, span, points };
   };
 
   const roots = items.filter((i) => !i.parent || !ids.has(i.parent) || i.parent === i.task.id).sort(byPlan);
@@ -103,7 +109,7 @@ export function matches(i: WorkItem, f: Filter): boolean {
   return true;
 }
 
-export type SortKey = "score" | "title" | "due" | "start" | "slack" | "status";
+export type SortKey = "score" | "title" | "due" | "start" | "slack" | "status" | "points";
 
 export function sortItems(items: WorkItem[], key: SortKey, desc: boolean): WorkItem[] {
   const val = (i: WorkItem): string | number => {
@@ -120,6 +126,8 @@ export function sortItems(items: WorkItem[], key: SortKey, desc: boolean): WorkI
         return i.schedule?.slack ?? Number.MAX_SAFE_INTEGER;
       case "status":
         return statusOf(i);
+      case "points":
+        return i.story_points ?? -1;
     }
   };
   const sorted = [...items].sort((a, b) => {

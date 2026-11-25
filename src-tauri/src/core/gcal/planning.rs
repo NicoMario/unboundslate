@@ -76,7 +76,8 @@ impl Vault {
         let title = |id: &str| items.iter().find(|w| w.task.id == id).map(|w| w.task.title.clone()).unwrap_or_else(|| id.to_string());
         Ok(items
             .iter()
-            .filter(|w| !w.done && !matches!(w.task.node_type.as_str(), "epic" | "story" | "initiative" | "project"))
+            // --- conventions/ux --- checkbox tasks (`cb:` ids) are not time-blocked yet
+            .filter(|w| !w.done && !matches!(w.task.node_type.as_str(), "epic" | "story" | "initiative" | "project" | "checkbox"))
             .map(|w| SchedTask {
                 id: w.task.id.clone(),
                 title: w.task.title.clone(),

@@ -36,6 +36,9 @@ type CmdResult<T> = Result<T, CoreError>;
 // --- calendar ---
 #[path = "app_calendar.rs"]
 mod calendar;
+// --- conventions/ux ---
+#[path = "app_conventions.rs"]
+mod conventions;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -225,7 +228,8 @@ fn upsert_task(state: State<'_, SlateState>, input: TaskInput) -> CmdResult<Node
 
 #[tauri::command]
 fn list_clients(state: State<'_, SlateState>) -> CmdResult<Vec<ClientInfo>> {
-    state.vault().index.clients()
+    // --- conventions/ux --- open counts include checkbox tasks
+    state.vault().clients()
 }
 
 #[tauri::command]
@@ -1049,6 +1053,12 @@ pub fn run() {
             calendar::calendar_undo,
             calendar::calendar_free_slots,
             calendar::calendar_meeting_note,
+            // --- conventions/ux ---
+            conventions::get_conventions,
+            conventions::detect_conventions,
+            conventions::save_conventions,
+            conventions::set_checkbox,
+            conventions::rename_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

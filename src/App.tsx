@@ -9,6 +9,10 @@ import { Work } from "./screens/Work";
 import { Canvas } from "./screens/Canvas";
 import { Calendar } from "./screens/Calendar";
 import { Agents } from "./screens/Agents";
+// --- conventions/ux ---
+import { SettingsScreen } from "./screens/Settings";
+import { QuickSwitcher } from "./components/QuickSwitcher";
+import { useTabFocus } from "./components/useTabFocus";
 
 // The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
 const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
@@ -19,7 +23,8 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 export default function App() {
-  const { boot, refresh, screen, commandOpen } = useSlate();
+  const { boot, refresh, screen, commandOpen, switcherOpen } = useSlate();
+  useTabFocus();
 
   useEffect(() => {
     if (!inTauri) return;
@@ -43,13 +48,29 @@ export default function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        s.closeSwitcher();
         if (s.commandOpen) s.closeCommand();
         else s.openCommand();
+        // --- conventions/ux --- ⌘O / ⌘P quick switcher, ⌘[ ⌘] history, ⌘, settings
+      } else if (mod && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "o" || e.key.toLowerCase() === "p")) {
+        e.preventDefault();
+        if (s.switcherOpen) s.closeSwitcher();
+        else {
+          s.closeCommand();
+          s.openSwitcher();
+        }
+      } else if (mod && (e.key === "[" || e.key === "]") && !s.commandOpen && !s.switcherOpen && s.screen !== "canvas") {
+        e.preventDefault();
+        if (e.key === "[") s.back();
+        else s.forward();
+      } else if (mod && e.key === ",") {
+        e.preventDefault();
+        s.openSettings();
       } else if (mod && !e.shiftKey && e.key.toLowerCase() === "z" && !isEditable(e.target) && !s.commandOpen && s.screen !== "canvas") {
         // The canvas keeps its own undo history.
         e.preventDefault();
         void s.undo();
-      } else if (mod && /^[1-5]$/.test(e.key) && !s.commandOpen) {
+      } else if (mod && /^[1-5]$/.test(e.key) && !s.commandOpen && !s.switcherOpen) {
         e.preventDefault();
         s.go((["today", "work", "knowledge", "canvas", "calendar"] as const)[+e.key - 1]);
       }
@@ -88,9 +109,11 @@ export default function App() {
         {screen === "canvas" && <Canvas />}
         {screen === "calendar" && <Calendar />}
         {screen === "agents" && <Agents />}
+        {screen === "settings" && <SettingsScreen />}
       </div>
       <CommandLine />
       {commandOpen && <CommandOverlay />}
+      {switcherOpen && <QuickSwitcher />}
       <Toast />
     </div>
   );

@@ -364,13 +364,13 @@ impl Vault {
                     .filter(|t| !t.trim().is_empty())
                     .ok_or_else(|| CoreError::Invalid("`title` is required to create a note".into()))?;
                 let node_type: NodeType = input.node_type.as_deref().unwrap_or("note").parse().unwrap_or_default();
-                let folder = input.folder.clone().unwrap_or_else(|| match (&input.client, &node_type) {
-                    (Some(c), NodeType::Meeting) => format!("clients/{}/meetings", slugify(c)),
-                    (Some(c), _) => format!("clients/{}", slugify(c)),
-                    (None, NodeType::Meeting) => "meetings".into(),
-                    (None, _) => "notes".into(),
-                });
-                let rel = self.unique_path(&folder, &title, ".md")?;
+                // --- conventions/ux --- folder and file name from the vault's conventions
+                let kind = match node_type {
+                    NodeType::Meeting => "meeting",
+                    NodeType::Task => "task",
+                    _ => "note",
+                };
+                let rel = self.conventional_path(kind, input.client.as_deref().filter(|c| !c.is_empty()), &title, input.folder.as_deref())?;
                 (rel, None, Node::new(Frontmatter::new(title.clone(), node_type), format!("# {title}\n\n")))
             }
         };
@@ -382,7 +382,22 @@ impl Vault {
             fm.node_type = t.parse().unwrap_or_default();
         }
         if let Some(v) = &input.client {
-            fm.client = (!v.is_empty()).then(|| v.clone());
+            // --- conventions/ux --- new notes record the client under the vault's own key
+            let c = self.conventions();
+            let own = c.client_fields.iter().find(|k| k.as_str() != "client" && fm.extra.contains_key(k.as_str())).cloned();
+            match own {
+                Some(k) if !v.is_empty() => {
+                    fm.extra.insert(k, serde_yaml::Value::String(v.clone()));
+                }
+                Some(k) => {
+                    fm.extra.remove(&k);
+                }
+                None if before.is_none() => {
+                    fm.client = None;
+                    c.write_client(fm, Some(v.as_str()));
+                }
+                None => fm.client = (!v.is_empty()).then(|| v.clone()),
+            }
         }
         if let Some(v) = &input.project {
             fm.project = (!v.is_empty()).then(|| v.clone());
@@ -1196,12 +1211,8 @@ impl Vault {
             "vault": {
                 "node_types_in_use": types,
                 "folders": folders,
-                "conventions": {
-                    "client notes": "clients/<client-slug>/",
-                    "tasks": "clients/<client-slug>/tasks/ or tasks/",
-                    "meetings": "clients/<client-slug>/meetings/",
-                    "assets": "assets/"
-                }
+                // --- conventions/ux --- the vault's own rules (.unboundslate/conventions.json)
+                "conventions": self.conventions().describe(self.has_conventions())
             },
             "writing": {
                 "tools": ["write_note", "upsert_task", "quick_capture", "link_nodes", "edit_canvas", "annotate_pdf", "upsert_row"],

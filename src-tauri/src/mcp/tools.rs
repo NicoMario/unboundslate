@@ -648,7 +648,7 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
         "get_vault_overview" => Ok(json!({
             "vault": vault.root().display().to_string(),
             "stats": vault.index.stats()?,
-            "clients": vault.index.clients()?,
+            "clients": vault.clients()?, // --- conventions/ux --- checkbox tasks counted
             "embedding_model": vault.index.embedder_name(),
             "semantic_index": vault.index.embedding_status()?,
             // --- fidelity --- what could not be read as-is (capped; the count is in stats)

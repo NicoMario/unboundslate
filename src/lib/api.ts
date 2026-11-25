@@ -1,6 +1,7 @@
 // Typed bridge to the Rust core (Tauri commands + events).
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Conventions, ConventionsProposal, ConventionsState } from "./conventions"; // --- conventions/ux ---
 
 export interface NodeSummary {
   id: string;
@@ -774,3 +775,57 @@ export interface ImportPreview {
 
 /** Report of `import_run`; `created` (for Undo) and `warnings` are set by the plan-based importers. */
 export type ImportRunReport = ImportReport & { created?: string[]; warnings?: string[] };
+
+// --- conventions/ux ---
+// Vault conventions, checkbox tasks (`- [ ]` lines in notes) and page renames.
+
+/** Where a checkbox task lives (`task.node_type === "checkbox"`, id `cb:<note>:<line>`). */
+export interface CheckboxRef {
+  note_id: string;
+  note_title: string;
+  note_path: string;
+  /** 1-based line in the note body. */
+  line: number;
+  /** The line as written. */
+  text: string;
+}
+
+export interface PrioritizedTask {
+  checkbox?: CheckboxRef | null;
+}
+
+export interface WorkItem {
+  checkbox?: CheckboxRef | null;
+}
+
+export interface CheckboxChange {
+  id: string;
+  path: string;
+  done: boolean;
+  changed: boolean;
+  line_before: string;
+  line_after: string;
+}
+
+export interface RenameResult {
+  node: NodeSummary;
+  from: string;
+  to: string;
+  updated: string[];
+}
+
+export const isCheckbox = (t: { node_type: string; id: string }) => t.node_type === "checkbox" || t.id.startsWith("cb:");
+
+/** The note a checkbox task id points into (`cb:<note>:<line>` → `<note>`). */
+export function checkboxNote(id: string): string | null {
+  const m = /^cb:(.+):(\d+)$/.exec(id);
+  return m ? m[1] : null;
+}
+
+export const conventionsApi = {
+  get: () => invoke<ConventionsState>("get_conventions"),
+  detect: () => invoke<ConventionsProposal>("detect_conventions"),
+  save: (conventions: Conventions) => invoke<ConventionsState>("save_conventions", { conventions }),
+  setCheckbox: (id: string, done: boolean, expect?: string | null) => invoke<CheckboxChange>("set_checkbox", { id, done, expect: expect ?? null }),
+  renameNote: (reference: string, title: string) => invoke<RenameResult>("rename_note", { reference, title }),
+};

@@ -1,10 +1,18 @@
 //! Natural-language quick capture: one sentence → a task.
 //!
 //! `"API-Konzept finalisieren tomorrow 10:00 @Acme #architecture !high 90m"`
-//! becomes a title plus client, due date, estimate, priority and tags. The
-//! rules match the command planner in the UI (`src/lib/planner.ts`); both are
-//! checked against the same cases in `tests/capture-cases.json`. Agents use it
-//! through the `quick_capture` MCP tool, people through the ⌥Space window.
+//! becomes a title plus client, due date, estimate, priority and tags.
+//! German works the same way: `"Angebot für Acme bis Freitag erstellen,
+//! 2 Stunden, hohe Priorität"` or `"Erinnere mich morgen um 10 Uhr an den
+//! Rückruf"`. The rules match the command planner in the UI
+//! (`src/lib/planner.ts`); both are checked against the same cases in
+//! `tests/capture-cases.json`. Agents use it through the `quick_capture` MCP
+//! tool, people through the ⌥Space window.
+//!
+//! `intent` says whether the sentence is clearly a task (an explicit
+//! `task …` / `+ …` / `remind me …`, or a recognised date or known client).
+//! The ⌘K line only offers to create a task when it is; everything else
+//! searches and navigates.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Weekday};
 use once_cell::sync::Lazy;
@@ -31,9 +39,35 @@ pub struct Capture {
     /// Vault path the task would be written to.
     pub path: String,
     pub warnings: Vec<String>,
+    // --- conventions/ux ---
+    /// The sentence started with `task`, `+`, `todo`, `remind me`, `Aufgabe`, …
+    #[serde(default)]
+    pub explicit: bool,
+    /// Clearly a task: explicit, or with a recognised date or known client.
+    #[serde(default)]
+    pub intent: bool,
 }
 
-const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/// Month prefixes (English and German) and their numbers.
+const MONTHS: [(&str, u32); 15] = [
+    ("jan", 1),
+    ("feb", 2),
+    ("mar", 3),
+    ("mär", 3),
+    ("apr", 4),
+    ("may", 5),
+    ("mai", 5),
+    ("jun", 6),
+    ("jul", 7),
+    ("aug", 8),
+    ("sep", 9),
+    ("oct", 10),
+    ("okt", 10),
+    ("nov", 11),
+    ("dec", 12),
+];
+/// German "dez" (December) is matched separately to keep the table short.
+const DEZ: &str = "dez";
 
 fn re(s: &str) -> Regex {
     Regex::new(s).expect("valid capture regex")
@@ -41,26 +75,45 @@ fn re(s: &str) -> Regex {
 
 // Every pattern starts with a whitespace and ends with a `tail` group that is
 // put back, so matching works like the lookaheads of the TypeScript planner.
-static DURATION: Lazy<Regex> =
-    Lazy::new(|| re(r"(?i)\s(?:for\s+)?([0-9]+(?:[.,][0-9]+)?)\s*(h|hrs?|hours?|m|mins?|minutes?)(?P<tail>\s)"));
-static ISO: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*([0-9]{4})-([0-9]{2})-([0-9]{2})(?P<tail>\s)"));
-static DOTTED: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})?(?P<tail>\s)"));
-static DAY_MONTH: Lazy<Regex> = Lazy::new(|| {
-    re(&format!(r"(?i)\s(?:due|by|on)?\s*([0-9]{{1,2}})\s+({})[a-z]*(?P<tail>\s)", MONTHS.join("|")))
+// Words before a date: due, by, on (English), bis, am, zum, ab (German).
+const DUE_WORD: &str = r"(?:(?:due|by|on|bis|am|zum|ab)\s+)?";
+static DURATION: Lazy<Regex> = Lazy::new(|| {
+    re(r"(?i)\s(?:for\s+|für\s+)?([0-9]+(?:[.,][0-9]+)?)\s*(h|hrs?|hours?|std\.?|stunden?|m|mins?|minutes?|minuten)(?P<tail>[\s,;])")
 });
-static RELATIVE: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*(today|tonight|tomorrow|tmrw)(?P<tail>\s)"));
-static IN_N: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*in\s+([0-9]+)\s+(days?|weeks?)(?P<tail>\s)"));
-static NEXT_WEEK: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*next\s+week(?P<tail>\s)"));
-static WEEKDAY: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due|by|on)?\s*(next\s+)?(mon|tue|wed|thu|fri|sat|sun)[a-z]*(?P<tail>\s)"));
-static TIME: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:at\s+)?([01]?[0-9]|2[0-3]):([0-5][0-9])(?P<tail>\s)"));
-static P_HIGH: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!high|!!+|p1)(?P<tail>\s)"));
-static P_MED: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!med|!|p2)(?P<tail>\s)"));
-static P_LOW: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!low|p3)(?P<tail>\s)"));
-static TAG: Lazy<Regex> = Lazy::new(|| re(r"\s#([\p{L}0-9_-]+)(?P<tail>\s)"));
-static AT_CLIENT: Lazy<Regex> = Lazy::new(|| re(r"\s@([\p{L}0-9][\p{L}0-9_-]*)(?P<tail>\s)"));
-static PREFIX: Lazy<Regex> = Lazy::new(|| re(r"(?i)^(?:add|new|create|capture|todo|task)(?:\s+task)?\s*[:\-]?\s+"));
+static ISO: Lazy<Regex> = Lazy::new(|| re(&format!(r"(?i)\s{DUE_WORD}([0-9]{{4}})-([0-9]{{2}})-([0-9]{{2}})(?P<tail>[\s,;])")));
+static DOTTED: Lazy<Regex> = Lazy::new(|| re(&format!(r"(?i)\s{DUE_WORD}([0-9]{{1,2}})\.([0-9]{{1,2}})\.([0-9]{{4}})?(?P<tail>[\s,;])")));
+static DAY_MONTH: Lazy<Regex> = Lazy::new(|| {
+    let names: Vec<&str> = MONTHS.iter().map(|(m, _)| *m).chain([DEZ]).collect();
+    re(&format!(r"(?i)\s{DUE_WORD}([0-9]{{1,2}})\.?\s+({})[\p{{L}}]*\.?(?P<tail>[\s,;])", names.join("|")))
+});
+static RELATIVE: Lazy<Regex> =
+    Lazy::new(|| re(&format!(r"(?i)\s{DUE_WORD}(today|tonight|tomorrow|tmrw|heute|übermorgen|uebermorgen|morgen)(?P<tail>[\s,;])")));
+static IN_N: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:due\s+|bis\s+)?in\s+([0-9]+)\s+(days?|weeks?|tagen?|wochen?)(?P<tail>[\s,;])"));
+static NEXT_WEEK: Lazy<Regex> =
+    Lazy::new(|| re(&format!(r"(?i)\s{DUE_WORD}(?:next\s+week|(?:nächste|naechste|kommende)[nr]?\s+woche)(?P<tail>[\s,;])")));
+static WEEKDAY: Lazy<Regex> = Lazy::new(|| re(&format!(r"(?i)\s{DUE_WORD}(next\s+)?(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday|s|rs|r)?\.?(?P<tail>[\s,;])")));
+static WEEKDAY_DE: Lazy<Regex> = Lazy::new(|| {
+    re(&format!(
+        r"(?i)\s{DUE_WORD}((?:nächste|naechste|kommende)[nr]?\s+)?(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag)s?(?P<tail>[\s,;])"
+    ))
+});
+static TIME: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:(?:at|um|gegen|ab)\s+)?([01]?[0-9]|2[0-3]):([0-5][0-9])(?:\s*uhr)?(?P<tail>[\s,;])"));
+static TIME_WORD: Lazy<Regex> =
+    Lazy::new(|| re(r"(?i)\s(?:(?:at|um|gegen|ab)\s+)?([0-9]{1,2})(?:\.([0-5][0-9]))?\s*(uhr|am|pm)(?P<tail>[\s,;])"));
+static P_HIGH: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!high|!!+|p1|hohe\s+prio(?:rität|ritaet)?|prio(?:rität|ritaet)?\s+hoch|dringend)(?P<tail>[\s,;])"));
+static P_MED: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!med|!|p2|mittlere\s+prio(?:rität|ritaet)?)(?P<tail>[\s,;])"));
+static P_LOW: Lazy<Regex> = Lazy::new(|| re(r"(?i)\s(?:!low|p3|niedrige\s+prio(?:rität|ritaet)?|prio(?:rität|ritaet)?\s+niedrig)(?P<tail>[\s,;])"));
+static TAG: Lazy<Regex> = Lazy::new(|| re(r"\s#([\p{L}0-9_-]+)(?P<tail>[\s,;])"));
+static AT_CLIENT: Lazy<Regex> = Lazy::new(|| re(r"\s@([\p{L}0-9][\p{L}0-9_-]*)(?P<tail>[\s,;])"));
+static PREFIX: Lazy<Regex> = Lazy::new(|| {
+    re(r"(?i)^(?:\+\s*|(?:add|new|create|capture|todo|task|aufgabe|neue\s+aufgabe)(?:\s+task)?\s*[:\-]?\s+|(?:remind\s+me|erinnere\s+mich)(?:\s+(?:to|daran))?\s*,?\s+)")
+});
+static REMIND: Lazy<Regex> = Lazy::new(|| re(r"(?i)^(?:remind\s+me|erinnere\s+mich)\b"));
+static REMIND_REST: Lazy<Regex> = Lazy::new(|| re(r"(?i)^(?:an\s+(?:den|die|das|dem)\s+|an\s+|to\s+|dass\s+)"));
 static SPACES: Lazy<Regex> = Lazy::new(|| re(r"\s+"));
+static COMMAS: Lazy<Regex> = Lazy::new(|| re(r"\s*([,;])(?:\s*[,;])*"));
 static TRAILING: Lazy<Regex> = Lazy::new(|| re(r"[\s,.;:-]+$"));
+static LEADING: Lazy<Regex> = Lazy::new(|| re(r"^[\s,.;:-]+"));
 
 /// Remove the first match of `re` from `rest` if `f` accepts it.
 fn take(rest: &mut String, re: &Regex, f: impl FnOnce(&Captures) -> bool) -> bool {
@@ -84,15 +137,23 @@ fn week_start(d: NaiveDate) -> NaiveDate {
 }
 
 fn weekday_from(prefix: &str) -> Weekday {
-    match prefix.to_ascii_lowercase().as_str() {
-        "mon" => Weekday::Mon,
-        "tue" => Weekday::Tue,
-        "wed" => Weekday::Wed,
-        "thu" => Weekday::Thu,
-        "fri" => Weekday::Fri,
-        "sat" => Weekday::Sat,
+    match prefix.to_lowercase().as_str() {
+        "mon" | "montag" => Weekday::Mon,
+        "tue" | "dienstag" => Weekday::Tue,
+        "wed" | "mittwoch" => Weekday::Wed,
+        "thu" | "donnerstag" => Weekday::Thu,
+        "fri" | "freitag" => Weekday::Fri,
+        "sat" | "samstag" | "sonnabend" => Weekday::Sat,
         _ => Weekday::Sun,
     }
+}
+
+fn month_from(name: &str) -> u32 {
+    let n = name.to_lowercase();
+    if n.starts_with(DEZ) {
+        return 12;
+    }
+    MONTHS.iter().find(|(m, _)| n.starts_with(m)).map_or(1, |(_, i)| *i)
 }
 
 fn capitalize(s: &str) -> String {
@@ -106,15 +167,19 @@ fn capitalize(s: &str) -> String {
 /// Parse a capture sentence. `clients` are the known client names, `scope`
 /// is used when the sentence names no client, `now` is local time.
 pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDateTime) -> Capture {
-    let cleaned = PREFIX.replace(text.trim(), "");
+    let trimmed = text.trim();
+    let explicit = PREFIX.is_match(trimmed);
+    let remind = REMIND.is_match(trimmed);
+    let cleaned = PREFIX.replace(trimmed, "");
     let mut rest = format!(" {cleaned} ");
     let today = now.date();
-    let mut out = Capture::default();
+    let mut out = Capture { explicit, ..Default::default() };
     let mut due: Option<NaiveDate> = None;
 
     take(&mut rest, &DURATION, |m| {
         let v: f64 = m[1].replace(',', ".").parse().unwrap_or(0.0);
-        let hours = m[2].to_ascii_lowercase().starts_with('h');
+        let unit = m[2].to_lowercase();
+        let hours = unit.starts_with('h') || unit.starts_with("st");
         out.duration_minutes = Some((if hours { v * 60.0 } else { v }).round() as u32);
         true
     });
@@ -138,7 +203,7 @@ pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDate
     }
     if due.is_none() {
         take(&mut rest, &DAY_MONTH, |m| {
-            let mi = MONTHS.iter().position(|x| m[2].to_ascii_lowercase().starts_with(x)).unwrap_or(0) as u32 + 1;
+            let mi = month_from(&m[2]);
             let d = m[1].parse().unwrap_or(0);
             let mut date = NaiveDate::from_ymd_opt(today.year(), mi, d);
             if date.is_some_and(|x| x < today) {
@@ -150,15 +215,19 @@ pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDate
     }
     if due.is_none() {
         take(&mut rest, &RELATIVE, |m| {
-            let w = m[1].to_ascii_lowercase();
-            due = Some(if w.starts_with("to") && w != "tomorrow" { today } else { today + Duration::days(1) });
+            let w = m[1].to_lowercase();
+            due = Some(match w.as_str() {
+                "today" | "tonight" | "heute" => today,
+                "übermorgen" | "uebermorgen" => today + Duration::days(2),
+                _ => today + Duration::days(1),
+            });
             true
         });
     }
     if due.is_none() {
         take(&mut rest, &IN_N, |m| {
             let n: i64 = m[1].parse().unwrap_or(0);
-            let days = if m[2].to_ascii_lowercase().starts_with('w') { n * 7 } else { n };
+            let days = if m[2].to_lowercase().starts_with('w') { n * 7 } else { n };
             due = Some(today + Duration::days(days));
             true
         });
@@ -170,23 +239,44 @@ pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDate
         });
     }
     if due.is_none() {
-        take(&mut rest, &WEEKDAY, |m| {
-            let mut d = next_weekday(today, weekday_from(&m[2]));
-            // "next friday" means the one in the coming week, not this week's.
-            if m.get(1).is_some() && week_start(d) == week_start(today) {
-                d += Duration::days(7);
+        for wd in [&*WEEKDAY, &*WEEKDAY_DE] {
+            if due.is_some() {
+                break;
             }
-            due = Some(d);
-            true
-        });
+            take(&mut rest, wd, |m| {
+                let mut d = next_weekday(today, weekday_from(&m[2]));
+                // "next friday" / "nächsten Freitag" means the one in the coming week, not this week's.
+                if m.get(1).is_some() && week_start(d) == week_start(today) {
+                    d += Duration::days(7);
+                }
+                due = Some(d);
+                true
+            });
+        }
     }
-    // A time of day only counts together with a date ("tomorrow 10:00").
+    // A time of day only counts together with a date ("tomorrow 10:00", "morgen um 10 Uhr").
     let mut time: Option<(u32, u32)> = None;
     if due.is_some() {
         take(&mut rest, &TIME, |m| {
             time = Some((m[1].parse().unwrap_or(0), m[2].parse().unwrap_or(0)));
             true
         });
+        if time.is_none() {
+            take(&mut rest, &TIME_WORD, |m| {
+                let mut h: u32 = m[1].parse().unwrap_or(99);
+                let mi: u32 = m.get(2).and_then(|x| x.as_str().parse().ok()).unwrap_or(0);
+                match m[3].to_lowercase().as_str() {
+                    "pm" if h < 12 => h += 12,
+                    "am" if h == 12 => h = 0,
+                    _ => {}
+                }
+                if h > 23 {
+                    return false;
+                }
+                time = Some((h, mi));
+                true
+            });
+        }
     }
     out.due_date = due.map(|d| match time {
         Some((h, mi)) => format!("{}T{h:02}:{mi:02}", d.format("%Y-%m-%d")),
@@ -216,24 +306,25 @@ pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDate
         out.tags.extend(tag);
     }
 
-    // Client: a known name anywhere, or "for X" / "@X" with its first word.
+    // Client: a known name anywhere, or "for X" / "für X" / "bei X" / "@X" with its first word.
     let mut known: Vec<&String> = clients.iter().collect();
     known.sort_by_key(|c| std::cmp::Reverse(c.chars().count()));
     for c in known {
-        let full = re(&format!(r"(?i)\s(?:for\s+|@)?{}(?P<tail>\s|[.,])", regex::escape(c)));
+        let full = re(&format!(r"(?i)\s(?:for\s+|für\s+|fuer\s+|bei\s+|an\s+|@)?{}(?P<tail>\s|[.,;])", regex::escape(c)));
         if take(&mut rest, &full, |_| true) {
             out.client = Some(c.clone());
             break;
         }
         let first = c.split(' ').next().unwrap_or("");
         if first.chars().count() > 2 {
-            let short = re(&format!(r"(?i)\s(?:for\s+|@){}(?P<tail>\s|[.,])", regex::escape(first)));
+            let short = re(&format!(r"(?i)\s(?:for\s+|für\s+|fuer\s+|bei\s+|an\s+|@){}(?P<tail>\s|[.,;])", regex::escape(first)));
             if take(&mut rest, &short, |_| true) {
                 out.client = Some(c.clone());
                 break;
             }
         }
     }
+    let named = out.client.is_some();
     if out.client.is_none() {
         take(&mut rest, &AT_CLIENT, |m| {
             out.unknown_client = Some(m[1].to_string());
@@ -242,7 +333,13 @@ pub fn parse(text: &str, clients: &[String], scope: Option<&str>, now: NaiveDate
     }
 
     let collapsed = SPACES.replace_all(&rest, " ");
-    out.title = capitalize(&TRAILING.replace(collapsed.trim(), ""));
+    let commas = COMMAS.replace_all(collapsed.trim(), "$1");
+    let mut title = LEADING.replace(&TRAILING.replace(&commas, ""), "").to_string();
+    if remind {
+        title = REMIND_REST.replace(&title, "").to_string();
+    }
+    out.title = capitalize(title.trim());
+    out.intent = explicit || due.is_some() || named;
     out.client = out.client.or_else(|| out.unknown_client.clone()).or_else(|| scope.map(str::to_string));
     let folder = match &out.client {
         Some(c) => format!("clients/{}/tasks", slugify(c)),
@@ -281,6 +378,10 @@ impl Vault {
     pub fn parse_capture(&self, text: &str, scope: Option<&str>, now: NaiveDateTime) -> CoreResult<Capture> {
         let clients: Vec<String> = self.index.clients()?.into_iter().map(|c| c.name).filter(|c| c != "(no client)").collect();
         let mut cap = parse(text, &clients, scope, now);
+        // --- conventions/ux --- the path the vault's conventions give
+        if !cap.title.is_empty() {
+            cap.path = self.conventional_path("task", cap.client.as_deref(), &cap.title, None)?;
+        }
         if !cap.title.is_empty() {
             let open: Vec<NodeSummary> = self.index.list(&NodeFilter { limit: Some(10_000), ..Default::default() })?;
             let dup = open.iter().find(|n| {
@@ -335,6 +436,8 @@ mod tests {
         priority: Option<f64>,
         #[serde(default)]
         tags: Vec<String>,
+        #[serde(default)]
+        intent: Option<bool>,
     }
 
     #[derive(Deserialize)]
@@ -356,6 +459,9 @@ mod tests {
             assert_eq!(got.duration_minutes, c.expect.minutes, "minutes of `{}`", c.input);
             assert_eq!(got.priority_score, c.expect.priority, "priority of `{}`", c.input);
             assert_eq!(got.tags, c.expect.tags, "tags of `{}`", c.input);
+            if let Some(i) = c.expect.intent {
+                assert_eq!(got.intent, i, "intent of `{}`", c.input);
+            }
         }
     }
 

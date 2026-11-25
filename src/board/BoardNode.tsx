@@ -370,6 +370,12 @@ function Editor({ initial, onDone, className, single, style }: { initial: string
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
+    // --- conventions/ux --- the pointer-up of the placing click can take the
+    // focus back to the board; take it again on the next frame.
+    const raf = requestAnimationFrame(() => {
+      if (ref.current && document.activeElement !== ref.current) ref.current.focus();
+    });
+    return () => cancelAnimationFrame(raf);
   }, []);
   const commit = () => {
     if (done.current) return;

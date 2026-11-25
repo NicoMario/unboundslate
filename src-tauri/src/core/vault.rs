@@ -180,6 +180,9 @@ pub struct Vault {
     // --- work (Trello/Jira) ---
     /// Events waiting for the automation rules (see core/automation.rs).
     pub(crate) automation: super::automation::AutomationState,
+    // --- conventions/ux ---
+    /// A user's vocabulary (core/conventions.rs), applied when indexing.
+    pub(crate) conventions: std::sync::RwLock<Arc<super::conventions::Conventions>>,
 }
 
 struct Journal {
@@ -243,7 +246,9 @@ impl Vault {
         }
         let index = Index::open(&meta.join("index.sqlite"))?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default() }))
+        // --- conventions/ux ---
+        let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions }))
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -252,7 +257,9 @@ impl Vault {
         std::fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default() }))
+        // --- conventions/ux ---
+        let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions }))
     }
 
     pub fn root(&self) -> &Path {
@@ -498,6 +505,8 @@ impl Vault {
                         node.frontmatter.id = id;
                     }
                 }
+                // --- conventions/ux --- a user's client/status vocabulary, index only
+                self.conventions().apply(&rel, &mut node.frontmatter);
                 // --- work (Trello/Jira) --- what the automation rules compare against
                 let before = if emit { self.index.get_summary_by_path(&rel)?.or(self.index.get_summary(&node.frontmatter.id)?) } else { None };
                 let id = self.index.upsert_markdown(&rel, &node, &hash)?;
@@ -776,7 +785,8 @@ impl Vault {
     pub fn create_note(&self, title: &str, folder: &str, node_type: NodeType, body: &str) -> CoreResult<(String, String)> {
         markdown::ensure_valid_title(title)?;
         let fm = Frontmatter::new(title, node_type);
-        let rel = self.unique_path(folder, title, ".md")?;
+        // --- conventions/ux --- human-readable file names in vaults that use them
+        let rel = self.conventional_path("note", None, title, Some(folder))?;
         let body = if body.is_empty() { format!("# {title}\n\n") } else { body.to_string() };
         let id = self.write_node(&rel, &Node::new(fm, body))?;
         Ok((id, rel))
@@ -784,6 +794,10 @@ impl Vault {
 
     /// Create or update a task node. Only fields that are `Some` are changed.
     pub fn upsert_task(&self, input: TaskInput) -> CoreResult<NodeSummary> {
+        // --- conventions/ux --- a `- [ ]` line in a note (`cb:<note>:<line>`) only ticks
+        if let Some(id) = input.id.as_deref().filter(|i| i.starts_with("cb:")) {
+            return self.upsert_checkbox_task(id, &input);
+        }
         let existing = match input.id.as_deref() {
             Some(r) if !r.trim().is_empty() => Some(self.read_node(r)?),
             _ => None,
@@ -796,13 +810,11 @@ impl Vault {
                     .clone()
                     .filter(|t| !t.trim().is_empty())
                     .ok_or_else(|| CoreError::Invalid("`title` is required to create a task".into()))?;
-                let folder = input.folder.clone().unwrap_or_else(|| match &input.client {
-                    Some(c) => format!("clients/{}/tasks", slugify(c)),
-                    None => "tasks".into(),
-                });
-                let rel = self.unique_path(&folder, &title, ".md")?;
+                // --- conventions/ux --- folder and file name from the vault's conventions
+                let rel = self.conventional_path("task", input.client.as_deref().filter(|c| !c.is_empty()), &title, input.folder.as_deref())?;
                 let mut fm = Frontmatter::new(title.clone(), NodeType::Task);
                 fm.status = Some("todo".into());
+                self.conventions().write_client(&mut fm, input.client.as_deref());
                 (rel, Node::new(fm, format!("# {title}\n\n")))
             }
         };
@@ -814,7 +826,22 @@ impl Vault {
             fm.node_type = t.parse().unwrap_or(NodeType::Task);
         }
         if let Some(v) = input.client {
-            fm.client = (!v.is_empty()).then_some(v);
+            // --- conventions/ux --- keep the vault's own client key (`customer:`) when it has one
+            let key = self.conventions().client_fields.iter().find(|k| k.as_str() != "client" && fm.extra.contains_key(k.as_str())).cloned();
+            match key {
+                Some(k) if !v.is_empty() => {
+                    fm.extra.insert(k, serde_yaml::Value::String(v));
+                }
+                Some(k) => {
+                    fm.extra.remove(&k);
+                    fm.client = None;
+                }
+                None if fm.client.is_none() && !v.is_empty() && self.conventions().write_client_field != "client" => {
+                    let k = self.conventions().write_client_field.clone();
+                    fm.extra.insert(k, serde_yaml::Value::String(v));
+                }
+                None => fm.client = (!v.is_empty()).then_some(v),
+            }
         }
         if let Some(v) = input.project {
             fm.project = (!v.is_empty()).then_some(v);

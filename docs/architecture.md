@@ -59,13 +59,29 @@ sequenceDiagram
     participant I as SQLite index
     participant UI as React UI
     A->>T: tools/call upsert_task {title, client, due_date}
-    T->>V: upsert_task(TaskInput)
+    T->>T: reject unknown arguments; dry_run → diff only
+    T->>V: agent_write: take the vault write lock<br/>(+ .unboundslate/write.lock across processes)
     V->>V: validate frontmatter (dates, score 0–100, GitHub URL)
-    V->>FS: atomic write (temp file + rename)
+    V->>V: path checks: inside the vault after resolving symlinks,<br/>no symlink target, no hidden folder
+    V->>FS: file unchanged since read? unique temp file, fsync, rename
     V->>I: re-index node, links, blocks, embedding
+    V->>V: append to the agent log, release the lock
     V-->>UI: vault-event {indexed}
     FS-->>V: watcher event (hash unchanged → skipped)
-    T-->>A: {created: true, task: {...}}
+    T-->>A: {created: true, task: {...}, logged: {id}}
+```
+
+**Data safety (November 2026).** Every write goes through `Vault::write_file` (or, for binary assets, the same `writelock::atomic_write` helper) and runs under the vault write lock (`core/writelock.rs`). Read-modify-writes (agent tools, undo, editor saves, upserts, automations, moves) hold the lock for their whole duration; the lock is re-entrant, also taken across processes through an advisory lock file, and paired with a hash check against programs that do not take it. Editor saves carry the version they started from and merge or keep a conflict copy instead of overwriting (`core/safe_save.rs`). Details and measurements: [ai-readiness.md](ai-readiness.md#data-safety-for-parallel-agents-editors-and-other-programs-november-2026).
+
+```mermaid
+flowchart LR
+    E["Editor / board / PDF viewer<br/>save(text, base)"] --> L{"write lock"}
+    AG["Agent tool"] --> L
+    S["Sync write step"] --> L
+    L --> C{"disk == base?"}
+    C -- yes --> W["write"]
+    C -- "no, merge clean" --> M["write the merge,<br/>return it to the editor"]
+    C -- "no, same place changed" --> K["disk untouched,<br/>editor version → name (conflict editor date).md"]
 ```
 
 ### Data model
@@ -96,7 +112,8 @@ Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 
 - **Semantic search needs the model.** Without the opt-in model download the hashing embedding is used, which matches words, not meaning (Phase 5, [ai-readiness.md](ai-readiness.md)).
 - **OneNote:** `.one` files are proprietary, so the importer reads exported HTML pages (Graph API page content or export tools) and Markdown exports. A direct Graph API import needs OAuth and is not built yet.
 - **OCR is not built yet.** Ink annotations carry an `ocr_text` field that the Phase 2 OCR pipeline will fill; the demo data sets it by hand.
-- **Security:** the HTTP server binds to 127.0.0.1 only, requires a bearer token, rejects non-local `Origin` headers (DNS rebinding) and offers `--read-only`. Anyone with the token can write tasks into the vault.
+- **Security:** the HTTP server binds to 127.0.0.1 only, requires a bearer token, rejects non-local `Origin` headers (DNS rebinding) and offers `--read-only`. Anyone with the token can write tasks into the vault. Writes never leave the vault (symlinks are resolved) and never touch hidden folders; `import_preview` over MCP only reads inside the vault (November 2026).
+- **One write lock per vault.** Two processes on the same vault (app + `unboundslate-mcp`) are serialized through `.unboundslate/write.lock` (advisory `flock`). The lock file is harmless to delete when no UnboundSlate process runs. Since then the minimum Rust version is 1.89 (`File::lock`).
 - **Duplicate ids** in two files are indexed as `<id>~<hash>` with a warning instead of failing.
 - **Not covered by the spec in Phase 1:** CRDT multi-device sync, E2E encryption and the team wiki (E1.4) are out of scope for Phases 1–5 as described in the build directive.
 
@@ -109,4 +126,5 @@ Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 
 - Mermaid flowchart syntax: https://mermaid.js.org/syntax/flowchart.html
 - Microsoft Graph OneNote page content (HTML, `data-tag="to-do"`): https://learn.microsoft.com/graph/onenote-get-content
 - Reciprocal rank fusion: Cormack, Clarke, Büttcher (2009), *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR.
+- Write lock and atomic writes (November 2026): Rust `std::fs::File` (`lock`, `try_lock`, `sync_all`): https://doc.rust-lang.org/std/fs/struct.File.html, and the macOS manual pages `flock(2)`, `fsync(2)`, `rename(2)`.
 - No YouTube videos or other studies were used.

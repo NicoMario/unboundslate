@@ -9,3 +9,4 @@ src-tauri/gen/schemas/
 # Derived index of any vault opened inside the repo
 .unboundslate/
 *.tsbuildinfo
+.claude/worktrees/

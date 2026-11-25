@@ -161,8 +161,14 @@ mockIPC((cmd, args) => {
       return a.client ? fx.priorities.filter((g: Any) => lower(g.client) === lower(a.client)) : fx.priorities;
     case "time_blocks":
       return blocksFor(a.date ?? "2026-11-25");
-    case "list_nodes":
-      return nodes().filter((n) => !a.filter?.client || lower(n.client) === lower(a.filter.client));
+    case "list_nodes": {
+      // --- performance --- paging like the backend
+      const all = nodes().filter((n) => !a.filter?.client || lower(n.client) === lower(a.filter.client));
+      const from = a.filter?.offset ?? 0;
+      return a.filter?.limit ? all.slice(from, from + a.filter.limit) : all.slice(from);
+    }
+    case "related_nodes":
+      return fx.docs[resolve(a.reference)?.id ?? ""]?.context.related ?? [];
     case "search_nodes":
       return nodes()
         .filter((n) => lower(n.title).includes(lower(a.query)) || lower(fx.docs[n.id]?.context.body).includes(lower(a.query)))

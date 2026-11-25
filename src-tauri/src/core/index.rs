@@ -674,6 +674,11 @@ impl Index {
 
     // --- performance --- scan progress
 
+    /// A scan is about to start on another thread: report it as running already.
+    pub fn scan_queued(&self) {
+        self.progress.running.store(true, Ordering::SeqCst);
+    }
+
     pub fn scan_started(&self, total: usize) {
         let p = &self.progress;
         p.total.store(total, Ordering::Relaxed);
@@ -771,7 +776,7 @@ impl Index {
         } else {
             None
         };
-        let mut sigs: Vec<(i64, Vec<u64>)> = Vec::new();
+        let mut sigs: Vec<(i64, vecindex::Signature)> = Vec::new();
         {
             let mut ins = tx.prepare_cached("INSERT INTO chunks (node_id, ord, text, model, vector) VALUES (?1, ?2, ?3, ?4, ?5)")?;
             let mut ins_sig = tx.prepare_cached("INSERT OR REPLACE INTO chunk_sig (chunk_rowid, node_id, model, sig) VALUES (?1, ?2, ?3, ?4)")?;
@@ -1566,7 +1571,7 @@ impl Index {
             let rowid: i64 = r.get(0)?;
             let node: String = r.get(1)?;
             let sig = vecindex::sig_from_blob(r.get_ref(2)?.as_blob()?);
-            let c = c.get_or_insert_with(|| VecCache::new(model, sig.len() / 2));
+            let c = c.get_or_insert_with(|| VecCache::new(model, sig.bits.len() / 2));
             c.upsert(&node, rowid, &sig);
         }
         *cache = Some(c.unwrap_or_else(|| VecCache::new(model, 0)));
@@ -1593,8 +1598,9 @@ impl Index {
         let candidates = {
             let cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
             let Some(c) = cache.as_ref() else { return Ok(vec![]) };
-            let max_nodes = (limit * 8).max(64);
-            c.candidates(&vecindex::signature(&qv), allowed.as_ref(), 2, max_nodes)
+            // Re-rank the two best passages of this many notes (recall@10 vs. brute force ≥ 0.95, see docs/performance.md).
+            let max_nodes = (limit * 6).clamp(100, 400);
+            c.candidates(&qv, allowed.as_ref(), 2, max_nodes)
         };
         if candidates.is_empty() {
             return Ok(vec![]);

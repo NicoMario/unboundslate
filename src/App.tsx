@@ -32,6 +32,8 @@ export default function App() {
     };
     // An agent changed the vault: say so and make it undoable with ⌘Z.
     const onEvent = (ev: VaultEvent) => {
+      // --- performance --- progress ticks of a running scan do not reload the screens
+      if (ev.kind === "scan_progress") return;
       schedule();
       if (ev.kind === "agent_activity" && !ev.undone) {
         useSlate.getState().pushUndo({ label: ev.summary, undo: async () => void (await api.undoAgentAction(ev.id)) }, `Agent: ${ev.summary}`);

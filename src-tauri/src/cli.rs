@@ -71,6 +71,11 @@ fn init_stderr_logging() {
 
 /// Run the headless MCP server. Blocks until stdin closes (stdio) or forever (HTTP).
 pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
+    // --- performance --- `unboundslate-mcp check …`: correctness and timing report for benchmarks.
+    let args: Vec<String> = args.into_iter().collect();
+    if let Some(pos) = args.iter().position(|a| a == "check") {
+        return run_check(&args[pos + 1..]);
+    }
     let opts = match parse_args(args) {
         Ok(o) => o,
         Err(msg) => {
@@ -103,6 +108,7 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
     // --- performance --- the server answers right away; the initial scan runs
     // in the background (progress: get_vault_overview.indexing, /api/health).
     let scan_vault = vault.clone();
+    vault.index.scan_queued();
     std::thread::spawn(move || {
         let t0 = std::time::Instant::now();
         match scan_vault.full_scan() {
@@ -371,5 +377,155 @@ mod import_tests {
         assert!(!dir.path().join("imported/trello/website-relaunch.md").exists());
         assert_eq!(run_import(args(&[])), 0);
         assert!(dir.path().join("imported/trello/website-relaunch.md").exists());
+    }
+}
+
+// --- performance ---
+pub const CHECK_USAGE: &str = "\
+UnboundSlate index check (benchmarks)
+
+USAGE:
+    unboundslate-mcp check --vault <PATH> [--verify-links] [--incremental <N>] [--recall <N>]
+
+Scans the vault (warm or cold, depending on the index), then prints JSON:
+timings, index counts, work plan / knowledge graph / database counts, and
+optionally
+    --verify-links     link targets compared with the original single-statement SQL resolution
+    --incremental <N>  remove and re-index N notes one by one (the watcher path), then compare
+                       every link target with a full resolution
+    --recall <N>       recall@10 of semantic search against the brute-force search for N queries
+";
+
+fn ms(t: std::time::Instant) -> f64 {
+    (t.elapsed().as_secs_f64() * 10_000.0).round() / 10.0
+}
+
+fn sorted(mut v: Vec<f64>) -> Vec<f64> {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    v
+}
+
+pub fn run_check(args: &[String]) -> i32 {
+    use crate::core::index::{NodeFilter, SearchMode};
+    use serde_json::json;
+    let mut vault_path: Option<PathBuf> = None;
+    let (mut verify, mut incremental, mut recall) = (false, 0usize, 0usize);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--vault" => vault_path = it.next().map(PathBuf::from),
+            "--verify-links" => verify = true,
+            "--incremental" => incremental = it.next().and_then(|v| v.parse().ok()).unwrap_or(50),
+            "--recall" => recall = it.next().and_then(|v| v.parse().ok()).unwrap_or(50),
+            _ => {
+                eprintln!("{CHECK_USAGE}");
+                return 2;
+            }
+        }
+    }
+    let Some(vault_path) = vault_path else {
+        eprintln!("{CHECK_USAGE}");
+        return 2;
+    };
+    let run = || -> crate::core::CoreResult<serde_json::Value> {
+        let t = std::time::Instant::now();
+        let vault = Vault::open(&vault_path)?;
+        let open_ms = ms(t);
+        let t = std::time::Instant::now();
+        let scan = vault.full_scan()?;
+        let scan_ms = ms(t);
+        let stats = vault.index.stats()?;
+        let t = std::time::Instant::now();
+        let work = vault.work_items(None, None)?;
+        let work_ms = ms(t);
+        let t = std::time::Instant::now();
+        let graph = vault.knowledge_graph(None)?;
+        let graph_ms = ms(t);
+        let edges_in_index = vault.index.graph_edges()?.len();
+        let mut databases = Vec::new();
+        for db in vault.list_databases()? {
+            let t = std::time::Instant::now();
+            let r = vault.query_database(&db.id, None, &[], None)?;
+            databases.push(json!({ "rows": r.rows.len(), "ms": ms(t) }));
+        }
+        let t = std::time::Instant::now();
+        let prio: usize = crate::core::priority::client_priorities(&vault, None, usize::MAX, None)?.iter().map(|c| c.open_tasks).sum();
+        let prio_ms = ms(t);
+        let mut out = json!({
+            "open_ms": open_ms,
+            "scan_ms": scan_ms,
+            "scan": { "indexed": scan.indexed, "unchanged": scan.unchanged, "removed": scan.removed, "errors": scan.errors.len() },
+            "stats": stats,
+            "work_items": work.len(), "work_ms": work_ms,
+            "graph_nodes": graph.nodes.len(), "graph_edges": graph.edges.len(), "graph_sampled": graph.sampled,
+            "graph_edges_in_index": edges_in_index, "graph_ms": graph_ms,
+            "databases": databases,
+            "open_tasks_prioritized": prio, "priorities_ms": prio_ms,
+        });
+        if verify {
+            let ours = vault.index.link_targets()?;
+            let t = std::time::Instant::now();
+            vault.index.resolve_all_reference_sql()?;
+            let reference_ms = ms(t);
+            let reference = vault.index.link_targets()?;
+            let diffs = ours.iter().zip(&reference).filter(|(a, b)| a != b).count() + ours.len().abs_diff(reference.len());
+            vault.index.resolve_all()?;
+            out["links_verified"] = json!({ "links": ours.len(), "different_targets": diffs, "reference_sql_ms": reference_ms });
+        }
+        if incremental > 0 {
+            let paths: Vec<String> = vault.index.all_paths()?.into_iter().filter(|p| p.ends_with(".md")).collect();
+            let step = (paths.len() / incremental).max(1);
+            let mut times = Vec::new();
+            for p in paths.iter().step_by(step).take(incremental) {
+                let abs = vault.abs_path(p)?;
+                let t = std::time::Instant::now();
+                vault.index.remove_path(p)?;
+                vault.index_file(&abs)?;
+                times.push(ms(t));
+            }
+            let after = vault.index.link_targets()?;
+            vault.index.resolve_all()?;
+            let full = vault.index.link_targets()?;
+            let diffs = after.iter().zip(&full).filter(|(a, b)| a != b).count() + after.len().abs_diff(full.len());
+            let times = sorted(times);
+            out["incremental"] = json!({
+                "files": times.len(), "links": full.len(), "different_targets_vs_full": diffs,
+                "reindex_ms_p50": times.get(times.len() / 2), "reindex_ms_max": times.last(),
+            });
+        }
+        if recall > 0 {
+            let notes = vault.index.list_all(&NodeFilter { kind: Some("markdown".into()), ..Default::default() })?;
+            let step = (notes.len() / recall).max(1);
+            let (mut hit, mut total, mut times) = (0usize, 0usize, Vec::new());
+            for n in notes.iter().step_by(step).take(recall) {
+                let body = vault.index.body(&n.id)?.unwrap_or_default();
+                let text: String = crate::core::markdown::plain_text(&body).chars().skip(200).take(160).collect();
+                let q = format!("{} {text}", n.title);
+                let exact = vault.index.semantic_exact(&q, 10)?;
+                let t = std::time::Instant::now();
+                let got = vault.index.search(&q, &NodeFilter { limit: Some(10), ..Default::default() }, SearchMode::Semantic)?;
+                times.push(ms(t));
+                let got: std::collections::HashSet<String> = got.into_iter().map(|g| g.id).collect();
+                total += exact.len();
+                hit += exact.iter().filter(|e| got.contains(*e)).count();
+            }
+            let times = sorted(times);
+            out["semantic_recall_at_10"] = json!({
+                "queries": times.len(),
+                "recall": if total == 0 { 1.0 } else { hit as f64 / total as f64 },
+                "ms_p50": times.get(times.len() / 2), "ms_p95": times.get(times.len() * 95 / 100),
+            });
+        }
+        Ok(out)
+    };
+    match run() {
+        Ok(v) => {
+            println!("{v}");
+            0
+        }
+        Err(e) => {
+            eprintln!("check failed: {e}");
+            1
+        }
     }
 }

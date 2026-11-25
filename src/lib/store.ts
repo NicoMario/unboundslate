@@ -123,7 +123,8 @@ export const useSlate = create<SlateState>((set, get) => ({
         api.listClients(),
         api.clientPriorities(scope),
         api.timeBlocks(),
-        api.listNodes({ client: scope, limit: 5000 }),
+        // --- performance --- all nodes in pages (was capped at 5,000)
+        api.listAllNodes({ client: scope }),
         api.workItems(scope),
       ]);
       set({ info, clients, priorities, blocks, nodes, work });

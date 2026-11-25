@@ -433,7 +433,10 @@ impl Vault {
             }
             batch.finish()
         })();
+        let files_ms = self.index.scan_state().elapsed_ms;
+        let t_resolve = std::time::Instant::now();
         let resolved = self.index.end_bulk();
+        tracing::info!("scan: {} files in {files_ms} ms, links resolved in {} ms", report.indexed + report.unchanged, t_resolve.elapsed().as_millis());
         self.index.scan_finished();
         result?;
         resolved?;

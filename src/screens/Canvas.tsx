@@ -35,7 +35,7 @@ export function Canvas() {
   useEffect(() => {
     let alive = true;
     api
-      .listNodes({ limit: 10000 })
+      .listAllNodes() // --- performance --- no 10,000 cap
       .then((all) => alive && setLive(new Map(all.map((n) => [n.id, n]))))
       .catch(() => {});
     return () => {

@@ -29,6 +29,8 @@ export interface NodeFilter {
   tag?: string | null;
   kind?: string | null;
   limit?: number | null;
+  // --- performance --- paging (lists have no silent row cap any more)
+  offset?: number | null;
 }
 
 export type SearchMode = "hybrid" | "fulltext" | "semantic";
@@ -224,6 +226,10 @@ export interface GraphEdge {
 export interface KnowledgeGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  // --- performance --- set when the graph was sampled to `max_nodes`
+  total_nodes?: number;
+  total_edges?: number;
+  sampled?: boolean;
 }
 
 export type AnnotationKind = "highlight" | "ink" | "margin_note" | "text_callout";
@@ -432,6 +438,8 @@ export type VaultEvent =
   | { kind: "indexed"; path: string; id: string; node_type: string }
   | { kind: "removed"; path: string }
   | { kind: "scan_complete"; indexed: number; removed: number; errors: number }
+  // --- performance --- about twice a second while a full scan runs
+  | { kind: "scan_progress"; done: number; total: number; indexed: number }
   | { kind: "error"; path: string; message: string }
   | { kind: "agent_activity"; id: string; summary: string; undone: boolean };
 
@@ -531,6 +539,18 @@ export const api = {
   openDemoVault: () => invoke<AppInfo>("open_demo_vault"),
   rescan: () => invoke("rescan_vault"),
   listNodes: (filter?: NodeFilter) => invoke<NodeSummary[]>("list_nodes", { filter }),
+  // --- performance --- every matching node, fetched in pages of 5,000
+  listAllNodes: async (filter?: NodeFilter) => {
+    const page = 5000;
+    const all: NodeSummary[] = [];
+    for (let offset = 0; ; offset += page) {
+      const rows = await invoke<NodeSummary[]>("list_nodes", { filter: { ...filter, limit: page, offset } });
+      all.push(...rows);
+      if (rows.length < page) return all;
+    }
+  },
+  /** Notes related by meaning (semantic search); loaded after the note itself. */
+  relatedNodes: (reference: string, limit?: number) => invoke<NodeSummary[]>("related_nodes", { reference, limit: limit ?? null }),
   search: (query: string, filter?: NodeFilter, mode?: SearchMode) =>
     invoke<NodeSummary[]>("search_nodes", { query, filter, mode }),
   getNode: (reference: string) => invoke<NodeDocument>("get_node", { reference }),
@@ -558,7 +578,8 @@ export const api = {
   githubSync: () => invoke<SyncReport>("github_sync"),
   noteOutline: (reference: string) => invoke<Outline>("note_outline", { reference }),
   resolveEmbed: (inner: string) => invoke<Transclusion>("resolve_embed", { inner }),
-  knowledgeGraph: (client?: string | null) => invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null }),
+  knowledgeGraph: (client?: string | null, maxNodes?: number) =>
+    invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null, maxNodes: maxNodes ?? null }),
   getAnnotations: (asset: string) => invoke<AnnotationLayer>("get_annotations", { asset }),
   saveAnnotations: (layer: AnnotationLayer) => invoke<SavedAnnotations>("save_annotations", { layer }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>

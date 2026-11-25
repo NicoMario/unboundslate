@@ -409,7 +409,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   useEffect(() => {
     let live = true;
     api
-      .listNodes({ limit: 10000 })
+      .listAllNodes() // --- performance --- no 10,000 cap
       .then((n) => live && setAllNodes(n))
       .catch(() => {});
     return () => {
@@ -562,8 +562,23 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
 
 function Links() {
   const { doc, openDoc, setError, pushUndo } = useSlate();
+  // --- performance --- "Related by meaning" is a semantic search: loaded after the note opens.
+  const docId = doc?.context.node.id;
+  const [related, setRelated] = useState<{ id: string; nodes: NodeSummary[] } | null>(null);
+  useEffect(() => {
+    if (!docId) return;
+    let live = true;
+    api
+      .relatedNodes(docId)
+      .then((nodes) => live && setRelated({ id: docId, nodes }))
+      .catch(() => live && setRelated({ id: docId, nodes: [] }));
+    return () => {
+      live = false;
+    };
+  }, [docId]);
   if (!doc) return <aside className="border-l border-line" />;
   const c = doc.context;
+  const relatedNodes = related && related.id === docId ? related.nodes : (c.related ?? []);
   const sections: { title: string; rows: { key: string; label: string; ref: string; meta: string; linkable?: boolean }[] }[] = [
     {
       title: "Backlinks",
@@ -584,7 +599,7 @@ function Links() {
     },
     {
       title: "Related by meaning",
-      rows: (c.related ?? []).map((n) => ({ key: `r${n.id}`, label: n.title, ref: n.id, meta: n.node_type })),
+      rows: relatedNodes.map((n) => ({ key: `r${n.id}`, label: n.title, ref: n.id, meta: n.node_type })),
     },
   ];
   return (

@@ -107,6 +107,7 @@ fn activate_vault(app: &AppHandle, path: PathBuf) -> CmdResult<Arc<Vault>> {
     });
     vault.set_recognizer(crate::core::ocr::system());
     let scan_vault = vault.clone();
+    vault.index.scan_queued(); // --- performance --- progress is "running" from the first request
     std::thread::spawn(move || {
         if let Err(e) = scan_vault.full_scan() {
             tracing::error!("scan failed: {e}");

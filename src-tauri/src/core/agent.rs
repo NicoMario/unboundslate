@@ -1227,7 +1227,9 @@ impl Vault {
                 "tools": ["write_note", "upsert_task", "quick_capture", "link_nodes", "edit_canvas", "annotate_pdf", "upsert_row"],
                 "dry_run": "every write tool accepts dry_run: true and returns the diff or the resulting topology without writing",
                 "undo": "every write is logged; get_agent_activity lists it and undo_agent_change reverts it. People see the same log in the app under Agents."
-            }
+            },
+            // --- calendar ---
+            "calendar": crate::core::gcal::tools::schema()
         }))
     }
 }

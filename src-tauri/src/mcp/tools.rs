@@ -34,7 +34,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template", "schedule_task"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -52,7 +52,7 @@ pub fn definitions() -> Value {
     });
     search_props.as_object_mut().unwrap().extend(filters.as_object().unwrap().clone());
 
-    json!([
+    let mut defs = json!([
         {
             "name": "search_nodes",
             "title": "Search the vault",
@@ -294,7 +294,12 @@ pub fn definitions() -> Value {
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
-    ])
+    ]);
+    // --- calendar ---
+    if let Some(list) = defs.as_array_mut() {
+        list.extend(crate::core::gcal::tools::definitions());
+    }
+    defs
 }
 
 #[derive(Deserialize)]
@@ -604,6 +609,15 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
         "undo_agent_change" => {
             let a: UndoArgs = args(arguments)?;
             Ok(json!({ "undone": vault.undo_agent_action(&a.id, a.force)? }))
+        }
+        // --- calendar ---
+        n if crate::core::gcal::tools::NAMES.contains(&n) => {
+            let (value, action) = crate::core::gcal::tools::call(vault, n, arguments, agent)?.ok_or_else(|| ToolError::UnknownTool(n.to_string()))?;
+            if crate::core::gcal::tools::WRITE.contains(&n) {
+                logged(value, action)
+            } else {
+                Ok(value)
+            }
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }

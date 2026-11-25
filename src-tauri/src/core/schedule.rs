@@ -1,6 +1,9 @@
-//! Time blocks for one day. Blocks live in the `blocks` frontmatter list of
-//! `type: event` nodes (one note per day, written by hand, by an agent or,
-//! from Phase 5 on, by the Google Calendar sync):
+//! Time blocks for one day. Two sources:
+//!
+//! * event notes (`type: event` with `start` / `end`, one file per event),
+//!   written by the Google Calendar sync, by drag and drop on the Calendar
+//!   screen and by agents (see `gcal/store.rs`);
+//! * the older per-day `blocks` frontmatter list of a `type: event` note:
 //!
 //! ```yaml
 //! blocks:
@@ -29,6 +32,13 @@ pub struct TimeBlock {
     pub gcal_event_id: Option<String>,
     /// Id of the event node that holds this block.
     pub source_id: String,
+    /// `block` (for a task), `event` (a calendar event) or `legacy` (a `blocks:` entry).
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub location: Option<String>,
+    #[serde(default)]
+    pub meet_url: Option<String>,
 }
 
 fn parse_local(s: &str) -> Option<NaiveDateTime> {
@@ -39,8 +49,33 @@ fn parse_local(s: &str) -> Option<NaiveDateTime> {
         .or_else(|| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.naive_local()))
 }
 
-/// All blocks that start on `date`, sorted by start time.
+/// All timed blocks and events that start on `date`, sorted by start time.
+/// All-day events are left out (the Calendar screen shows them separately).
 pub fn blocks_for(vault: &Vault, date: NaiveDate) -> CoreResult<Vec<TimeBlock>> {
+    let mut out = legacy_blocks_for(vault, date)?;
+    for e in vault.calendar_events(date, date)? {
+        if e.all_day || e.kind == "legacy" || e.free || !e.start.starts_with(&date.format("%Y-%m-%d").to_string()) {
+            continue;
+        }
+        out.push(TimeBlock {
+            start: e.start,
+            end: e.end,
+            minutes: e.minutes,
+            title: e.title,
+            task: e.task,
+            gcal_event_id: e.gcal_event_id,
+            source_id: e.id,
+            kind: e.kind,
+            location: e.location,
+            meet_url: e.meet_url,
+        });
+    }
+    out.sort_by(|a, b| a.start.cmp(&b.start));
+    Ok(out)
+}
+
+/// Entries of the per-day `blocks:` lists that start on `date`.
+pub fn legacy_blocks_for(vault: &Vault, date: NaiveDate) -> CoreResult<Vec<TimeBlock>> {
     let events = vault.index.list(&NodeFilter { node_type: Some("event".into()), limit: Some(10_000), ..Default::default() })?;
     let mut out = Vec::new();
     for ev in events {
@@ -69,6 +104,9 @@ pub fn blocks_for(vault: &Vault, date: NaiveDate) -> CoreResult<Vec<TimeBlock>> 
                 task,
                 gcal_event_id: field("gcal_event_id"),
                 source_id: ev.id.clone(),
+                kind: "legacy".into(),
+                location: None,
+                meet_url: None,
             });
         }
     }

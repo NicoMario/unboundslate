@@ -7,6 +7,8 @@ tags:
 - client
 tier: B
 contact: Sam Patel (Head of Support)
+domains:
+- globex.example
 demo: true
 ---
 # Globex Retail

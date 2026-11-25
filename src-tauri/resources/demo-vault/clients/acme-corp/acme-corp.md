@@ -8,6 +8,8 @@ tags:
 tier: A
 contact: Dana Reyes (CTO)
 github_repo: acme/event-platform
+domains:
+- acme.example
 demo: true
 ---
 # Acme Corp

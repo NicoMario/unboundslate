@@ -33,6 +33,10 @@ use crate::semantic::SemanticStatus;
 
 type CmdResult<T> = Result<T, CoreError>;
 
+// --- calendar ---
+#[path = "app_calendar.rs"]
+mod calendar;
+
 pub struct SlateState {
     vault: SharedVault,
     watcher: Mutex<Option<VaultWatcher>>,
@@ -634,6 +638,8 @@ pub fn run() {
             #[cfg(desktop)]
             register_capture_shortcut(app.handle())?;
             start_github_loop(app.handle());
+            // --- calendar ---
+            calendar::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -686,6 +692,21 @@ pub fn run() {
             list_templates,
             create_from_template,
             link_mention,
+            // --- calendar ---
+            calendar::calendar_status,
+            calendar::calendar_save_settings,
+            calendar::calendar_connect,
+            calendar::calendar_disconnect,
+            calendar::calendar_sync,
+            calendar::calendar_events,
+            calendar::calendar_create_block,
+            calendar::calendar_move_event,
+            calendar::calendar_delete_event,
+            calendar::calendar_propose,
+            calendar::calendar_apply_plan,
+            calendar::calendar_undo,
+            calendar::calendar_free_slots,
+            calendar::calendar_meeting_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

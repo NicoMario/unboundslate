@@ -30,7 +30,7 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 notify = "8"
 notify-debouncer-full = "0.5"
 regex = "1"
@@ -68,6 +68,10 @@ chacha20poly1305 = "0.10"
 argon2 = "0.5"
 hmac = "0.12"
 # --- end sync ---
+# --- fidelity ---
+# Obsidian fidelity: NFC matching of names and links, URL-encoded Markdown links.
+unicode-normalization = "0.1"
+percent-encoding = "2"
 # --- import ---
 # Trello, Jira, Miro, Mural, ICS and Notion importers (CSV exports, Notion zip).
 csv = "1"

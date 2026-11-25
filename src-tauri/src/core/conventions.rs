@@ -623,7 +623,11 @@ impl Vault {
         if !p.ignore.is_empty() {
             evidence.push(Evidence {
                 field: "ignore".into(),
-                text: format!("Template folders are not counted: {}", p.ignore.join(", ")),
+                text: {
+                    let shown: Vec<String> = p.ignore.iter().filter(|r| !r.trim_end_matches('/').contains('/')).map(|r| format!("`{r}`")).collect();
+                    let more = p.ignore.len() - shown.len();
+                    format!("Template folders are not counted: {}{}", shown.join(", "), if more > 0 { format!(" and {more} copies inside other folders") } else { String::new() })
+                },
             });
         }
         let mut placeholders = default_placeholders();

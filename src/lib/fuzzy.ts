@@ -90,7 +90,7 @@ export function rank<T extends Candidate>(query: string, items: T[], recent: str
 
 /**
  * The shortest folder suffix that tells pages with the same title apart
- * ("Nordlicht Verwaltung › 05 Meetings"), or the parent folder for unique ones.
+ * ("Nordwind GmbH › 05 Meetings"), or the parent folder for unique ones.
  */
 export function disambiguate<T extends Candidate>(items: T[]): Map<string, string> {
   const byTitle = new Map<string, T[]>();

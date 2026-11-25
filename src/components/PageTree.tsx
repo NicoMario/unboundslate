@@ -310,7 +310,7 @@ export function PageTree({ docs }: { docs: NodeSummary[] }) {
                 style={{ paddingLeft: pad }}
                 className="group flex w-full items-baseline gap-1.5 py-1 pr-1 text-left text-soft hover:text-bone focus-visible:bg-graphite focus-visible:outline-none"
               >
-                <span aria-hidden="true" className="w-3 shrink-0 text-[11px] text-steel">
+                <span aria-hidden="true" className="w-3 shrink-0 text-[12px] text-soft">
                   {r.open ? "▾" : "▸"}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{r.folder.name}</span>

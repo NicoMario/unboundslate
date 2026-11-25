@@ -95,7 +95,7 @@ export function QuickSwitcher() {
                 setCursor((c) => Math.max(0, c - 1));
               }
             }}
-            className="selectable flex-1 bg-transparent text-[18px] font-light text-bone outline-none placeholder:text-steel focus-visible:outline-none"
+            className="focus-line selectable flex-1 bg-transparent text-[18px] font-light text-bone outline-none placeholder:text-steel focus-visible:outline-none"
           />
           <span className="font-mono text-[12px] text-steel">{q ? `${results.length}${results.length === 50 ? "+" : ""}` : "recent"}</span>
         </label>

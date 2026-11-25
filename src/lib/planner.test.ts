@@ -113,19 +113,19 @@ describe("plan", () => {
 
 describe("intent", () => {
   const pages = [
-    { id: "p1", title: "Sicherheitsregeln", path: "Sicherheitsregeln.md" },
+    { id: "p1", title: "Datenschutzregeln", path: "Datenschutzregeln.md" },
     { id: "p2", title: "00 Übersicht", path: "20 Kunden/Nordwind/00 Übersicht.md" },
     { id: "p3", title: "2026-11-22 – Ablage", path: "20 Kunden/Nordwind/05 Meetings/2026-11-22 – Ablage.md" },
   ];
   const c = { ...ctx, pages };
   it("never plans a task for a page title or unknown words", () => {
-    for (const q of ["Sicherheitsregeln", "00 Übersicht", "2026-11-22 – Ablage", "settings sync stuff", "Set up monitoring", "dark mode"])
+    for (const q of ["Datenschutzregeln", "00 Übersicht", "2026-11-22 – Ablage", "settings sync stuff", "Set up monitoring", "dark mode"])
       expect(plan(q, c).kind, q).not.toBe("plan");
-    expect(plan("Sicherheitsregeln", c)).toMatchObject({ kind: "open", query: "Sicherheitsregeln" });
+    expect(plan("Datenschutzregeln", c)).toMatchObject({ kind: "open", query: "Datenschutzregeln" });
   });
   it("plans a task with explicit intent, a date or a known client", () => {
-    expect(plan("+ Sicherheitsregeln", c).kind).toBe("plan");
-    expect(plan("task Sicherheitsregeln prüfen", c).kind).toBe("plan");
+    expect(plan("+ Datenschutzregeln", c).kind).toBe("plan");
+    expect(plan("task Datenschutzregeln prüfen", c).kind).toBe("plan");
     expect(plan("Angebot für Acme bis Freitag erstellen, 2 Stunden", c)).toMatchObject({ kind: "plan", steps: [{ input: { title: "Angebot erstellen", client: "Acme Corp", due_date: "2026-11-27", duration_minutes: 120 } }] });
     expect(plan("Rückruf morgen um 10 Uhr", c)).toMatchObject({ kind: "plan", steps: [{ input: { due_date: "2026-11-26T10:00" } }] });
   });

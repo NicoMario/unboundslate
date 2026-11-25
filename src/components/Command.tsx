@@ -201,7 +201,7 @@ export function CommandOverlay() {
                 setCursor((c) => Math.max(0, c - 1));
               }
             }}
-            className="flex-1 bg-transparent text-[20px] font-light tracking-[-0.01em] text-bone outline-none placeholder:text-steel focus-visible:outline-none"
+            className="focus-line flex-1 bg-transparent text-[20px] font-light tracking-[-0.01em] text-bone outline-none placeholder:text-steel focus-visible:outline-none"
           />
         </label>
 

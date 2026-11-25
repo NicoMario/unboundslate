@@ -203,7 +203,12 @@ function NowPanel({
         {label}
         {node.client && ` · ${node.client}`}
       </div>
-      <h1 className="m-0 max-w-[900px] text-[68px] leading-none font-light tracking-[-0.045em]">{cleanTitle(node.title)}</h1>
+      {/* --- conventions/ux --- action items are sentences: long titles get smaller type */}
+      <h1
+        className={`m-0 max-w-[900px] font-light tracking-[-0.045em] ${cleanTitle(node.title).length > 90 ? "text-[36px] leading-tight" : cleanTitle(node.title).length > 48 ? "text-[48px] leading-[1.05]" : "text-[68px] leading-none"}`}
+      >
+        {cleanTitle(node.title)}
+      </h1>
       <ol className="m-0 flex max-w-[760px] list-none flex-col p-0">
         {reasons.slice(0, 3).map((r, i) => (
           <li

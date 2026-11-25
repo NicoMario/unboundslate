@@ -439,6 +439,7 @@ static INLINE_START: once_cell::sync::Lazy<regex::Regex> =
     once_cell::sync::Lazy::new(|| lazy_re(r"(?:⏳|🛫|\[\s*(?:scheduled|start)\s*::\s*)\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*\]?"));
 static INLINE_DONE: once_cell::sync::Lazy<regex::Regex> =
     once_cell::sync::Lazy::new(|| lazy_re(r"(?:✅|➕|\[\s*(?:completion|created)\s*::\s*)\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*\]?"));
+static INLINE_LINK: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| lazy_re(r"!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]"));
 static INLINE_TAG: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| lazy_re(r"(?:^|\s)#([\p{L}0-9_/-]+)"));
 
 /// Read the due date, start, priority and tags written into a checkbox line
@@ -482,6 +483,13 @@ pub fn parse_inline_task(text: &str) -> InlineTask {
     }
     rest = INLINE_TAG.replace_all(&rest, " ").into_owned();
     rest = rest.replace('🔁', " ");
+    // Readable title: [[path/Note|alias]] → alias or Note, **bold** and `code` marks dropped.
+    rest = INLINE_LINK
+        .replace_all(&rest, |c: &regex::Captures| {
+            c.get(2).map_or_else(|| c[1].rsplit('/').next().unwrap_or(&c[1]).split('#').next().unwrap_or("").to_string(), |a| a.as_str().to_string())
+        })
+        .into_owned();
+    rest = rest.replace("**", "").replace("__", "").replace('`', "");
     let title = rest.split_whitespace().collect::<Vec<_>>().join(" ");
     out.title = title.trim_matches(|c: char| c == ',' || c == ';' || c == '–' || c == '-' || c.is_whitespace()).to_string();
     if out.title.is_empty() {
@@ -759,6 +767,7 @@ mod tests {
         let p = parse_inline_task("Plan ⏳ 2026-11-30 ✅ 2026-11-20");
         assert_eq!((p.title.as_str(), p.start.as_deref()), ("Plan", Some("2026-11-30")));
         assert_eq!(parse_inline_task("Plain item").due, None);
+        assert_eq!(parse_inline_task("**Alex:** read [[20 Clients/Acme/00 Cockpit|the cockpit]] and [[Specs#Scope]] `now`").title, "Alex: read the cockpit and Specs now");
         assert_eq!(parse_checkbox_id("cb:n-abc:12"), Some(("n-abc".into(), 12)));
         assert_eq!(parse_checkbox_id("cb:weird:id:3"), Some(("weird:id".into(), 3)));
         assert_eq!(parse_checkbox_id("n-abc"), None);

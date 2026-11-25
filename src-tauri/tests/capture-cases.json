@@ -25,8 +25,8 @@
     {"input": "Präsentation nächsten Freitag dringend", "now": "2026-11-25T09:40", "expect": {"title": "Präsentation", "due": "2026-12-04", "priority": 90, "intent": true}},
     {"input": "Server prüfen heute 1,5 Std", "now": "2026-11-25T09:40", "expect": {"title": "Server prüfen", "due": "2026-11-25", "minutes": 90, "intent": true}},
     {"input": "Aufgabe: Bericht schreiben", "now": "2026-11-25T09:40", "expect": {"title": "Bericht schreiben", "intent": true}},
-    {"input": "+ Sicherheitsregeln prüfen", "now": "2026-11-25T09:40", "expect": {"title": "Sicherheitsregeln prüfen", "intent": true}},
-    {"input": "Sicherheitsregeln", "now": "2026-11-25T09:40", "expect": {"title": "Sicherheitsregeln", "intent": false}},
+    {"input": "+ Datenschutzregeln prüfen", "now": "2026-11-25T09:40", "expect": {"title": "Datenschutzregeln prüfen", "intent": true}},
+    {"input": "Datenschutzregeln", "now": "2026-11-25T09:40", "expect": {"title": "Datenschutzregeln", "intent": false}},
     {"input": "Set up monitoring", "now": "2026-11-25T09:40", "expect": {"title": "Set up monitoring", "intent": false}},
     {"input": "Remind me to send the invoice friday 9am", "now": "2026-11-25T09:40", "expect": {"title": "Send the invoice", "due": "2026-11-27T09:00", "intent": true}},
     {"input": "Termin bei Globex am Montag um 9:30", "now": "2026-11-25T09:40", "expect": {"title": "Termin", "client": "Globex Retail", "due": "2026-11-30T09:30", "intent": true}}

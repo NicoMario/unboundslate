@@ -4,7 +4,7 @@
 // German statuses, - [ ] action items) onto the core model; the app
 // proposes them from a scan and applies them only after Apply (plan → apply).
 import { useEffect, useMemo, useState } from "react";
-import { conventionsApi, errorMessage } from "../lib/api";
+import { api, conventionsApi, errorMessage, type IndexProblem } from "../lib/api";
 import { calendarApi, type CalendarStatus } from "../lib/calendarApi";
 import { CORE_STATUSES, type Conventions, type ConventionsProposal } from "../lib/conventions";
 import { useSlate } from "../lib/store";
@@ -20,6 +20,7 @@ const TABS = [
   { id: "sync", label: "Sync" },
   { id: "import", label: "Import" },
   { id: "calendar", label: "Calendar" },
+  { id: "health", label: "Vault health" },
 ];
 
 export function SettingsScreen() {
@@ -50,6 +51,7 @@ export function SettingsScreen() {
           </div>
         )}
         {tab === "calendar" && <CalendarTab />}
+        {tab === "health" && <HealthTab />}
       </div>
     </div>
   );
@@ -61,6 +63,44 @@ function CalendarTab() {
     calendarApi.status().then(setStatus).catch(() => setStatus(null));
   }, []);
   return <div className="max-w-[1100px] px-12 py-10">{status ? <CalendarSettings status={status} onChange={setStatus} /> : <p className="text-steel">Loading the calendar settings…</p>}</div>;
+}
+
+/** Files the index could not read as they are (frontmatter, encoding, skipped). */
+function HealthTab() {
+  const { openDoc, info } = useSlate();
+  const [problems, setProblems] = useState<IndexProblem[] | null>(null);
+  useEffect(() => {
+    api.indexProblems().then(setProblems).catch(() => setProblems([]));
+  }, []);
+  const s = info?.stats;
+  return (
+    <div className="flex max-w-[1100px] flex-col gap-8 px-12 py-10">
+      <p className="m-0 max-w-[760px] leading-relaxed text-soft">
+        {s ? `${s.nodes} files indexed, ${s.links} links, ${s.unresolved_links} unresolved. ` : ""}
+        {problems === null ? "Checking…" : problems.length ? `${problems.length} ${problems.length === 1 ? "file was" : "files were"} not read as they are. The files are unchanged; fix them in any editor.` : "Every file was read as it is."}
+      </p>
+      {problems && problems.length > 0 && (
+        <div className="flex flex-col">
+          {problems.map((p, i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,1fr)_110px] gap-6 border-t border-line py-2.5">
+              <span className="flex min-w-0 flex-col gap-1">
+                <button onClick={() => void openDoc(p.path)} title={p.path} className="truncate text-left text-bone hover:text-signal">
+                  {p.path}
+                </button>
+                <span className="text-[13px] text-steel">{p.message}</span>
+              </span>
+              <span className="text-steel">{p.kind}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** `code` in evidence sentences as mono text. */
+function code(text: string) {
+  return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <span key={i} className="font-mono text-[13px] text-bone">{part}</span> : part));
 }
 
 const list = (v: string[]) => v.join(", ");
@@ -166,7 +206,7 @@ function ConventionsView() {
           proposal.evidence.map((ev, i) => (
             <div key={i} className="grid grid-cols-[180px_minmax(0,1fr)] gap-6 border-t border-line py-2.5">
               <span className="font-mono text-[12px] text-steel">{ev.field}</span>
-              <span className="text-soft">{ev.text}</span>
+              <span className="text-soft">{code(ev.text)}</span>
             </div>
           ))
         ) : (

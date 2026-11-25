@@ -35,7 +35,7 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 
 ## ✨ Core Features
 
-> Status markers: ✅ shipped · 🛠️ planned (see [Roadmap](#%EF%B8%8F-roadmap)).
+> Status markers: ✅ shipped · 🛠️ planned (see [Roadmap](#%EF%B8%8F-roadmap)). The full requirement-by-requirement status is in [docs/parity.md](docs/parity.md): UnboundSlate does **not** yet replace any of the tools below completely.
 
 ### 🖥️ One calm interface
 - ✅ **Today · Work · Knowledge · Canvas · Calendar** as one line of navigation, a client scope and a single command line (`⌘K`). Design system v3: hairline grid, Geist type, numbers as telemetry ([docs/ui-shell.md](docs/ui-shell.md)).
@@ -45,8 +45,8 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 ### 🧠 Agent-Native Knowledge Base & PDF Highlight Extraction *(Obsidian + OneNote)*
 - ✅ **Typed Markdown nodes:** CommonMark with strictly typed YAML frontmatter (`id`, `title`, `type`, `client`, `project`, `status`, `priority_score`, `due_date`, `duration_minutes`, `gcal_event_id`, `github_issue_url`, `tags`, `relations`, `block_ids`). Unknown keys survive every round trip.
 - ✅ **Bi-directional links:** `[[WikiLinks]]`, `![[Note#^block-id]]` and `![[Note#Heading]]` transclusions, backlinks, typed relations (`blocks`, `blocked_by`, `parent`) and unlinked mentions.
-- ✅ **Search:** SQLite FTS5 full-text search plus a local embedding index, fused into hybrid ranking.
-- ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and handwritten (OCR) notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed.
+- ✅ **Search:** SQLite FTS5 full-text search plus a local word-hashing index, fused into hybrid ranking. 🛠️ Real semantic search (neural embeddings + `sqlite-vec`).
+- ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and margin notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed. 🛠️ OCR of handwriting.
 - ✅ **Importers:** Obsidian vaults (notes, JSON Canvas boards, attachments) and OneNote exports (HTML pages with notebook/section hierarchy).
 - ✅ **Hybrid block editor:** WYSIWYG on plain Markdown (TipTap) with `/` blocks, `[[` autocomplete (incl. `[[Note#heading` and `^block` ids), live `![[transclusions]]`, callouts, KaTeX math and syntax highlighting. Files round-trip byte for byte ([docs/knowledge.md](docs/knowledge.md)).
 - ✅ **PDF viewer with highlighter, pen and notes:** pdf.js with a non-destructive layer; every mark updates the `## Extracted Highlights & Annotations` block agents read.
@@ -140,12 +140,15 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 
 | Capability | Legacy Stack | UnboundSlate |
 | :--- | :--- | :--- |
-| **Networked Notes & Graph** | Obsidian | ✅ Built-in (Plain Markdown + MCP) |
-| **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlighter, pen & extraction · 🛠️ OCR & audio |
-| **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Interactive canvas, Doc ↔ Canvas, auto-Mermaid |
-| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Five views, critical path, GitHub Issues sync |
-| **2-Way Google Calendar & Time-Blocking** | Motion / Sunsama | 🛠️ Planned (Phase 5) |
-| **AI Agent Readiness** | Fragmented APIs | ✅ Native Local MCP Server + Semantic Graphs |
+| **Networked Notes & Graph** | Obsidian | ◐ Editor, links, transclusion, graph · 🛠️ semantic search, outliner, live queries, templates, sync |
+| **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen & extraction · 🛠️ OCR, images, audio, notebooks, iPad |
+| **Databases & Wiki** | Notion / Confluence | 🛠️ Typed columns, formulas, comments, history, permissions |
+| **Infinite Whiteboard & Workshops** | Mural / Miro | ◐ Interactive canvas, Doc ↔ Canvas, auto-Mermaid · 🛠️ real-time collaboration, reactions |
+| **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ◐ Five views, critical path, issue sync · 🛠️ PRs, recurrence, automations, custom columns, importers |
+| **2-Way Google Calendar & Time-Blocking** | Google Calendar | 🛠️ Planned |
+| **AI Agent Readiness** | Fragmented APIs | ◐ Local MCP server, canvas topology, PDF highlights · 🛠️ agent writes with undo, semantic search, OCR |
+
+◐ = core built, gaps listed in [docs/parity.md](docs/parity.md).
 
 ---
 
@@ -171,7 +174,10 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] Doc ↔ Canvas (`doc_board`, `card_to_doc`), live section and block cards
   - [x] Present, timer, voting, private mode
   - [ ] Real-time collaboration (CRDT), Follow-me mode
-- [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.
+- [ ] **Phase 5 – AI readiness:** agent write tools with audit log and undo, machine-readable schema, real semantic search (`sqlite-vec` + local model), OCR for handwriting ([docs/parity.md](docs/parity.md))
+- [ ] **Phase 6 – Closing the Epic 1–3 gaps:** database view (typed columns, formulas, rollups), outliner folding, live queries, templates, recurrence, triggers, pull requests, importers (Trello, Jira, Miro, ICS)
+- [ ] **Phase 7 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions, meeting notes
+- [ ] **Phase 8 – Multi-device sync:** CRDT, end-to-end encryption, WebDAV / S3 / Git backends, real-time boards
 
 ---
 

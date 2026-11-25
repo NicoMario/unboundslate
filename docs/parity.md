@@ -1,0 +1,150 @@
+# Parity: specification vs. build
+
+This is the binding backlog. Every requirement of the specification ([lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)) is listed with its honest status. A tool counts as *replaceable* only when all of its rows are ✅.
+
+Legend: ✅ built and tested · ◐ partly built (what is missing is named) · ✗ missing
+
+## Before
+
+Until Phase 4 the README marked whole areas as shipped ("Obsidian ✅ Built-in", "handwritten (OCR) notes") although large parts of each epic were missing: OCR existed only as an empty data field, the "semantic" search used a hashing embedding without any understanding of meaning, agents could write only tasks, and there was no sync, team wiki, database view, recurrence, automation or importer beyond Obsidian and OneNote. A review against the specification on 2026-11-25 showed the gap; this file replaces the optimistic view.
+
+## Now
+
+```mermaid
+flowchart LR
+    s1["1 · Honest backlog<br/>(this file, README)"] --> s2["2 · AI readiness<br/>agent writes + undo, real embeddings,<br/>schema, OCR"]
+    s2 --> s3["3 · Close Epic 1–3 gaps<br/>database view, outliner, queries,<br/>templates, recurrence, triggers, PRs, importers"]
+    s3 --> s4["4 · Epic 4<br/>Google Calendar"]
+    s4 --> s5["5 · Multi-device sync<br/>CRDT, E2E, backends"]
+```
+
+### Foundations (spec section 1)
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| 1.1 | Markdown + strictly typed YAML frontmatter | ✅ | `core/node.rs`, unknown keys kept |
+| 1.1 | `.canvas.json` with topology and Mermaid | ✅ | `core/canvas.rs` |
+| 1.1 | `/assets` with non-destructive overlays | ✅ | `*.annotations.json` next to the asset |
+| 1.2 | One object, many views, all update together | ◐ | Board, outline, Gantt, table, canvas cards and GitHub update from the file; the calendar time block does not (Epic 4) |
+| 1.3 | MCP server stdio + SSE, REST, CLI | ✅ | `src/mcp`, `cli.rs` |
+| 1.3 | Agent tools for reading | ✅ | `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `list_client_priorities`, `get_work_plan`, `get_vault_overview` |
+| 1.3 | Agents can change everything they can read | ✗ | Only `upsert_task` and `quick_capture` write. Missing: notes, relations, canvas, annotations; an audit log and undo for agent writes; a machine-readable schema |
+| 1.4 | CRDT multi-device sync | ✗ | |
+| 1.4 | Sync backends: E2E cloud, WebDAV, S3, Git, self-hosted | ✗ | |
+
+### Epic 1: Knowledge (Obsidian, OneNote, Confluence)
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| E1.1 | WYSIWYG live preview, full Markdown compatibility | ✅ | TipTap, byte-exact round trip |
+| E1.1 | Block ids and `![[Note#^id]]` live transclusion | ✅ | |
+| E1.1 | Callouts, LaTeX, syntax highlighting | ✅ | lowlight "common" set (~35 languages, not 150+) |
+| E1.1 | Foldable outliner lists | ✗ | |
+| E1.1 | Live database queries with a visual filter UI (Dataview) | ✗ | |
+| E1.2 | Wiki links with autocomplete | ✅ | |
+| E1.2 | Unlinked mentions | ◐ | Listed; one-click linking is missing |
+| E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
+| E1.2 | Graph time-lapse | ✗ | |
+| E1.2 | Full-text search < 50 ms at 50 000 files | ◐ | FTS5 built; never measured at that size |
+| E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✗ | The hashing embedding matches words, not meaning |
+| E1.3 | Highlighter, pen, note on PDFs, separate layer | ✅ | |
+| E1.3 | Annotation of images and screenshots | ◐ | Data model and agent output support images; the viewer opens PDFs only |
+| E1.3 | Drag & drop of PDFs and images into a note | ✗ | |
+| E1.3 | Text callouts on the page | ◐ | Notes are anchored to a point; free text boxes are missing |
+| E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
+| E1.3 | OCR of handwriting into that section | ✗ | `ocr_text` field exists, nothing fills it |
+| E1.3 | Notebook → section group → section → page → subpage | ◐ | The OneNote importer keeps the hierarchy as folders; there is no notebook navigation |
+| E1.3 | Free text containers anywhere on a page | ✗ | |
+| E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |
+| E1.3 | Time-synced audio recordings | ✗ | |
+| E1.4 | Team spaces, roles and permissions | ✗ | |
+| E1.4 | Inline comments | ✗ | |
+| E1.4 | Version history with visual diff | ✗ | Undo and trash only |
+| E1.4 | Page status draft / in review / verified | ◐ | `status: verified` is shown; no workflow |
+| E1.4 | Templates with `{{date}}`, `{{client}}`, `{{assignee}}` | ✗ | |
+
+### Epic 2: Canvas (Mural)
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| E2.1 | One-click toggle Doc ↔ Canvas on the same data | ◐ | "Open as canvas" creates a linked board; the toggle is not inside the page |
+| E2.1 | Headings to frames, cards back into the document | ✅ | `core/board.rs` |
+| E2.2 | Stickies in colours and sizes | ✅ | |
+| E2.2 | Author shown on stickies | ◐ | Field shown, not filled automatically |
+| E2.2 | Emoji reactions, tagging | ✗ | |
+| E2.2 | Automatic clustering by colour, tag or frame | ◐ | Clusters exist in the topology for agents; no clustering action |
+| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | |
+| E2.2 | Frames as slides, outline | ✅ | |
+| E2.2 | Follow-me mode | ✗ | Needs real-time collaboration |
+| E2.2 | Timer | ✅ | |
+| E2.2 | Anonymous voting with evaluation | ◐ | Dot voting and ranking; not anonymous per person |
+| E2.2 | Private mode, revealed at once | ✅ | |
+| E2.3 | Semantic topology, Mermaid, MCP export | ✅ | |
+| E2.4 | Live notes and tasks on the board | ✅ | |
+| E2.4 | GitHub issues, PDF pages, web previews on the board | ◐ | Issues as task cards; PDF pages and web previews are missing |
+| E2.x | Real-time multi-user editing | ✗ | |
+
+### Epic 3: Work (Jira, Linear, Trello, GitHub)
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| E3.1 | `client` on every node, global client switcher | ✅ | |
+| E3.1 | Weighted priority score, cross-client matrix | ✅ | |
+| E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ◐ | Columns are the fixed status set |
+| E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ◐ | No story points field |
+| E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
+| E3.2 | Gantt milestones | ✗ | |
+| E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Fixed columns, filters and saved views; no custom columns or formulas; rollups only in the outline |
+| E3.2 | My Day with tasks, due items and today's calendar | ◐ | Calendar events are missing until Epic 4 |
+| E3.3 | GitHub issues two-way (title, body, labels, assignee, milestone) | ✅ | |
+| E3.3 | Linked pull-request status | ✗ | |
+| E3.3 | Create issues from local tasks, comments | ✗ | |
+| E3.3 | GitHub App | ✗ | Personal access token only |
+| E3.4 | ⌥Space with natural language | ✅ | |
+| E3.4 | Recurrence (calendar and completion based) | ✗ | |
+| E3.4 | No-code trigger rules | ✗ | |
+
+### Epic 4: Calendar
+
+| ID | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| E4.1 | OAuth 2.0 PKCE, Keychain, push notifications, `syncToken` | ✗ | |
+| E4.1 | Several accounts and calendars | ✗ | |
+| E4.1 | Field parity, offline queue, conflicts | ✗ | |
+| E4.2 | Drag & drop time-blocking | ✗ | The calendar is a read-only day view of local time blocks |
+| E4.2 | Smart schedule | ✗ | |
+| E4.3 | Meeting notes from events, checkboxes become tasks | ✗ | |
+
+### Non-functional requirements
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Cold start < 800 ms, note switch < 30 ms, RAM < 250 MB | ◐ | Not measured |
+| 60 FPS with 3 000+ canvas elements | ✅ | Panning measured in WebKit |
+| 25 000+ file vaults | ◐ | Not measured |
+| Apple Silicon build, Keychain, global shortcut | ✅ | |
+| Trackpad gestures | ✅ | Pinch and two-finger pan on the canvas |
+| iOS / iPadOS companion | ✗ | |
+| Offline first | ◐ | Everything runs offline; there is no queue because there is no sync yet |
+| E2E encryption for sync | ✗ | |
+| No telemetry | ✅ | |
+| Importers: Obsidian | ✅ | |
+| Importers: OneNote incl. handwriting and PDFs | ◐ | HTML export with hierarchy and attachments; no handwriting, no Graph API |
+| Importers: Mural / Miro, Jira / Trello, ICS | ✗ | |
+| Signed and notarised app | ✗ | |
+
+### Tools outside the specification
+
+The user also named Notion and AFFiNE. Replacing Notion additionally needs databases with typed properties, relations, rollups and formulas, linked database views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). Replacing AFFiNE needs the in-page Doc ↔ Canvas toggle and real-time collaboration (rows E2.1, E2.x).
+
+## Watch out for
+
+- This file is updated with every phase. A row turns ✅ only when it is built, tested and documented.
+- "Not measured" rows stay ◐ until a reproducible measurement is in the docs.
+- Most UI checks so far ran in the browser preview with mocked IPC. Rows that depend on the desktop shell (shortcut window, Keychain, file watcher) were tested in the real app only briefly.
+
+## Sources
+
+- The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
+- The code in this repository as of commit `32d98d3`.
+- No external studies, videos or web pages were used for this review.

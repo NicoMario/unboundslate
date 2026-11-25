@@ -69,6 +69,74 @@ pub struct WorkItem {
     pub days_until_due: Option<i64>,
     pub schedule: Option<Schedule>,
     pub assignee: Option<String>,
+    // --- work (Trello/Jira) ---
+    #[serde(flatten)]
+    pub card: CardInfo,
+}
+
+/// What a Trello/Jira-style card shows besides the core fields.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CardInfo {
+    /// `story_points` from the frontmatter.
+    pub story_points: Option<f64>,
+    /// Checked and total `- [ ]` items in the body.
+    pub checklist: Option<ChecklistCount>,
+    /// Vault path of the first image embedded in the body.
+    pub cover: Option<String>,
+    /// `repeat:` rule of a recurring task.
+    pub repeat: Option<String>,
+    /// `type: milestone` or `milestone: true`: zero length on the Gantt.
+    pub milestone: bool,
+    /// Pull requests referencing the linked GitHub issue.
+    pub github_prs: Vec<super::github::PullRef>,
+    /// Scalar frontmatter values (board columns by any key).
+    pub fields: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChecklistCount {
+    pub done: u32,
+    pub total: u32,
+}
+
+/// Whether a node is a milestone (`milestone: "Pilot"` is a GitHub milestone title, not this).
+pub fn is_milestone(node_type: &str, fm: &serde_json::Value) -> bool {
+    node_type == "milestone" || fm.get("milestone").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+fn is_image(f: &str) -> bool {
+    let f = f.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg"].iter().any(|e| f.split(['?', '#']).next().unwrap_or("").ends_with(e))
+}
+
+/// First image embedded in a body: `![[shot.png]]` or `![alt](assets/shot.png)` (local files only).
+pub fn first_image(body: &str) -> Option<String> {
+    let mut best: Option<(usize, String)> = None;
+    if let Some(l) = super::markdown::extract_wikilinks(body).into_iter().find(|l| l.embed && is_image(&l.target)) {
+        let pos = body.find(&format!("![[{}", l.target)).unwrap_or(usize::MAX);
+        best = Some((pos, l.target));
+    }
+    let mut rest = body;
+    let mut offset = 0;
+    while let Some(i) = rest.find("![") {
+        let after = &rest[i + 2..];
+        let close = if after.starts_with('[') { None } else { after.find("](").filter(|c| !after[..*c].contains('\n')) };
+        if let Some(close) = close {
+            let target = &after[close + 2..];
+            if let Some(end) = target.find(')') {
+                let url = target[..end].split_whitespace().next().unwrap_or("").trim_matches(['<', '>']);
+                if is_image(url) && !url.contains("://") {
+                    if best.as_ref().is_none_or(|(p, _)| offset + i < *p) {
+                        best = Some((offset + i, url.to_string()));
+                    }
+                    break;
+                }
+            }
+        }
+        offset += i + 2;
+        rest = &rest[i + 2..];
+    }
+    best.map(|(_, t)| t)
 }
 
 /// Input of the scheduler: one open task.
@@ -119,7 +187,8 @@ pub fn schedule(tasks: &[PlanTask], today: NaiveDate) -> HashMap<String, Schedul
     let mut ef: HashMap<&str, NaiveDate> = HashMap::new();
     for id in order.iter().chain(cyclic.iter()) {
         let t = by_id[id];
-        let mut start = t.start.unwrap_or(today);
+        // A milestone (0 days) is a point at the end of its day.
+        let mut start = t.start.unwrap_or(today) + Duration::days(i64::from(t.days == 0));
         for p in &t.after {
             if let Some(f) = ef.get(p.as_str()) {
                 start = start.max(*f);
@@ -155,7 +224,7 @@ pub fn schedule(tasks: &[PlanTask], today: NaiveDate) -> HashMap<String, Schedul
             (
                 t.id.clone(),
                 Schedule {
-                    start: es[id].format("%Y-%m-%d").to_string(),
+                    start: (es[id] - Duration::days(i64::from(t.days == 0))).format("%Y-%m-%d").to_string(),
                     end: (ef[id] - Duration::days(1)).format("%Y-%m-%d").to_string(),
                     days: t.days,
                     slack,
@@ -177,7 +246,7 @@ impl Vault {
             .index
             .list(&NodeFilter { client: client.map(str::to_string), limit: Some(10_000), ..Default::default() })?
             .into_iter()
-            .filter(|n| n.kind == "markdown" && WORK_TYPES.contains(&n.node_type.as_str()))
+            .filter(|n| n.kind == "markdown" && (WORK_TYPES.contains(&n.node_type.as_str()) || n.node_type == "milestone"))
             .collect();
         let tiers: BTreeMap<String, Option<String>> =
             self.index.clients()?.into_iter().map(|c| (c.name.to_lowercase(), c.tier)).collect();
@@ -217,10 +286,14 @@ impl Vault {
 
         let mut starts: HashMap<String, Option<String>> = HashMap::new();
         let mut assignees: HashMap<String, Option<String>> = HashMap::new();
+        let mut cards: HashMap<String, CardInfo> = HashMap::new();
+        let checks = self.index.checkbox_counts()?;
         for n in &nodes {
             let fm = self.index.frontmatter_json(&n.id)?.unwrap_or_default();
             starts.insert(n.id.clone(), fm.get("start_date").and_then(|v| v.as_str()).map(str::to_string));
             assignees.insert(n.id.clone(), fm.get("assignee").and_then(|v| v.as_str()).map(str::to_string));
+            // --- work (Trello/Jira) ---
+            cards.insert(n.id.clone(), self.card_info(n, &fm, &checks));
         }
 
         let plan: Vec<PlanTask> = nodes
@@ -230,7 +303,7 @@ impl Vault {
                 id: n.id.clone(),
                 start: starts[&n.id].as_deref().and_then(|s| s.parse::<DueDate>().ok()).map(|d| d.date()),
                 due: n.due_date.as_deref().and_then(|s| s.parse::<DueDate>().ok()).map(|d| d.date()),
-                days: days_for(n.duration_minutes),
+                days: if cards[&n.id].milestone { 0 } else { days_for(n.duration_minutes) },
                 after: blocked_by.get(&n.id).cloned().unwrap_or_default(),
             })
             .collect();
@@ -248,6 +321,7 @@ impl Vault {
                 WorkItem {
                     start_date: starts.remove(&n.id).flatten(),
                     assignee: assignees.remove(&n.id).flatten(),
+                    card: cards.remove(&n.id).unwrap_or_default(),
                     parent: parent.get(&n.id).cloned(),
                     schedule: if done { None } else { sched.remove(&n.id) },
                     effective_score: if done { 0.0 } else { score },
@@ -262,6 +336,35 @@ impl Vault {
             .collect();
         out.sort_by(|a, b| a.done.cmp(&b.done).then(b.effective_score.total_cmp(&a.effective_score)));
         Ok(out)
+    }
+}
+
+// --- work (Trello/Jira) ---
+impl Vault {
+    fn card_info(&self, n: &NodeSummary, fm: &serde_json::Value, checks: &HashMap<String, (u32, u32)>) -> CardInfo {
+        let cover = self.index.body(&n.id).ok().flatten().and_then(|b| first_image(&b)).and_then(|f| {
+            if f.contains('/') {
+                // Relative to the note's folder, else to the vault root.
+                let folder = n.path.rsplit_once('/').map_or("", |(d, _)| d);
+                let rel = if folder.is_empty() { f.clone() } else { format!("{folder}/{f}") };
+                [rel, f.trim_start_matches('/').to_string()].into_iter().find(|p| self.abs_path(p).is_ok_and(|a| a.exists()))
+            } else {
+                self.index.resolve(&f).ok().flatten().map(|a| a.path)
+            }
+        });
+        let fields = fm
+            .as_object()
+            .map(|o| o.iter().filter(|(k, v)| !matches!(k.as_str(), "id" | "title") && (v.is_string() || v.is_number() || v.is_boolean())).map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        CardInfo {
+            story_points: fm.get("story_points").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))).filter(|p| p.is_finite() && *p >= 0.0),
+            checklist: checks.get(&n.id).map(|(done, total)| ChecklistCount { done: *done, total: *total }),
+            cover,
+            repeat: fm.get("repeat").and_then(|v| v.as_str()).map(str::to_string).filter(|r| !r.trim().is_empty()),
+            milestone: is_milestone(&n.node_type, fm),
+            github_prs: fm.get("github_prs").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
+            fields,
+        }
     }
 }
 
@@ -320,6 +423,36 @@ mod tests {
         let s = schedule(&[a, t("x", 1, None, &["y"]), t("y", 1, None, &["x"])], today);
         assert_eq!(s["a"].start, "2026-12-01");
         assert!(s["x"].cycle && s["y"].cycle);
+    }
+
+    // --- work (Trello/Jira) ---
+    #[test]
+    fn milestones_are_points_on_the_critical_path() {
+        let today = d("2026-11-25");
+        // a(2) → m (milestone) → b(1); the milestone sits at the end of a.
+        let mut m = t("m", 0, Some("2026-11-26"), &["a"]);
+        m.days = 0;
+        let s = schedule(&[t("a", 2, None, &[]), m, t("b", 1, None, &["m"])], today);
+        assert_eq!((s["m"].start.as_str(), s["m"].end.as_str()), ("2026-11-26", "2026-11-26"));
+        assert_eq!(s["m"].days, 0);
+        assert!(s["m"].critical && !s["m"].late);
+        assert_eq!(s["b"].start, "2026-11-27");
+        // Due a day earlier: late.
+        let mut m2 = t("m", 0, Some("2026-11-25"), &["a"]);
+        m2.days = 0;
+        assert!(schedule(&[t("a", 2, None, &[]), m2], today)["m"].late);
+        // Without blockers it sits on its start (or today) and has slack to the plan end.
+        let alone = schedule(&[t("x", 3, None, &[]), t("solo", 0, None, &[])], today);
+        assert_eq!(alone["solo"].start, "2026-11-25");
+        assert_eq!(alone["solo"].slack, 2);
+    }
+
+    #[test]
+    fn covers_from_embeds_and_markdown_images() {
+        assert_eq!(first_image("Text ![[map.svg]] and ![x](a/b.png)").as_deref(), Some("map.svg"));
+        assert_eq!(first_image("![x](assets/b.png \"t\") ![[map.svg]]").as_deref(), Some("assets/b.png"));
+        assert_eq!(first_image("![x](https://example.com/a.png) ![[doc.pdf]]"), None);
+        assert_eq!(first_image("no images"), None);
     }
 
     #[test]

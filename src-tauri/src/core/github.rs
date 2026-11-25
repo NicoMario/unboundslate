@@ -62,6 +62,126 @@ pub trait GithubApi {
     /// Issues (not pull requests) updated since `since` (ISO-8601), all states.
     fn list_issues(&self, repo: &str, since: Option<&str>) -> CoreResult<Vec<Issue>>;
     fn update_issue(&self, repo: &str, number: u64, patch: &IssuePatch) -> CoreResult<Issue>;
+    // --- work (Trello/Jira) ---
+    /// Pull requests that reference the issue (open, merged or closed).
+    fn linked_pull_requests(&self, _repo: &str, _number: u64) -> CoreResult<Vec<PullRef>> {
+        Ok(vec![])
+    }
+    /// Comments on the issue, oldest first.
+    fn issue_comments(&self, _repo: &str, _number: u64) -> CoreResult<Vec<IssueComment>> {
+        Ok(vec![])
+    }
+    fn create_issue(&self, _repo: &str, _issue: &NewIssue) -> CoreResult<Issue> {
+        Err(CoreError::Invalid("this GitHub connection cannot create issues".into()))
+    }
+}
+
+// --- work (Trello/Jira) ---
+/// A pull request linked to an issue, as stored in the task's `github_prs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRef {
+    pub number: u64,
+    pub title: String,
+    /// `open`, `merged` or `closed` (closed without merging).
+    pub state: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueComment {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewIssue {
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+}
+
+/// Heading of the section the sync keeps the issue comments in.
+pub const COMMENTS_HEADING: &str = "GitHub comments";
+
+/// The body without the section under `heading` (any level), byte for byte otherwise.
+pub fn remove_section(body: &str, heading: &str) -> String {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let level_of = |l: &str| {
+        let t = l.trim_end();
+        let h = t.chars().take_while(|c| *c == '#').count();
+        ((1..=6).contains(&h) && t[h..].starts_with(' ')).then(|| (h, t[h..].trim().to_string()))
+    };
+    let mut fence = false;
+    let mut start = None;
+    let mut end = lines.len();
+    for (i, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        if let Some((lvl, text)) = level_of(l) {
+            match start {
+                None if text.eq_ignore_ascii_case(heading) => start = Some((i, lvl)),
+                Some((_, sl)) if lvl <= sl => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    let Some((s, _)) = start else { return body.to_string() };
+    let mut out: String = lines[..s].concat();
+    let rest: String = lines[end..].concat();
+    if rest.is_empty() {
+        let trimmed = out.trim_end().len();
+        out.truncate(trimmed);
+        if !out.is_empty() {
+            out.push('\n');
+        }
+    }
+    out + &rest
+}
+
+/// Markdown of the comments section (without its heading).
+pub fn comments_markdown(comments: &[IssueComment]) -> String {
+    comments
+        .iter()
+        .map(|c| {
+            let quoted: Vec<String> = c.body.trim().lines().map(|l| if l.trim().is_empty() { ">".to_string() } else { format!("> {l}") }).collect();
+            format!("**{}** · {} · [comment]({})\n\n{}", c.author, c.created_at.get(..10).unwrap_or(&c.created_at), c.url, quoted.join("\n"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn with_comments(body: &str, comments: &[IssueComment]) -> String {
+    if comments.is_empty() {
+        return remove_section(body, COMMENTS_HEADING);
+    }
+    super::agent::replace_section(body, COMMENTS_HEADING, &comments_markdown(comments))
+}
+
+fn prs_of(fm: &Frontmatter) -> Vec<PullRef> {
+    fm.extra.get("github_prs").and_then(|v| serde_yaml::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+/// The mapped repository a local task belongs to (client, then project).
+pub fn repo_for<'a>(cfg: &'a GithubConfig, client: Option<&str>, project: Option<&str>) -> Option<&'a RepoMapping> {
+    let eq = |a: &Option<String>, b: Option<&str>| a.as_deref().map(str::to_lowercase) == b.map(str::to_lowercase);
+    let same_client: Vec<&RepoMapping> = cfg.repos.iter().filter(|m| eq(&m.client, client)).collect();
+    same_client.iter().find(|m| project.is_some() && eq(&m.project, project)).copied().or_else(|| (same_client.len() == 1).then(|| same_client[0]))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -274,6 +394,8 @@ impl Vault {
                     if local_title_moved && extra_str(fm, "github_title") != Some(issue.title.as_str()) {
                         report.conflicts.push(format!("#{}: title changed on both sides; GitHub's title kept", issue.number));
                     }
+                    // --- work (Trello/Jira) ---
+                    let closed_remotely = take_state && issue.state == "closed" && synced_state == "open";
                     apply_remote(fm, issue, take_state);
                     remember(fm, issue);
                     if local_moved && local_state == "closed" && issue.state == "open" {
@@ -282,6 +404,9 @@ impl Vault {
                     }
                     self.write_node(&summary.path, &node)?;
                     report.updated.push(summary.path.clone());
+                    if closed_remotely {
+                        self.push_automation_event(&summary.id, super::automation::EventKind::IssueClosed);
+                    }
                     if !(local_moved && local_state == "closed") {
                         touched_remotely.insert(issue.number);
                     }
@@ -316,7 +441,98 @@ impl Vault {
             self.write_node(&summary.path, &node)?;
             report.pushed.push(format!("#{number} {}", issue.title));
         }
+        // --- work (Trello/Jira) ---
+        self.sync_prs_and_comments(api, m, since, &remote, report)?;
         Ok(())
+    }
+
+    /// Linked pull requests and comments of the issues that changed since
+    /// the last sync (plus issues with an open pull request, until it is
+    /// merged or closed). A newly merged PR is an automation event (not on a
+    /// repository's first sync).
+    fn sync_prs_and_comments(&self, api: &dyn GithubApi, m: &RepoMapping, since: Option<&str>, remote: &[Issue], report: &mut SyncReport) -> CoreResult<()> {
+        let fresh: std::collections::HashSet<u64> = remote.iter().map(|i| i.number).collect();
+        for (number, summary) in self.linked_tasks(&m.repo)? {
+            let (_, mut node) = self.read_node(&summary.id)?;
+            let old = prs_of(&node.frontmatter);
+            if !fresh.contains(&number) && !old.iter().any(|p| p.state == "open") {
+                continue;
+            }
+            let prs = api.linked_pull_requests(&m.repo, number)?;
+            let mut changed = false;
+            let mut merged = Vec::new();
+            if prs != old {
+                for p in prs.iter().filter(|p| p.state == "merged") {
+                    if !old.iter().any(|o| o.number == p.number && o.state == "merged") {
+                        merged.push(p.number);
+                    }
+                }
+                if prs.is_empty() {
+                    node.frontmatter.extra.remove("github_prs");
+                } else {
+                    node.frontmatter.extra.insert("github_prs".into(), serde_yaml::to_value(&prs)?);
+                }
+                changed = true;
+            }
+            if fresh.contains(&number) {
+                let comments = api.issue_comments(&m.repo, number)?;
+                let body = with_comments(&node.body, &comments);
+                if body != node.body {
+                    node.body = body;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.write_node(&summary.path, &node)?;
+                if !report.updated.contains(&summary.path) && !report.created.contains(&summary.path) {
+                    report.updated.push(summary.path.clone());
+                }
+            }
+            if since.is_some() {
+                for n in merged {
+                    self.push_automation_event(&summary.id, super::automation::EventKind::PrMerged { number: n });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Create a GitHub issue for a local task in its mapped repository (or
+    /// `repo`) and link the task to it.
+    pub fn github_create_issue(&self, api: &dyn GithubApi, reference: &str, repo: Option<&str>) -> CoreResult<NodeSummary> {
+        let (summary, mut node) = self.read_node(reference)?;
+        if let Some(url) = &node.frontmatter.github_issue_url {
+            return Err(CoreError::Invalid(format!("“{}” is already linked to {url}", summary.title)));
+        }
+        let cfg = self.github_config()?;
+        let mapping = match repo.filter(|r| !r.trim().is_empty()) {
+            Some(r) => cfg
+                .repos
+                .iter()
+                .find(|m| m.repo.eq_ignore_ascii_case(r.trim()))
+                .ok_or_else(|| CoreError::Invalid(format!("`{r}` is not a mapped repository (Agents → GitHub)")))?,
+            None => repo_for(&cfg, node.frontmatter.client.as_deref(), node.frontmatter.project.as_deref())
+                .ok_or_else(|| CoreError::Invalid(format!("no repository is mapped to {}", node.frontmatter.client.as_deref().unwrap_or("tasks without a client"))))?,
+        };
+        let fm = &node.frontmatter;
+        let mut body = remove_section(&node.body, COMMENTS_HEADING);
+        if let Some(first) = body.lines().next() {
+            if first.starts_with("# ") && first.trim_start_matches('#').trim() == fm.title {
+                body = body[first.len()..].trim_start().to_string();
+            }
+        }
+        let new = NewIssue {
+            title: fm.title.clone(),
+            body: Some(body.trim().to_string()).filter(|b| !b.is_empty()),
+            labels: fm.normalized_tags(),
+            assignees: extra_str(fm, "assignee").map(|a| vec![a.to_string()]).unwrap_or_default(),
+        };
+        let issue = api.create_issue(&mapping.repo, &new)?;
+        let fm = &mut node.frontmatter;
+        fm.github_issue_url = Some(issue.html_url.clone());
+        remember(fm, &issue);
+        let id = self.write_node(&summary.path, &node)?;
+        self.index.get_summary(&id)?.ok_or(CoreError::NotFound(id))
     }
 }
 
@@ -443,6 +659,83 @@ impl GithubApi for RestApi {
             .map_err(http_err)?;
         Ok(raw.into())
     }
+
+    // --- work (Trello/Jira) ---
+    fn linked_pull_requests(&self, repo: &str, number: u64) -> CoreResult<Vec<PullRef>> {
+        let mut out: Vec<PullRef> = Vec::new();
+        for page in 1..=5 {
+            let events: Vec<serde_json::Value> = self
+                .get(&format!("{}/repos/{repo}/issues/{number}/timeline", self.base))
+                .query("per_page", "100")
+                .query("page", page.to_string())
+                .call()
+                .map_err(http_err)?
+                .body_mut()
+                .read_json()
+                .map_err(http_err)?;
+            let n = events.len();
+            for e in events.iter().filter(|e| e["event"] == "cross-referenced") {
+                let src = &e["source"]["issue"];
+                if !src["pull_request"].is_object() {
+                    continue;
+                }
+                let merged = !src["pull_request"]["merged_at"].is_null();
+                let state = if merged { "merged" } else { src["state"].as_str().unwrap_or("open") };
+                let url = src["html_url"].as_str().unwrap_or_default().to_string();
+                if url.is_empty() || out.iter().any(|p| p.url == url) {
+                    continue;
+                }
+                out.push(PullRef { number: src["number"].as_u64().unwrap_or(0), title: src["title"].as_str().unwrap_or_default().to_string(), state: state.into(), url });
+            }
+            if n < 100 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    fn issue_comments(&self, repo: &str, number: u64) -> CoreResult<Vec<IssueComment>> {
+        let mut out = Vec::new();
+        for page in 1..=5 {
+            let raw: Vec<serde_json::Value> = self
+                .get(&format!("{}/repos/{repo}/issues/{number}/comments", self.base))
+                .query("per_page", "100")
+                .query("page", page.to_string())
+                .call()
+                .map_err(http_err)?
+                .body_mut()
+                .read_json()
+                .map_err(http_err)?;
+            let n = raw.len();
+            out.extend(raw.iter().map(|c| IssueComment {
+                id: c["id"].as_u64().unwrap_or(0),
+                author: c["user"]["login"].as_str().unwrap_or("ghost").to_string(),
+                body: c["body"].as_str().unwrap_or_default().to_string(),
+                created_at: c["created_at"].as_str().unwrap_or_default().to_string(),
+                url: c["html_url"].as_str().unwrap_or_default().to_string(),
+            }));
+            if n < 100 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    fn create_issue(&self, repo: &str, issue: &NewIssue) -> CoreResult<Issue> {
+        let raw: RawIssue = self
+            .agent
+            .post(&format!("{}/repos/{repo}/issues", self.base))
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "UnboundSlate")
+            .send_json(issue)
+            .map_err(http_err)?
+            .body_mut()
+            .read_json()
+            .map_err(http_err)?;
+        Ok(raw.into())
+    }
 }
 
 #[cfg(test)]
@@ -455,6 +748,10 @@ mod tests {
         issues: RefCell<Vec<Issue>>,
         patches: RefCell<Vec<(u64, IssuePatch)>>,
         clock: RefCell<u32>,
+        // --- work (Trello/Jira) ---
+        prs: RefCell<HashMap<u64, Vec<PullRef>>>,
+        comments: RefCell<HashMap<u64, Vec<IssueComment>>>,
+        created: RefCell<Vec<NewIssue>>,
     }
 
     impl Fake {
@@ -500,6 +797,31 @@ mod tests {
                 }
             });
             Ok(self.issues.borrow().iter().find(|i| i.number == number).unwrap().clone())
+        }
+        // --- work (Trello/Jira) ---
+        fn linked_pull_requests(&self, _repo: &str, number: u64) -> CoreResult<Vec<PullRef>> {
+            Ok(self.prs.borrow().get(&number).cloned().unwrap_or_default())
+        }
+        fn issue_comments(&self, _repo: &str, number: u64) -> CoreResult<Vec<IssueComment>> {
+            Ok(self.comments.borrow().get(&number).cloned().unwrap_or_default())
+        }
+        fn create_issue(&self, _repo: &str, issue: &NewIssue) -> CoreResult<Issue> {
+            self.created.borrow_mut().push(issue.clone());
+            let number = 900 + self.created.borrow().len() as u64;
+            let at = self.tick();
+            let i = Issue {
+                number,
+                title: issue.title.clone(),
+                body: issue.body.clone(),
+                state: "open".into(),
+                labels: issue.labels.clone(),
+                assignee: issue.assignees.first().cloned(),
+                milestone: None,
+                html_url: format!("https://github.com/acme/api/issues/{number}"),
+                updated_at: at,
+            };
+            self.issues.borrow_mut().push(i.clone());
+            Ok(i)
         }
     }
 
@@ -598,6 +920,102 @@ mod tests {
         assert!(r.pushed.iter().any(|p| p.contains("#10")), "{r:?}");
         assert_eq!(gh.issues.borrow()[0].state, "closed");
         assert_eq!(task(&v, 10).0.status.as_deref(), Some("done"));
+    }
+
+    // --- work (Trello/Jira) ---
+    fn pr(number: u64, state: &str) -> PullRef {
+        PullRef { number, title: format!("PR {number}"), state: state.into(), url: format!("https://github.com/acme/api/pull/{number}") }
+    }
+
+    fn at(h: u32, m: u32) -> chrono::NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 11, 25).unwrap().and_hms_opt(h, m, 0).unwrap()
+    }
+
+    fn rule(name: &str, trigger: crate::core::automation::Trigger, action: crate::core::automation::Action) -> crate::core::automation::Rule {
+        crate::core::automation::Rule { id: String::new(), name: name.into(), enabled: true, trigger, conditions: Default::default(), actions: vec![action] }
+    }
+
+    #[test]
+    fn pull_requests_and_comments_follow_the_issue() {
+        use crate::core::automation::{Action, Trigger};
+        let (_d, v, gh) = setup();
+        gh.add(11, "Retry queue", "open", &[]);
+        gh.prs.borrow_mut().insert(11, vec![pr(20, "open")]);
+        gh.comments.borrow_mut().insert(
+            11,
+            vec![IssueComment { id: 1, author: "dana".into(), body: "Looks good.\nShip it".into(), created_at: "2026-11-25T10:00:00Z".into(), url: "https://github.com/acme/api/issues/11#issuecomment-1".into() }],
+        );
+        v.github_sync(&gh, "2026-11-25T10:05:00Z").unwrap();
+        let (_, n) = task(&v, 11);
+        assert_eq!(prs_of(&n.frontmatter), vec![pr(20, "open")]);
+        assert!(n.body.contains("## GitHub comments\n\n**dana** · 2026-11-25"), "{}", n.body);
+        assert!(n.body.contains("> Looks good.\n> Ship it"));
+        v.run_automations(at(10, 6));
+
+        // A rule "PR merged → done"; the PR is merged without touching the issue,
+        // which is still polled because its PR was open.
+        v.upsert_automation(rule("Merged means done", Trigger::PrMerged, Action::SetStatus { value: "done".into() })).unwrap();
+        gh.prs.borrow_mut().insert(11, vec![pr(20, "merged")]);
+        let r = v.github_sync(&gh, "2026-11-25T10:30:00Z").unwrap();
+        assert!(r.updated.iter().any(|p| p.contains("gh-11")), "{r:?}");
+        assert_eq!(prs_of(&task(&v, 11).1.frontmatter)[0].state, "merged");
+        let runs = v.run_automations(at(10, 31));
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(task(&v, 11).0.status.as_deref(), Some("done"));
+        // Merged PRs are no longer polled.
+        gh.prs.borrow_mut().insert(11, vec![]);
+        v.github_sync(&gh, "2026-11-25T11:00:00Z").unwrap();
+        assert_eq!(prs_of(&task(&v, 11).1.frontmatter)[0].state, "merged");
+    }
+
+    #[test]
+    fn issue_closed_on_github_is_an_event() {
+        use crate::core::automation::{Action, Trigger};
+        let (_d, v, gh) = setup();
+        gh.add(12, "Docs", "open", &[]);
+        v.github_sync(&gh, "2026-11-25T10:05:00Z").unwrap();
+        v.run_automations(at(10, 6));
+        v.upsert_automation(rule("Closed issues get a tag", Trigger::IssueClosed, Action::AddTag { value: "closed-upstream".into() })).unwrap();
+        gh.edit(12, |i| i.state = "closed".into());
+        v.github_sync(&gh, "2026-11-25T10:30:00Z").unwrap();
+        let runs = v.run_automations(at(10, 31));
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert!(task(&v, 12).0.tags.contains(&"closed-upstream".to_string()));
+    }
+
+    #[test]
+    fn local_task_becomes_an_issue() {
+        let (_d, v, gh) = setup();
+        let t = v
+            .upsert_task(crate::core::vault::TaskInput {
+                title: Some("Add audit log".into()),
+                client: Some("Acme Corp".into()),
+                tags: Some(vec!["backend".into()]),
+                append: Some("Every write is recorded.".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let linked = v.github_create_issue(&gh, &t.id, None).unwrap();
+        assert_eq!(linked.github_issue_url.as_deref(), Some("https://github.com/acme/api/issues/901"));
+        let sent = gh.created.borrow()[0].clone();
+        assert_eq!(sent.title, "Add audit log");
+        assert_eq!(sent.labels, vec!["backend"]);
+        assert_eq!(sent.body.as_deref(), Some("Every write is recorded."));
+        assert!(v.github_create_issue(&gh, &t.id, None).is_err(), "already linked");
+        // In sync afterwards: nothing to push or create.
+        let r = v.github_sync(&gh, "2026-11-25T10:30:00Z").unwrap();
+        assert!(r.pushed.is_empty() && r.created.is_empty(), "{r:?}");
+        let orphan = v.upsert_task(crate::core::vault::TaskInput { title: Some("No client".into()), ..Default::default() }).unwrap();
+        assert!(v.github_create_issue(&gh, &orphan.id, None).is_err());
+        assert!(v.github_create_issue(&gh, &orphan.id, Some("acme/api")).is_ok());
+    }
+
+    #[test]
+    fn sections_are_removed_exactly() {
+        let body = "# T\n\nText\n\n## GitHub comments\n\n> hi\n\n## Notes\n\nmine\n";
+        assert_eq!(remove_section(body, "GitHub comments"), "# T\n\nText\n\n## Notes\n\nmine\n");
+        assert_eq!(remove_section("# T\n\n## GitHub comments\n\n> x\n", "GitHub comments"), "# T\n");
+        assert_eq!(remove_section("no section\n", "GitHub comments"), "no section\n");
     }
 
     #[test]

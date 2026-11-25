@@ -34,7 +34,11 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template"];
+pub const WRITE_TOOLS: &[&str] = &[
+    "upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template",
+    // --- work (Trello/Jira) ---
+    "upsert_automation",
+];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -112,7 +116,10 @@ pub fn definitions() -> Value {
                 }, "required": ["type", "target"]}},
                 "body": {"type": "string", "description": "Replaces the Markdown body"},
                 "append": {"type": "string", "description": "Appended to the Markdown body"},
-                "folder": {"type": "string", "description": "Vault folder for new tasks"}
+                "folder": {"type": "string", "description": "Vault folder for new tasks"},
+                // --- work (Trello/Jira) ---
+                "story_points": {"type": "number", "minimum": -1, "maximum": 1000, "description": "Story points; -1 clears them"},
+                "repeat": {"type": "string", "description": "Recurrence: every 2 weeks, every monday, every mon, thu, monthly on 1, yearly, after completion 3 days (empty string clears). When the task is set to done the next occurrence is created."}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -293,6 +300,39 @@ pub fn definitions() -> Value {
             "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, and the vault location. A good first call.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        // --- work (Trello/Jira) ---
+        {
+            "name": "list_automations",
+            "title": "List automation rules",
+            "description": "The no-code automation rules of this vault (.unboundslate/automations.json): trigger (status_changed {to?}, task_created, due_passed, pr_merged, issue_closed), conditions (client, tag, type) and actions, plus the most recent rule runs with their agent-log ids (undo them with undo_agent_change).",
+            "inputSchema": {"type": "object", "properties": {
+                "runs": {"type": "integer", "minimum": 0, "maximum": 100, "default": 10, "description": "How many recent runs to include"}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "upsert_automation",
+            "title": "Create, change or delete an automation rule",
+            "description": "Create a rule (omit id), replace one (same id) or delete it (remove: true). Rules run when a work item changes: e.g. {name: \"Merged means done\", trigger: {kind: \"pr_merged\"}, actions: [{kind: \"set_status\", value: \"done\"}]}. Actions: set_status {value}, set_field {field, value}, add_tag {value}, move_to_folder {folder}, create_from_template {template, title? with {{task}}}, append_checklist {text}. Every rule run is logged as agent \"Automation: <name>\" and undoable. This change is logged and undoable too.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "enabled": {"type": "boolean", "default": true},
+                "trigger": {"type": "object", "properties": {
+                    "kind": {"type": "string", "enum": ["status_changed", "task_created", "due_passed", "pr_merged", "issue_closed"]},
+                    "to": {"type": "string", "description": "status_changed only: the new status"}
+                }, "required": ["kind"]},
+                "conditions": {"type": "object", "properties": {
+                    "client": {"type": "string"}, "tag": {"type": "string"}, "type": {"type": "string"}
+                }},
+                "actions": {"type": "array", "items": {"type": "object", "properties": {
+                    "kind": {"type": "string", "enum": ["set_status", "set_field", "add_tag", "move_to_folder", "create_from_template", "append_checklist"]},
+                    "value": {}, "field": {"type": "string"}, "folder": {"type": "string"}, "template": {"type": "string"}, "title": {"type": "string"}, "text": {"type": "string"}
+                }, "required": ["kind"]}},
+                "remove": {"type": "boolean", "default": false, "description": "Delete the rule with this id"}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         }
     ])
 }
@@ -604,6 +644,35 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
         "undo_agent_change" => {
             let a: UndoArgs = args(arguments)?;
             Ok(json!({ "undone": vault.undo_agent_action(&a.id, a.force)? }))
+        }
+        // --- work (Trello/Jira) ---
+        "list_automations" => {
+            let runs = arguments.get("runs").and_then(|v| v.as_u64()).unwrap_or(10).min(100) as usize;
+            Ok(json!({ "rules": vault.automations()?.rules, "recent_runs": vault.automation_runs(runs) }))
+        }
+        "upsert_automation" => {
+            let remove = arguments.get("remove").and_then(|v| v.as_bool()).unwrap_or(false);
+            if remove {
+                let id = arguments.get("id").and_then(|v| v.as_str()).ok_or_else(|| ToolError::InvalidArguments("`remove` needs `id`".into()))?.to_string();
+                let (rule, action) = vault.agent_write("upsert_automation", agent, || {
+                    let r = vault.delete_automation(&id)?;
+                    let s = format!("Deleted automation “{}”", r.name);
+                    Ok((r, s))
+                })?;
+                return logged(json!({ "removed": true, "rule": rule }), action);
+            }
+            let mut v = arguments.clone();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("remove");
+            }
+            let rule: crate::core::automation::Rule = args(&v)?;
+            let created = rule.id.trim().is_empty();
+            let (rule, action) = vault.agent_write("upsert_automation", agent, || {
+                let r = vault.upsert_automation(rule)?;
+                let s = format!("{} automation “{}”", if created { "Created" } else { "Updated" }, r.name);
+                Ok((r, s))
+            })?;
+            logged(json!({ "created": created, "rule": rule }), action)
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }

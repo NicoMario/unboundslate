@@ -28,6 +28,10 @@ pub mod templates;
 pub mod vault;
 pub mod watcher;
 pub mod work;
+// --- work (Trello/Jira) ---
+pub mod automation;
+pub mod checklist;
+pub mod recurrence;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="240" viewBox="0 0 640 240">
+  <rect width="640" height="240" fill="#0C0E11"/>
+  <g stroke="#23272E" stroke-width="1">
+    <path d="M0 60H640M0 120H640M0 180H640M160 0V240M320 0V240M480 0V240"/>
+  </g>
+  <g fill="none" stroke="#8A919C" stroke-width="1">
+    <path d="M250 70l40-18 46 10 30 26-8 34 22 30-34 30-52-4-28-26-30 6-14-36z"/>
+  </g>
+  <circle cx="318" cy="118" r="5" fill="#38BDF8"/>
+  <circle cx="318" cy="118" r="14" fill="none" stroke="#38BDF8" stroke-width="1"/>
+  <text x="340" y="114" fill="#F2F3F5" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="300">eu-central-1</text>
+  <text x="340" y="134" fill="#8A919C" font-family="Helvetica, Arial, sans-serif" font-size="12">Frankfurt · 3 zones</text>
+</svg>

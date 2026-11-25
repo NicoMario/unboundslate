@@ -13,6 +13,8 @@ tags:
 relations:
 - type: parent
   target: Event Platform MVP
+story_points: 2
+assignee: dana
 demo: true
 ---
 # Latency test plan

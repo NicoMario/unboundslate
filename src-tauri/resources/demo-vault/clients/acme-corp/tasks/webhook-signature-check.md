@@ -14,6 +14,7 @@ tags:
 relations:
 - type: parent
   target: GH-142 Webhook ingestion pipeline
+story_points: 3
 demo: true
 ---
 # Verify webhook signatures

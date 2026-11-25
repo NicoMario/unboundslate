@@ -14,6 +14,27 @@ use super::vault::{classify, FileKind, Vault};
 
 pub struct VaultWatcher {
     _debouncer: Debouncer<notify::RecommendedWatcher, RecommendedCache>,
+    // --- work (Trello/Jira) ---
+    /// Stops the periodic automation pass (due dates) when the watcher goes.
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for VaultWatcher {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Seconds between automation passes without file changes (due dates).
+const AUTOMATION_TICK_SECS: u64 = 300;
+
+fn run_automations(vault: &Vault) {
+    for r in vault.run_automations(chrono::Local::now().naive_local()) {
+        match &r.error {
+            Some(e) => tracing::warn!("automation {}: {e}", r.rule),
+            None => tracing::info!("automation: {}", r.summary),
+        }
+    }
 }
 
 impl VaultWatcher {
@@ -38,6 +59,8 @@ impl VaultWatcher {
                     for path in paths {
                         handle_path(&handler_vault, path);
                     }
+                    // --- work (Trello/Jira) --- rules react to what was just indexed
+                    run_automations(&handler_vault);
                 }
                 Err(errors) => {
                     for e in errors {
@@ -50,7 +73,24 @@ impl VaultWatcher {
         debouncer
             .watch(vault.root(), RecursiveMode::Recursive)
             .map_err(|e| CoreError::Invalid(format!("cannot watch {}: {e}", vault.root().display())))?;
-        Ok(Self { _debouncer: debouncer })
+        // --- work (Trello/Jira) ---
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (flag, weak) = (stop.clone(), Arc::downgrade(&vault));
+        std::thread::spawn(move || {
+            let mut waited = 0;
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(1));
+                waited += 1;
+                if waited >= AUTOMATION_TICK_SECS {
+                    waited = 0;
+                    match weak.upgrade() {
+                        Some(v) => run_automations(&v),
+                        None => break,
+                    }
+                }
+            }
+        });
+        Ok(Self { _debouncer: debouncer, stop })
     }
 }
 

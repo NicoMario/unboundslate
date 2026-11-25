@@ -7,5 +7,9 @@ fn main() {
     if args.first().map(String::as_str) == Some("mcp") {
         std::process::exit(unboundslate_lib::cli::run_mcp(args));
     }
+    // `unboundslate import --format trello --source board.json --dest boards`
+    if args.first().map(String::as_str) == Some("import") {
+        std::process::exit(unboundslate_lib::cli::run_import(args));
+    }
     unboundslate_lib::run();
 }

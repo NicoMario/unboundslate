@@ -1,0 +1,28 @@
+{
+  "mural": { "id": "workspace1.1700000000000", "title": "Sprint retro" },
+  "value": [
+    { "id": "0-1700000000001", "type": "area", "title": "Went well", "x": 0, "y": 0, "width": 600, "height": 500, "layout": "free", "showTitle": true,
+      "style": { "backgroundColor": "#E8F5E9FF", "borderColor": "#9AE6B4FF", "borderStyle": "solid", "borderWidth": 2 } },
+    { "id": "0-1700000000002", "type": "area", "title": "To improve", "x": 700, "y": 0, "width": 600, "height": 500, "layout": "free", "showTitle": true,
+      "style": { "backgroundColor": "#FFF3E0FF" } },
+    { "id": "0-1700000000003", "type": "sticky note", "shape": "rectangle", "parentId": "0-1700000000001", "x": 40, "y": 80, "width": 138, "height": 138,
+      "text": "Deploys were calm", "htmlText": "<p>Deploys were <b>calm</b></p>", "style": { "backgroundColor": "#9AE6B4FF" },
+      "createdBy": { "id": "u1", "firstName": "Ana", "lastName": "Example" } },
+    { "id": "0-1700000000004", "type": "sticky note", "shape": "circle", "parentId": "0-1700000000001", "x": 220, "y": 80, "width": 138, "height": 138,
+      "text": "Pairing on the API", "style": { "backgroundColor": "#FCFE7DFF" }, "hidden": false },
+    { "id": "0-1700000000005", "type": "sticky note", "shape": "rectangle", "parentId": "0-1700000000002", "x": 40, "y": 80, "width": 138, "height": 138,
+      "text": "Too many meetings", "style": { "backgroundColor": "#FF9A9AFF" }, "rotation": 8 },
+    { "id": "0-1700000000006", "type": "shape", "shape": "diamond", "x": 1400, "y": 100, "width": 160, "height": 120, "text": "Keep standup?",
+      "style": { "backgroundColor": "#7DB9FCFF", "borderColor": "#1A1A1AFF", "borderStyle": "dashed", "borderWidth": 2 } },
+    { "id": "0-1700000000007", "type": "text", "x": 0, "y": -120, "width": 600, "height": 60, "text": "Retro, sprint 12" },
+    { "id": "0-1700000000008", "type": "arrow", "arrowType": "orthogonal", "tip": "single", "x": 178, "y": 149, "width": 562, "height": 1,
+      "points": [{ "x": 0, "y": 0 }, { "x": 562, "y": 0 }], "startRefId": "0-1700000000003", "endRefId": "0-1700000000005",
+      "style": { "strokeColor": "#1A1A1AFF", "strokeStyle": "solid", "strokeWidth": 2 },
+      "label": { "labels": [{ "x": 0, "y": 0, "width": 80, "height": 20, "text": "caused by" }] } },
+    { "id": "0-1700000000009", "type": "arrow", "arrowType": "straight", "tip": "double", "x": 1400, "y": 300, "width": 200, "height": 100,
+      "points": [{ "x": 0, "y": 0 }, { "x": 200, "y": 100 }], "style": { "strokeStyle": "dotted", "strokeWidth": 1 } },
+    { "id": "0-1700000000010", "type": "image", "x": -500, "y": 0, "width": 300, "height": 200, "title": "Burndown", "url": "https://example.com/burndown.png" },
+    { "id": "0-1700000000011", "type": "comment", "x": 400, "y": 300, "width": 30, "height": 30, "message": "Follow up with ops" },
+    { "id": "0-1700000000012", "type": "icon", "x": 900, "y": 300, "width": 40, "height": 40, "name": "heart" }
+  ]
+}

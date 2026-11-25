@@ -173,3 +173,195 @@ mod tests {
         assert_eq!(parse_args(["--help".to_string()]).unwrap_err(), USAGE);
     }
 }
+
+// --- import ---
+pub const IMPORT_USAGE: &str = "\
+UnboundSlate import
+
+USAGE:
+    unboundslate import --source <PATH> [--format <FORMAT>] [--dest <FOLDER>] [OPTIONS]
+
+FORMATS:
+    trello    Board export (.json)
+    jira      Issue export (.csv) or Jira Cloud search result (.json)
+    miro      Board items from the REST API (.json)
+    mural     Widgets from the API (.json) or the sticky-note export (.csv)
+    ics       iCalendar file (.ics)
+    notion    Export as Markdown & CSV (.zip or unzipped folder)
+    obsidian  Vault folder (no dry run)
+    onenote   Exported HTML pages (no dry run)
+    Without --format the format is detected from the file.
+
+OPTIONS:
+    --dest <FOLDER>      Vault folder for the notes (default imported/<format>)
+    --vault <PATH>       Vault folder (default: $UNBOUNDSLATE_VAULT, then the vault chosen in the app)
+    --dry-run            Show what would be created and stop
+    --scale <FACTOR>     Miro / Mural: scale positions and sizes
+    --from <YYYY-MM-DD>  ICS: expand recurring events from this day (default 30 days ago)
+    --to <YYYY-MM-DD>    ICS: ... up to this day (default 180 days ahead)
+    --json               Print the preview or report as JSON
+    -h, --help           Show this help
+";
+
+#[derive(Debug, Default)]
+pub struct ImportArgs {
+    pub source: Option<PathBuf>,
+    pub format: Option<String>,
+    pub dest: Option<String>,
+    pub vault: Option<PathBuf>,
+    pub dry_run: bool,
+    pub json: bool,
+    pub options: crate::core::import::ImportOptions,
+}
+
+pub fn parse_import_args(args: impl IntoIterator<Item = String>) -> Result<ImportArgs, String> {
+    let mut o = ImportArgs::default();
+    let mut it = args.into_iter();
+    let date = |v: Option<String>, flag: &str| -> Result<chrono::NaiveDate, String> {
+        let v = v.ok_or(format!("{flag} needs a date"))?;
+        chrono::NaiveDate::parse_from_str(&v, "%Y-%m-%d").map_err(|_| format!("{flag}: `{v}` is not YYYY-MM-DD"))
+    };
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "import" => {}
+            "--source" | "-s" => o.source = Some(it.next().ok_or("--source needs a path")?.into()),
+            "--format" | "-f" => o.format = Some(it.next().ok_or("--format needs a value")?.to_ascii_lowercase()),
+            "--dest" | "-d" => o.dest = Some(it.next().ok_or("--dest needs a folder")?),
+            "--vault" => o.vault = Some(it.next().ok_or("--vault needs a path")?.into()),
+            "--dry-run" | "-n" => o.dry_run = true,
+            "--json" => o.json = true,
+            "--scale" => o.options.scale = Some(it.next().ok_or("--scale needs a number")?.parse().map_err(|_| "invalid --scale")?),
+            "--from" => o.options.window_start = Some(date(it.next(), "--from")?),
+            "--to" => o.options.window_end = Some(date(it.next(), "--to")?),
+            "-h" | "--help" => return Err(IMPORT_USAGE.to_string()),
+            other if o.source.is_none() && !other.starts_with('-') => o.source = Some(other.into()),
+            other => return Err(format!("unknown option `{other}`\n\n{IMPORT_USAGE}")),
+        }
+    }
+    if o.source.is_none() {
+        return Err(format!("--source is required\n\n{IMPORT_USAGE}"));
+    }
+    if let Some(f) = &o.format {
+        if !crate::core::import::is_known_format(f) {
+            return Err(format!("unknown format `{f}`\n\n{IMPORT_USAGE}"));
+        }
+    }
+    Ok(o)
+}
+
+/// `unboundslate import …`: dry run or import into a vault, printed as text or JSON.
+pub fn run_import(args: impl IntoIterator<Item = String>) -> i32 {
+    use crate::core::import;
+    let o = match parse_import_args(args) {
+        Ok(o) => o,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return if msg == IMPORT_USAGE { 0 } else { 2 };
+        }
+    };
+    let source = o.source.clone().unwrap_or_default();
+    let Some(format) = o.format.clone().or_else(|| import::detect(&source).map(str::to_string)) else {
+        eprintln!("cannot detect the format of {}; pass --format", source.display());
+        return 2;
+    };
+    let cfg = AppConfig::load();
+    let vault_path = o
+        .vault
+        .clone()
+        .or_else(|| std::env::var_os("UNBOUNDSLATE_VAULT").map(PathBuf::from))
+        .or_else(|| cfg.vault_path.clone())
+        .unwrap_or_else(config::default_demo_vault);
+    let vault = match Vault::open(&vault_path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("cannot open vault {}: {e}", vault_path.display());
+            return 1;
+        }
+    };
+    if o.dry_run {
+        return match import::preview_import(&vault, &format, &source, o.dest.as_deref(), &o.options) {
+            Ok(p) => {
+                if o.json {
+                    println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default());
+                } else {
+                    let counts: Vec<String> = p.counts.iter().map(|(k, n)| format!("{n} {k}")).collect();
+                    println!("Dry run: {format} → {}/ in {}", p.dest, vault.root().display());
+                    println!("Would create {} files ({}), {} conflicts", p.files.len(), counts.join(", "), p.conflicts);
+                    for f in &p.files {
+                        println!("  {} {:<8} {}", if f.conflict { "exists" } else { "new   " }, f.kind, f.path);
+                    }
+                    for w in &p.warnings {
+                        println!("Note: {w}");
+                    }
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
+    }
+    match import::run_import(&vault, &format, &source, o.dest.as_deref(), &o.options) {
+        Ok(r) => {
+            if o.json {
+                println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+            } else {
+                println!(
+                    "Imported {} notes, {} canvases, {} attachments into {}; skipped {} existing files, {} errors",
+                    r.notes,
+                    r.canvases,
+                    r.attachments,
+                    vault.root().display(),
+                    r.skipped.len(),
+                    r.errors.len()
+                );
+                for (path, e) in &r.errors {
+                    eprintln!("  {path}: {e}");
+                }
+                for w in &r.warnings {
+                    println!("Note: {w}");
+                }
+            }
+            if r.errors.is_empty() {
+                0
+            } else {
+                1
+            }
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn parses_import_options() {
+        let o = parse_import_args(["import", "--format", "ICS", "--source", "/tmp/c.ics", "--dest", "cal", "--dry-run", "--from", "2026-11-01"].map(String::from)).unwrap();
+        assert_eq!((o.format.as_deref(), o.dest.as_deref(), o.dry_run), (Some("ics"), Some("cal"), true));
+        assert_eq!(o.options.window_start.unwrap().to_string(), "2026-11-01");
+        assert!(parse_import_args(["--format".to_string(), "x".into(), "--source".into(), "a".into()]).is_err());
+        assert!(parse_import_args(["--dry-run".to_string()]).is_err(), "source is required");
+        assert_eq!(parse_import_args(["board.json".to_string()]).unwrap().source, Some(PathBuf::from("board.json")));
+    }
+
+    #[test]
+    fn imports_into_a_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/import/trello/board.json");
+        let args = |extra: &[&str]| {
+            let mut v = vec!["import".to_string(), "--source".into(), src.display().to_string(), "--vault".into(), dir.path().display().to_string()];
+            v.extend(extra.iter().map(|s| s.to_string()));
+            v
+        };
+        assert_eq!(run_import(args(&["--dry-run"])), 0);
+        assert!(!dir.path().join("imported/trello/website-relaunch.md").exists());
+        assert_eq!(run_import(args(&[])), 0);
+        assert!(dir.path().join("imported/trello/website-relaunch.md").exists());
+    }
+}

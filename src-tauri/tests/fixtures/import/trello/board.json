@@ -1,0 +1,127 @@
+{
+  "id": "6740a1b2c3d4e5f600000001",
+  "name": "Website Relaunch",
+  "desc": "Relaunch of the **Northwind Bakery** website. Hand-written fixture, no real data.",
+  "closed": false,
+  "url": "https://trello.com/b/AbCdEf12/website-relaunch",
+  "shortUrl": "https://trello.com/b/AbCdEf12",
+  "labelNames": { "green": "Content", "red": "Urgent", "blue": "" },
+  "lists": [
+    { "id": "list-done", "name": "Done", "closed": false, "pos": 65535 },
+    { "id": "list-todo", "name": "To Do", "closed": false, "pos": 16384 },
+    { "id": "list-doing", "name": "Doing", "closed": false, "pos": 32768 },
+    { "id": "list-ideas", "name": "Old ideas", "closed": true, "pos": 98304 }
+  ],
+  "labels": [
+    { "id": "lab-content", "idBoard": "6740a1b2c3d4e5f600000001", "name": "Content", "color": "green" },
+    { "id": "lab-urgent", "idBoard": "6740a1b2c3d4e5f600000001", "name": "Urgent", "color": "red" },
+    { "id": "lab-blue", "idBoard": "6740a1b2c3d4e5f600000001", "name": "", "color": "blue" }
+  ],
+  "members": [
+    { "id": "mem-ana", "fullName": "Ana Example", "username": "anaexample" },
+    { "id": "mem-ben", "fullName": "Ben Sample", "username": "bensample" }
+  ],
+  "checklists": [
+    {
+      "id": "chk-1",
+      "idCard": "card-homepage",
+      "name": "Sections",
+      "pos": 16384,
+      "checkItems": [
+        { "id": "ci-2", "name": "Opening hours", "state": "incomplete", "pos": 32768 },
+        { "id": "ci-1", "name": "Hero image", "state": "complete", "pos": 16384 }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "id": "card-homepage",
+      "name": "Design the new homepage",
+      "desc": "Keep it **simple**: bread, opening hours, map.\n\nSee the wireframe below.",
+      "idList": "list-doing",
+      "idLabels": ["lab-content", "lab-urgent"],
+      "idMembers": ["mem-ana", "mem-ben"],
+      "idChecklists": ["chk-1"],
+      "closed": false,
+      "pos": 16384,
+      "due": "2026-12-01T16:00:00.000Z",
+      "start": "2026-11-20T08:00:00.000Z",
+      "dueComplete": false,
+      "shortUrl": "https://trello.com/c/Hp12Ab34",
+      "attachments": [
+        { "id": "att-wire", "name": "wireframe.png", "url": "https://trello.com/1/cards/card-homepage/attachments/att-wire/download/wireframe.png", "isUpload": true, "mimeType": "image/png" },
+        { "id": "att-ref", "name": "Competitor site", "url": "https://example.com/bakery", "isUpload": false, "mimeType": "" }
+      ],
+      "cover": { "idAttachment": "att-wire", "color": null, "size": "normal" }
+    },
+    {
+      "id": "card-copy",
+      "name": "Write the About page",
+      "desc": "",
+      "idList": "list-todo",
+      "idLabels": ["lab-blue"],
+      "idMembers": [],
+      "idChecklists": [],
+      "closed": false,
+      "pos": 16384,
+      "due": null,
+      "dueComplete": false,
+      "shortUrl": "https://trello.com/c/Ab56Cd78",
+      "attachments": [],
+      "cover": { "idAttachment": null, "color": "purple", "size": "normal" }
+    },
+    {
+      "id": "card-domain",
+      "name": "Renew the domain",
+      "desc": "Done via the registrar.",
+      "idList": "list-done",
+      "idLabels": [],
+      "idMembers": ["mem-ben"],
+      "idChecklists": [],
+      "closed": false,
+      "pos": 8192,
+      "due": "2026-11-10T12:00:00.000Z",
+      "dueComplete": true,
+      "shortUrl": "https://trello.com/c/Ef90Gh12",
+      "attachments": []
+    },
+    {
+      "id": "card-blog",
+      "name": "Start a blog",
+      "desc": "Maybe later.",
+      "idList": "list-ideas",
+      "idLabels": ["lab-content"],
+      "idMembers": [],
+      "idChecklists": [],
+      "closed": true,
+      "pos": 16384,
+      "due": null,
+      "dueComplete": false,
+      "shortUrl": "https://trello.com/c/Ij34Kl56",
+      "attachments": []
+    }
+  ],
+  "actions": [
+    {
+      "id": "act-2",
+      "type": "commentCard",
+      "date": "2026-11-21T10:15:00.000Z",
+      "data": { "text": "Wireframe looks good.\nShip it.", "card": { "id": "card-homepage", "name": "Design the new homepage" } },
+      "memberCreator": { "id": "mem-ben", "fullName": "Ben Sample", "username": "bensample" }
+    },
+    {
+      "id": "act-1",
+      "type": "commentCard",
+      "date": "2026-11-20T09:00:00.000Z",
+      "data": { "text": "First draft is attached.", "card": { "id": "card-homepage", "name": "Design the new homepage" } },
+      "memberCreator": { "id": "mem-ana", "fullName": "Ana Example", "username": "anaexample" }
+    },
+    {
+      "id": "act-3",
+      "type": "updateCard",
+      "date": "2026-11-21T11:00:00.000Z",
+      "data": { "card": { "id": "card-homepage" }, "listAfter": { "id": "list-doing" } },
+      "memberCreator": { "id": "mem-ana", "fullName": "Ana Example" }
+    }
+  ]
+}

@@ -57,6 +57,10 @@ sqlite-vec = "0.1.9"
 base64 = "0.22"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
+# --- import ---
+# Trello, Jira, Miro, Mural, ICS and Notion importers (CSV exports, Notion zip).
+csv = "1"
+zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 
 [features]
 default = ["semantic"]

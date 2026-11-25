@@ -1,0 +1,102 @@
+{
+  "board": { "id": "uXjVOexample=", "name": "Onboarding flow", "viewLink": "https://miro.com/app/board/uXjVOexample=" },
+  "items": [
+    {
+      "id": "3458764500000000001", "type": "frame",
+      "data": { "title": "Signup", "format": "custom", "type": "freeform" },
+      "style": { "fillColor": "#ffffffff" },
+      "position": { "x": 0, "y": 0, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 1200, "height": 800 }
+    },
+    {
+      "id": "3458764500000000002", "type": "shape",
+      "data": { "content": "<p>Visitor lands</p>", "shape": "flow_chart_terminator" },
+      "style": { "fillColor": "#d5f692", "borderColor": "#1a1a1a", "borderStyle": "normal", "borderWidth": "2.0" },
+      "position": { "x": 200, "y": 400, "origin": "center", "relativeTo": "parent_top_left" },
+      "geometry": { "width": 200, "height": 80 },
+      "parent": { "id": "3458764500000000001" }
+    },
+    {
+      "id": "3458764500000000003", "type": "shape",
+      "data": { "content": "<p>Has account?</p>", "shape": "rhombus" },
+      "style": { "fillColor": "#ffffff" },
+      "position": { "x": 600, "y": 400, "origin": "center", "relativeTo": "parent_top_left" },
+      "geometry": { "width": 180, "height": 120 },
+      "parent": { "id": "3458764500000000001" }
+    },
+    {
+      "id": "3458764500000000004", "type": "shape",
+      "data": { "content": "<p>Users</p>", "shape": "can" },
+      "position": { "x": 1000, "y": 400, "origin": "center", "relativeTo": "parent_top_left" },
+      "geometry": { "width": 120, "height": 140 },
+      "parent": { "id": "3458764500000000001" }
+    },
+    {
+      "id": "3458764500000000005", "type": "sticky_note",
+      "data": { "content": "<p>Ask for <strong>email</strong> only</p>", "shape": "square" },
+      "style": { "fillColor": "light_yellow", "textAlign": "center" },
+      "position": { "x": 900, "y": -100, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 199, "height": 228 }
+    },
+    {
+      "id": "3458764500000000006", "type": "sticky_note",
+      "data": { "content": "<p>Social login?</p>", "shape": "square" },
+      "style": { "fillColor": "violet" },
+      "position": { "x": 1150, "y": -100, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 199, "height": 228 }
+    },
+    {
+      "id": "3458764500000000007", "type": "text",
+      "data": { "content": "<p>Draft &amp; ideas</p>" },
+      "position": { "x": 1000, "y": -300, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 300 }
+    },
+    {
+      "id": "3458764500000000008", "type": "card",
+      "data": { "title": "Build the signup form", "description": "Email field, consent checkbox.", "dueDate": "2026-12-04T17:00:00Z" },
+      "style": { "cardTheme": "#2d9bf0" },
+      "position": { "x": 1000, "y": 300, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 320, "height": 94 }
+    },
+    {
+      "id": "3458764500000000009", "type": "image",
+      "data": { "title": "Mockup", "imageUrl": "https://api.miro.com/v2/boards/uXjVOexample%3D/images/3458764500000000009" },
+      "position": { "x": -900, "y": 0, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 400, "height": 300 }
+    },
+    {
+      "id": "3458764500000000010", "type": "embed",
+      "data": { "url": "https://example.com/video", "previewUrl": "https://example.com/video.png" },
+      "position": { "x": -900, "y": 400, "origin": "center", "relativeTo": "canvas_center" },
+      "geometry": { "width": 400, "height": 225 }
+    },
+    {
+      "id": "3458764500000000011", "type": "mindmap_node",
+      "data": { "nodeView": { "data": { "content": "Root" } } },
+      "position": { "x": -900, "y": 900, "origin": "center", "relativeTo": "canvas_center" }
+    }
+  ],
+  "connectors": [
+    {
+      "id": "3458764500000000101",
+      "startItem": { "id": "3458764500000000002", "snapTo": "right" },
+      "endItem": { "id": "3458764500000000003", "snapTo": "left" },
+      "shape": "elbowed",
+      "style": { "strokeColor": "#1a1a1a", "strokeWidth": "2.0", "strokeStyle": "normal", "startStrokeCap": "none", "endStrokeCap": "stealth" }
+    },
+    {
+      "id": "3458764500000000102",
+      "startItem": { "id": "3458764500000000003" },
+      "endItem": { "id": "3458764500000000004" },
+      "shape": "straight",
+      "captions": [{ "content": "<p>yes</p>", "position": "50%" }],
+      "style": { "strokeStyle": "dashed", "startStrokeCap": "arrow", "endStrokeCap": "arrow", "strokeWidth": "4.0" }
+    },
+    {
+      "id": "3458764500000000103",
+      "startItem": { "id": "3458764500000000011" },
+      "endItem": { "id": "3458764500000000004" },
+      "shape": "curved"
+    }
+  ]
+}

@@ -254,10 +254,10 @@ function PropertyMenu({ p, def, view, onSave, onSort, onClose }: { p: DbProperty
   );
 }
 
-export function DatabaseView({ database }: { database: string }) {
+export function DatabaseView({ database, initialView = null, embedded = false }: { database: string; initialView?: string | null; embedded?: boolean }) {
   const { setError, notify, openDoc, nodes } = useSlate();
   const vault = useSlate((s) => s.info?.vault_path ?? "");
-  const [viewName, setViewName] = useState<string | null>(null);
+  const [viewName, setViewName] = useState<string | null>(initialView);
   const [res, setRes] = useState<DatabaseResult | null>(null);
   const [edit, setEdit] = useState<{ row: string; key: string } | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -473,9 +473,13 @@ export function DatabaseView({ database }: { database: string }) {
         <TextAction muted onClick={() => void navigator.clipboard.writeText(res.markdown).then(() => notify("View copied as Markdown"))}>
           Copy for an AI
         </TextAction>
-        <PrimaryButton onClick={() => setNewTitle({ group: null, title: "" })} className="h-9 px-4 text-[14px]">
-          New row
-        </PrimaryButton>
+        {embedded ? (
+          <TextAction onClick={() => setNewTitle({ group: null, title: "" })}>+ Row</TextAction>
+        ) : (
+          <PrimaryButton onClick={() => setNewTitle({ group: null, title: "" })} className="h-9 px-4 text-[14px]">
+            New row
+          </PrimaryButton>
+        )}
       </div>
 
       {newTitle && newTitle.group === null && view.kind !== "board" && (

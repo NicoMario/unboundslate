@@ -391,7 +391,8 @@ export function encodeText(text: string, atParagraphStart: boolean): string {
     out = out
       .replace(/^(#{1,6})(\s|$)/, "\\$1$2")
       .replace(/^>/, "\\>")
-      .replace(/^([-+*])(\s)/, "\\$1$2")
+      // A lone marker ("- " with nothing after it) stays as typed.
+      .replace(/^([-+*])(\s+\S)/, "\\$1$2")
       .replace(/^(\d+)([.)])(\s)/, "$1\\$2$3")
       .replace(/^(---|\*\*\*|___)\s*$/, "\\$1");
   }
@@ -412,6 +413,16 @@ proto.encodeTextForMarkdown = function (text: string, node: JSONish, parent?: JS
   if (inCode) return text;
   const first = !!parent && parent.type === "paragraph" && parent.content?.[0] === node;
   return encodeText(text, first);
+};
+
+// Empty list items ("- ", "1. ", "- [ ] ") reach the renderer with holes in
+// their child list, which crashes TipTap's mark-span pass. Drop the holes.
+const render = MarkdownManager.prototype as unknown as {
+  renderNodesWithMarkBoundaries: (nodes: JSONish[], ...rest: unknown[]) => string;
+};
+const original = render.renderNodesWithMarkBoundaries;
+render.renderNodesWithMarkBoundaries = function (nodes: JSONish[], ...rest: unknown[]) {
+  return original.call(this, (nodes ?? []).filter(Boolean), ...rest);
 };
 
 // ---------------------------------------------------------------------------

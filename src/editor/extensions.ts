@@ -98,6 +98,9 @@ function slashItems(): MenuItem[] {
     block("callout", "Callout", "> [!note]", (e, r) =>
       e.chain().focus().deleteRange(r).insertContent({ type: "callout", attrs: { kind: "note", title: "" }, content: [{ type: "paragraph" }] }).run(),
     ),
+    block("toggle", "Toggle", "> [!note]+", (e, r) =>
+      e.chain().focus().deleteRange(r).insertContent({ type: "callout", attrs: { kind: "note", title: "", fold: "+" }, content: [{ type: "paragraph" }] }).run(),
+    ),
     block("code", "Code block", "```", (e, r) => e.chain().focus().deleteRange(r).setCodeBlock().run()),
     block("rule", "Divider", "---", (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run()),
     block("table", "Table", "Markdown", (e, r) =>
@@ -107,6 +110,8 @@ function slashItems(): MenuItem[] {
     block("mathInline", "Inline math", "$x$", (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: "mathInline", attrs: { latex: "" } }).run(), "Math"),
     block("link", "Link to a note", "[[", (e, r) => e.chain().focus().deleteRange(r).insertContent("[[").run(), "Links"),
     block("embed", "Embed a note, block or PDF", "![[", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
+    block("database", "Database view", "![[Database#View]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
+    block("board", "Board (canvas)", "![[Board]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
   ];
 }
 

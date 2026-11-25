@@ -9,6 +9,8 @@ import { useAnnotationLayer } from "../pdf/useAnnotationLayer";
 import { AnnotationList } from "../pdf/AnnotationList";
 import { Empty, PrimaryButton, Tabs, TextAction } from "../components/ui";
 import { DatabaseView } from "../database/DatabaseView";
+import { PageProperties } from "../components/PageProperties";
+import { DocCanvas } from "../board/DocCanvas";
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -39,7 +41,8 @@ export function Knowledge() {
   }, [doc, docs, openDoc]);
 
   const current = doc?.context.node.id;
-  const isDb = doc?.context.node.node_type === "database";
+  const [wide, setWide] = useState(false);
+  const isDb = doc?.context.node.node_type === "database" || wide;
 
   return (
     <div className={`grid min-h-0 flex-1 ${view === "graph" || isDb ? "grid-cols-[264px_minmax(0,1fr)]" : "grid-cols-[264px_minmax(0,1fr)_320px]"}`}>
@@ -58,7 +61,7 @@ export function Knowledge() {
         <PdfDocument key={doc.context.node.id} />
       ) : (
         <>
-          {doc ? <Document key={doc.context.node.id} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
+          {doc ? <Document key={doc.context.node.id} onWide={setWide} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
           {!isDb && <Links />}
         </>
       )}
@@ -69,11 +72,18 @@ export function Knowledge() {
 function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView: (v: View) => void }) {
   const { doc, openDoc, scope, refresh, setError } = useSlate();
   const [naming, setNaming] = useState<string | null>(null);
-  const createDb = async (title: string) => {
+  const [kind, setKind] = useState<"database" | "page" | { template: string }>("page");
+  const [templates, setTemplates] = useState<NodeSummary[] | null>(null);
+  const create = async (title: string) => {
     try {
-      const db = await api.createDatabase(title, null, scope);
+      const n =
+        kind === "database"
+          ? await api.createDatabase(title, null, scope)
+          : kind === "page"
+            ? await api.createNote(title, scope ? `clients/${scope.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "notes")
+            : await api.createFromTemplate(kind.template, title, scope);
       await refresh();
-      await openDoc(db.id);
+      await openDoc(n.id);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -125,24 +135,59 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
       ))}
       <div className="mt-6 border-t border-line pt-3">
         {naming === null ? (
-          <TextAction muted onClick={() => setNaming("")}>
-            New database
-          </TextAction>
+          <span className="flex flex-col items-start gap-1">
+            <TextAction
+              muted
+              onClick={() => {
+                setKind("page");
+                setNaming("");
+              }}
+            >
+              New page
+            </TextAction>
+            <TextAction
+              muted
+              onClick={() => {
+                setKind("database");
+                setNaming("");
+              }}
+            >
+              New database
+            </TextAction>
+            <TextAction muted onClick={() => (templates ? setTemplates(null) : void api.listTemplates().then(setTemplates).catch((e) => setError(errorMessage(e))))}>
+              From template {templates ? "▾" : "▸"}
+            </TextAction>
+            {templates?.map((t) => (
+              <TextAction
+                key={t.id}
+                muted
+                className="pl-3.5"
+                onClick={() => {
+                  setKind({ template: t.id });
+                  setNaming("");
+                  setTemplates(null);
+                }}
+              >
+                {t.title}
+              </TextAction>
+            ))}
+            {templates?.length === 0 && <span className="pl-3.5 text-[13px] text-dim">No templates. A note with type: template is one.</span>}
+          </span>
         ) : (
           <input
             autoFocus
             value={naming}
             onChange={(e) => setNaming(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && naming.trim()) {
-                void createDb(naming.trim());
+              if (e.key === "Enter" && (naming.trim() || typeof kind === "object")) {
+                void create(naming.trim());
                 setNaming(null);
               }
               if (e.key === "Escape") setNaming(null);
             }}
             onBlur={() => setNaming(null)}
-            placeholder="Database name, ⏎"
-            aria-label="Database name"
+            placeholder={kind === "database" ? "Database name, ⏎" : kind === "page" ? "Page title, ⏎" : "Title (empty: the template's), ⏎"}
+            aria-label="Title"
             className="selectable w-full border-b border-signal bg-transparent py-1 text-bone outline-none placeholder:text-steel"
           />
         )}
@@ -178,7 +223,7 @@ function PdfDocument() {
   );
 }
 
-type Mode = "page" | "source" | "database";
+type Mode = "page" | "source" | "database" | "canvas";
 
 const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", dirty: "Edited", saving: "Saving", error: "Not saved" };
 
@@ -188,9 +233,14 @@ function startsWithTitle(body: string, title: string): boolean {
   return !!m && m[1].trim().toLowerCase() === title.trim().toLowerCase();
 }
 
-function Document() {
+function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
+  const [showProps, setShowProps] = useState(false);
+  useEffect(() => {
+    onWide(mode === "canvas");
+    return () => onWide(false);
+  }, [mode, onWide]);
   const [draft, setDraft] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -269,8 +319,8 @@ function Document() {
           ) : (
             isMarkdown && (
               <span className="flex shrink-0 items-baseline gap-6">
-                <TextAction muted onClick={() => void openAsCanvas()} title="Each section becomes a frame with a live card">
-                  Open as canvas
+                <TextAction muted onClick={() => void openAsCanvas()} title="Open the board of this page on the Canvas screen">
+                  Open board
                 </TextAction>
                 <span className={`font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`} aria-live="polite">
                   {SAVE_LABEL[saveState]}
@@ -290,6 +340,7 @@ function Document() {
             options={[
               ...(node.node_type === "database" ? [{ id: "database" as Mode, label: "Database" }] : []),
               { id: "page", label: node.node_type === "database" ? "Description" : "Page" },
+              ...(node.node_type !== "database" && node.node_type !== "template" ? [{ id: "canvas" as Mode, label: "Canvas" }] : []),
               { id: "source", label: "Markdown" },
             ]}
           />
@@ -297,8 +348,20 @@ function Document() {
       </div>
 
       <div className={`flex-1 px-14 pb-16 ${titleInBody ? "pt-6" : "pt-8"}`}>
+        {mode === "page" && isMarkdown && (
+          <div className="mb-8 flex flex-col gap-2">
+            <TextAction muted className="self-start text-[13px]" onClick={() => setShowProps(!showProps)} aria-expanded={showProps}>
+              {showProps ? "▾" : "▸"} Properties
+            </TextAction>
+            {showProps && <PageProperties node={node} frontmatter={context.frontmatter} />}
+          </div>
+        )}
         {mode === "database" ? (
           <DatabaseView database={node.id} />
+        ) : mode === "canvas" ? (
+          <Suspense fallback={<p className="text-steel">Loading the board…</p>}>
+            <DocCanvas noteId={node.id} />
+          </Suspense>
         ) : mode === "source" && isMarkdown ? (
           <textarea
             value={draft}

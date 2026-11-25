@@ -18,3 +18,7 @@ Retail group with 40 regional webshops. Strategic **tier A** client.
 - Kick-off: [[Acme kickoff 2026-11-24]]
 - Requirements: [[RFP Review]]
 - Architecture: [[Architecture Workshop]]
+
+## Pipeline
+
+![[Deals#Pipeline]]

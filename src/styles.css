@@ -317,6 +317,22 @@ button {
 .callout-body > div > :last-child {
   margin-bottom: 0;
 }
+.callout-fold {
+  width: 12px;
+  color: var(--color-steel);
+}
+.callout-fold:hover {
+  color: var(--color-bone);
+}
+.editor .callout[data-fold="-"] .callout-body {
+  display: none;
+}
+.embed-db {
+  display: block;
+  padding-top: 8px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
 
 /* Math (KaTeX). */
 .math-inline {

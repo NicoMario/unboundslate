@@ -1,6 +1,6 @@
 // React node views for the hybrid editor. Syntax stays invisible while
 // reading; clicking a math, raw or embed node reveals its source.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { NodeViewContent, NodeViewWrapper, type Editor, type ReactNodeViewProps } from "@tiptap/react";
 import katex from "katex";
 import { Selection } from "@tiptap/pm/state";
@@ -10,6 +10,8 @@ import { CALLOUT_KINDS, formatLink, type LinkParts } from "./schema";
 import { hostOf } from "./host";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|heic)$/i;
+const DatabaseView = lazy(() => import("../database/DatabaseView").then((m) => ({ default: m.DatabaseView })));
+const BoardPreview = lazy(() => import("../board/BoardPreview").then((m) => ({ default: m.BoardPreview })));
 const PDF = /\.pdf$/i;
 
 function renderTex(latex: string, displayMode: boolean): string {
@@ -70,7 +72,21 @@ export function EmbedView({ node, editor, selected }: ReactNodeViewProps) {
   );
 
   let body: React.ReactNode;
-  if (error) body = <span className="text-amber">{error}</span>;
+  if (target?.node_type === "database")
+    body = (
+      <span className="embed-db" onKeyDown={(e) => e.stopPropagation()}>
+        <Suspense fallback={<span className="text-dim">Loading database…</span>}>
+          <DatabaseView database={target.id} initialView={a.sub ?? null} embedded />
+        </Suspense>
+      </span>
+    );
+  else if (target?.kind === "canvas")
+    body = (
+      <Suspense fallback={<span className="text-dim">Loading board…</span>}>
+        <BoardPreview reference={target.id} onOpen={() => host.open(target.id)} />
+      </Suspense>
+    );
+  else if (error) body = <span className="text-amber">{error}</span>;
   else if (!t) body = <span className="text-dim">Resolving…</span>;
   else if (!t.target_id) body = <span className="text-amber">Not found: {a.target}</span>;
   else if (IMAGE.test(a.target) && target) body = <img src={assetUrl(host.vaultPath, target.path)} alt={a.alias ?? a.target} className="max-h-[420px] max-w-full" />;
@@ -242,9 +258,20 @@ export function CalloutView({ node, updateAttributes }: ReactNodeViewProps) {
     updateAttributes({ kind: CALLOUT_KINDS[(i + 1) % CALLOUT_KINDS.length] });
   };
   const label = kind.charAt(0).toUpperCase() + kind.slice(1);
+  const fold = String(node.attrs.fold ?? "");
   return (
-    <NodeViewWrapper className="callout" data-kind={kind}>
+    <NodeViewWrapper className="callout" data-kind={kind} data-fold={fold}>
       <div className="callout-head" contentEditable={false}>
+        <button
+          type="button"
+          onClick={() => updateAttributes({ fold: fold === "-" ? "+" : fold === "+" ? "-" : "+" })}
+          title={fold === "-" ? "Expand" : fold === "+" ? "Collapse" : "Make it a toggle"}
+          aria-label={fold === "-" ? "Expand" : "Collapse"}
+          aria-expanded={fold !== "-"}
+          className="callout-fold"
+        >
+          {fold === "-" ? "▸" : fold === "+" ? "▾" : "·"}
+        </button>
         <button type="button" onClick={next} title="Change callout type" className="callout-kind">
           {label}
         </button>

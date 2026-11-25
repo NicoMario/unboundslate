@@ -171,6 +171,11 @@ mockIPC((cmd, args) => {
       const task = { id: `task-${Date.now()}`, path: `tasks/${Date.now()}.md`, kind: "markdown", title: input.title, node_type: "task", client: input.client ?? null, project: null, status: input.status ?? "todo", priority_score: input.priority_score ?? null, due_date: input.due_date ?? null, duration_minutes: input.duration_minutes ?? null, gcal_event_id: null, github_issue_url: null, tags: input.tags ?? [] };
       return task;
     }
+    case "doc_board": {
+      // The preview has one board: show it for every page.
+      const n = nodes_canvas();
+      return fx.boards?.[n.id] ?? { path: n.path, id: n.id, canvas: fx.canvases?.[n.id], topology: fx.docs[n.id].context.canvas_topology, doc: a.note };
+    }
     case "get_board": {
       const big = Number(params.get("bigboard") ?? 0);
       if (big) {
@@ -260,6 +265,11 @@ mockIPC((cmd, args) => {
       for (const v of Object.values(fx.databases?.[a.database] ?? {}) as Any[]) v.def = a.def;
       return resolve(a.database);
     }
+    case "list_templates":
+      return nodes().filter((n) => n.node_type === "template");
+    case "create_from_template":
+    case "update_fields":
+      return resolve(a.template ?? a.reference) ?? null;
     case "agent_activity":
       return agentLog;
     case "undo_agent_action": {

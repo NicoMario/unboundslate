@@ -34,7 +34,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -257,6 +257,18 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
+            "name": "create_from_template",
+            "title": "New page from a template",
+            "description": "Create a page from a template (a note with type: template; omit `template` to list them). Placeholders {{title}}, {{date}}, {{time}}, {{weekday}}, {{tomorrow}}, {{week}}, {{client}}, {{client_slug}}, {{assignee}} are filled in; the template decides the type and folder of the page. Logged and undoable.",
+            "inputSchema": {"type": "object", "properties": {
+                "template": {"type": "string"},
+                "title": {"type": "string"},
+                "client": {"type": "string"},
+                "assignee": {"type": "string"}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
             "name": "get_agent_activity",
             "title": "What agents changed",
             "description": "The log of changes agents made in this vault (newest first): tool, agent, summary, files created/modified/removed, and whether each change can still be undone (false when it was undone or a file was edited since).",
@@ -352,6 +364,14 @@ struct UpsertArgs {
 }
 
 /// Execute a tool and return its structured result.
+#[derive(Deserialize)]
+struct TemplateArgs {
+    template: Option<String>,
+    title: Option<String>,
+    client: Option<String>,
+    assignee: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct DbArgs {
     database: Option<String>,
@@ -512,6 +532,19 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             "semantic_index": vault.index.embedding_status()?,
         })),
         "get_schema" => Ok(vault.schema()?),
+        "create_from_template" => {
+            let a: TemplateArgs = args(arguments)?;
+            let Some(t) = a.template.filter(|t| !t.trim().is_empty()) else {
+                return Ok(json!({ "templates": vault.list_templates()? }));
+            };
+            let now = chrono::Local::now().naive_local();
+            let (page, action) = vault.agent_write("create_from_template", agent, || {
+                let n = vault.create_from_template(&t, a.title.as_deref().unwrap_or(""), a.client.as_deref(), a.assignee.as_deref(), now)?;
+                let s = format!("Created “{}” from template {t}", n.title);
+                Ok((n, s))
+            })?;
+            logged(json!({ "page": page }), action)
+        }
         "query_database" => {
             let a: DbArgs = args(arguments)?;
             let Some(db) = a.database.filter(|d| !d.trim().is_empty()) else {

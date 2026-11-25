@@ -24,6 +24,7 @@ pub mod node;
 pub mod ocr;
 pub mod priority;
 pub mod schedule;
+pub mod templates;
 pub mod vault;
 pub mod watcher;
 pub mod work;

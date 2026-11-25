@@ -39,8 +39,8 @@ flowchart LR
 | E1.1 | WYSIWYG live preview, full Markdown compatibility | ✅ | TipTap, byte-exact round trip |
 | E1.1 | Block ids and `![[Note#^id]]` live transclusion | ✅ | |
 | E1.1 | Callouts, LaTeX, syntax highlighting | ✅ | lowlight "common" set (~35 languages, not 150+) |
-| E1.1 | Foldable outliner lists | ✗ | |
-| E1.1 | Live database queries with a visual filter UI (Dataview) | ◐ | Databases over folders, types, clients or tags with a filter UI ([databases.md](databases.md)); no inline query block inside other notes yet |
+| E1.1 | Foldable outliner lists | ◐ | Foldable toggles (Obsidian callout syntax); list items themselves do not fold yet |
+| E1.1 | Live database queries with a visual filter UI (Dataview) | ✅ | Databases over folders, types, clients or tags with a filter UI, embedded live in any page with `![[Database#View]]` ([databases.md](databases.md)) |
 | E1.2 | Wiki links with autocomplete | ✅ | |
 | E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes) |
 | E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
@@ -54,20 +54,20 @@ flowchart LR
 | E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
 | E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux, scanned PDFs without text layer not read |
 | E1.3 | Notebook → section group → section → page → subpage | ◐ | The OneNote importer keeps the hierarchy as folders; there is no notebook navigation |
-| E1.3 | Free text containers anywhere on a page | ✗ | |
+| E1.3 | Free text containers anywhere on a page | ◐ | Through the page's Canvas tab, not in the text view |
 | E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |
 | E1.3 | Time-synced audio recordings | ✗ | |
 | E1.4 | Team spaces, roles and permissions | ✗ | |
 | E1.4 | Inline comments | ✗ | |
 | E1.4 | Version history with visual diff | ✗ | Undo and trash only |
 | E1.4 | Page status draft / in review / verified | ◐ | `status: verified` is shown; no workflow |
-| E1.4 | Templates with `{{date}}`, `{{client}}`, `{{assignee}}` | ✗ | |
+| E1.4 | Templates with `{{date}}`, `{{client}}`, `{{assignee}}` | ✅ | `type: template` notes, nine placeholders, UI and MCP `create_from_template` |
 
 ### Epic 2: Canvas (Mural)
 
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
-| E2.1 | One-click toggle Doc ↔ Canvas on the same data | ◐ | "Open as canvas" creates a linked board; the toggle is not inside the page |
+| E2.1 | One-click toggle Doc ↔ Canvas on the same data | ✅ | Canvas tab in every page |
 | E2.1 | Headings to frames, cards back into the document | ✅ | `core/board.rs` |
 | E2.2 | Stickies in colours and sizes | ✅ | |
 | E2.2 | Author shown on stickies | ◐ | Field shown, not filled automatically |
@@ -137,7 +137,7 @@ flowchart LR
 
 ### Tools outside the specification
 
-The user also named Notion and AFFiNE. Databases with typed properties, relations, rollups, formulas and table / board / gallery / list views are built ([databases.md](databases.md)). Replacing Notion still needs inline database blocks in pages, calendar and timeline views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). Replacing AFFiNE needs the in-page Doc ↔ Canvas toggle and real-time collaboration (rows E2.1, E2.x).
+The user also named Notion and AFFiNE. Databases with typed properties, relations, rollups, formulas and table / board / gallery / list views are built ([databases.md](databases.md)). Replacing Notion still needs inline database blocks in pages, calendar and timeline views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). AFFiNE's Doc ↔ Canvas toggle is built (Canvas tab); replacing it still needs real-time collaboration (row E2.x).
 
 ## Watch out for
 

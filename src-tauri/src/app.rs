@@ -361,6 +361,23 @@ fn create_database(state: State<'_, SlateState>, title: String, folder: Option<S
     state.vault().create_database(&title, &folder, client.as_deref())
 }
 
+/// Change frontmatter fields of a page (properties panel); `null` removes one.
+#[tauri::command]
+fn update_fields(state: State<'_, SlateState>, reference: String, fields: serde_json::Map<String, serde_json::Value>) -> CmdResult<Option<NodeSummary>> {
+    let input = crate::core::agent::NoteInput { r#ref: Some(reference), fields: Some(fields), ..Default::default() };
+    Ok(state.vault().write_note(&input)?.0.node)
+}
+
+#[tauri::command]
+fn list_templates(state: State<'_, SlateState>) -> CmdResult<Vec<NodeSummary>> {
+    state.vault().list_templates()
+}
+
+#[tauri::command]
+fn create_from_template(state: State<'_, SlateState>, template: String, title: String, client: Option<String>) -> CmdResult<NodeSummary> {
+    state.vault().create_from_template(&template, &title, client.as_deref(), None, chrono::Local::now().naive_local())
+}
+
 /// Changes agents made, newest first (Agents screen).
 #[tauri::command]
 fn agent_activity(state: State<'_, SlateState>, limit: Option<usize>) -> CmdResult<Vec<ActionView>> {
@@ -665,6 +682,9 @@ pub fn run() {
             set_row_values,
             add_row,
             create_database,
+            update_fields,
+            list_templates,
+            create_from_template,
             link_mention,
         ])
         .run(tauri::generate_context!())

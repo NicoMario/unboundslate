@@ -84,6 +84,8 @@ interface Props {
   live: Map<string, NodeSummary>;
   onSaved: (b: BoardDoc) => void;
   onOpen: (reference: string) => void;
+  /** Show the "What agents read" column (off when embedded in a page). */
+  aside?: boolean;
 }
 
 const GUIDE_TOL = 6;
@@ -154,7 +156,7 @@ function imageSize(url: string): Promise<[number, number]> {
   });
 }
 
-export function BoardEditor({ board, live, onSaved, onOpen }: Props) {
+export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Props) {
   const { notify, setError, pushUndo } = useSlate();
   const vaultPath = useSlate((s) => s.info?.vault_path ?? "");
   const [doc, setDoc] = useState<CanvasDoc>(board.canvas);
@@ -1058,9 +1060,10 @@ export function BoardEditor({ board, live, onSaved, onOpen }: Props) {
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex h-12 shrink-0 items-center gap-5 border-b border-line px-6 whitespace-nowrap text-steel">
+        <div className="relative shrink-0">
+        <div className="flex h-12 shrink-0 items-center gap-5 overflow-x-auto overflow-y-visible border-b border-line px-6 whitespace-nowrap text-steel [scrollbar-width:none]">
           <div role="toolbar" aria-label="Canvas tools" className="flex items-center gap-4">
             {TOOLS.slice(0, 4).map((t) => toolBtn(t.id, t.label, t.key))}
             <button
@@ -1134,8 +1137,9 @@ export function BoardEditor({ board, live, onSaved, onOpen }: Props) {
           <button onClick={() => fit()} title="Fit (0)" className="w-12 text-right font-mono text-[12px] hover:text-bone">
             {Math.round(view.k * 100)}%
           </button>
+        </div>
           {panel && (
-            <div className="absolute top-12 left-6 z-20">
+            <div className="absolute top-12 left-6 z-30">
               {panel === "shapes" && (
                 <ShapePalette
                   active={tool === "shape" ? shapeKind : null}
@@ -1382,7 +1386,7 @@ export function BoardEditor({ board, live, onSaved, onOpen }: Props) {
         </div>
       </div>
 
-      <aside aria-label="What agents read" className="flex w-[380px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
+      {aside && <aside aria-label="What agents read" className="flex w-[380px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
         {single && board.doc && ["sticky", "text", "shape"].includes(single.type) && (single.text ?? "").trim() && (
           <div className="flex flex-col gap-2 border-b border-line pb-6">
             <span className="text-steel">Selected card</span>
@@ -1453,7 +1457,7 @@ export function BoardEditor({ board, live, onSaved, onOpen }: Props) {
         >
           {readAs === "markdown" ? "Copy for an AI" : "Copy Mermaid"}
         </button>
-      </aside>
+      </aside>}
     </div>
   );
 }

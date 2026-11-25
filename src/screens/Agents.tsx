@@ -4,6 +4,7 @@ import { api, errorMessage, onVaultEvent, inTauri, type AgentAction, type Github
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry, TextAction } from "../components/ui";
 import { Sync } from "./Sync"; // --- sync ---
+import { ImportSection } from "./Import";
 
 function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -55,6 +56,7 @@ const TOOLS: [string, string, boolean][] = [
   ["sync_status", "Encrypted multi-device sync: backend, devices, queue, conflicts", false],
   ["list_conflicts", "Sync conflicts with both versions", false],
   ["resolve_conflict", "Keep mine, theirs or both", true],
+  ["import_preview", "Dry run of importing a Trello, Jira, Miro, Mural, calendar or Notion export: files, conflicts, what does not map", false],
 ];
 
 export function Agents() {
@@ -123,6 +125,7 @@ export function Agents() {
 
         {/* --- sync --- */}
         <Sync />
+        <ImportSection />
 
         <div className="flex flex-col">
           <span className="pb-2 text-steel">Tools · writes are logged above and can be undone</span>

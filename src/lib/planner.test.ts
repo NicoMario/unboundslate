@@ -98,6 +98,10 @@ describe("plan", () => {
     expect(plan("work", ctx)).toMatchObject({ kind: "navigate", screen: "work" });
     expect(plan("go to calendar", ctx)).toMatchObject({ kind: "navigate", screen: "calendar" });
     expect(plan("import obsidian", ctx)).toMatchObject({ kind: "app", action: "import_obsidian" });
+    expect(plan("import trello", ctx)).toMatchObject({ kind: "app", action: "import_trello" });
+    expect(plan("import calendar", ctx)).toMatchObject({ kind: "app", action: "import_ics" });
+    expect(plan("Import Notion export", ctx)).toMatchObject({ kind: "app", action: "import_notion" });
+    expect(plan("import …", ctx)).toMatchObject({ kind: "app", action: "import" });
     expect(plan("What is blocking the pilot?", ctx)).toMatchObject({ kind: "search", query: "What is blocking the pilot" });
     expect(plan("open rfp review", ctx)).toMatchObject({ kind: "open", query: "rfp review" });
     expect(plan("   ", ctx)).toEqual({ kind: "empty" });

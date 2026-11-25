@@ -1,0 +1,266 @@
+{
+ "trello": {
+  "format": "trello",
+  "source": "/Users/you/Downloads/website-relaunch.json",
+  "dest": "imported/trello",
+  "counts": {
+   "asset": 1,
+   "database": 1,
+   "task": 4
+  },
+  "files": [
+   {
+    "path": "imported/trello/website-relaunch.md",
+    "kind": "database",
+    "title": "Website Relaunch",
+    "conflict": false
+   },
+   {
+    "path": "imported/trello/website-relaunch/write-the-about-page.md",
+    "kind": "task",
+    "title": "Write the About page",
+    "conflict": false
+   },
+   {
+    "path": "imported/trello/website-relaunch/design-the-new-homepage.md",
+    "kind": "task",
+    "title": "Design the new homepage",
+    "conflict": false
+   },
+   {
+    "path": "imported/trello/website-relaunch/renew-the-domain.md",
+    "kind": "task",
+    "title": "Renew the domain",
+    "conflict": false
+   },
+   {
+    "path": "imported/trello/website-relaunch/start-a-blog.md",
+    "kind": "task",
+    "title": "Start a blog",
+    "conflict": false
+   },
+   {
+    "path": "assets/trello/website-relaunch/design-the-new-homepage/wireframe.png",
+    "kind": "asset",
+    "title": "wireframe.png",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "1 activity entries (moves, edits) are not imported; only comments are",
+   "Archived lists kept as status values: Old ideas"
+  ],
+  "sample": "---\nid: n-1b17203a19bf\ntitle: Write the About page\ntype: task\nstatus: To Do\ntags:\n- blue\ncover_color: purple\nimported_from: trello\ntrello_id: card-copy\ntrello_url: https://trello.com/c/Ab56Cd78\n---\n# Write the About page\n"
+ },
+ "jira": {
+  "format": "jira",
+  "source": "/Users/you/Downloads/Jira.csv",
+  "dest": "imported/jira",
+  "counts": {
+   "database": 1,
+   "task": 4
+  },
+  "files": [
+   {
+    "path": "imported/jira/shop.md",
+    "kind": "database",
+    "title": "Shop",
+    "conflict": false
+   },
+   {
+    "path": "imported/jira/shop/shop-1-checkout-redesign.md",
+    "kind": "task",
+    "title": "Checkout redesign",
+    "conflict": false
+   },
+   {
+    "path": "imported/jira/shop/shop-2-payment-step-with-saved-cards.md",
+    "kind": "task",
+    "title": "Payment step with saved cards",
+    "conflict": false
+   },
+   {
+    "path": "imported/jira/shop/shop-3-card-form-crashes-on-safari.md",
+    "kind": "task",
+    "title": "Card form crashes on Safari",
+    "conflict": false
+   },
+   {
+    "path": "imported/jira/shop/shop-4-write-unit-tests-for-cardstore.md",
+    "kind": "task",
+    "title": "Write unit tests for CardStore",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "The CSV export names comment authors by account id only"
+  ],
+  "sample": "---\nid: n-14f1682acd27\ntitle: Checkout redesign\ntype: epic\nproject: Shop\nstatus: in_progress\npriority_score: 75.0\ndue_date: 2026-12-15\ntags:\n- checkout\n- sprint-sprint-7\nassignee: Ana Example\ncreated: 2026-11-01T09:00\nimported_from: jira\nissue_type: Epic\njira_key: SHOP-1\njira_status: In Progress\npriority: High\nreporter: Ben Sample\nsprint: Sprint 7\n---\n# Checkout redesign\n\n## Goal\nMake checkout **faster** and *clearer*.\n"
+ },
+ "miro": {
+  "format": "miro",
+  "source": "/Users/you/Downloads/onboarding-flow.json",
+  "dest": "imported/miro",
+  "counts": {
+   "canvas": 1,
+   "task": 1
+  },
+  "files": [
+   {
+    "path": "imported/miro/onboarding-flow.canvas.json",
+    "kind": "canvas",
+    "title": "Onboarding flow",
+    "conflict": false
+   },
+   {
+    "path": "imported/miro/onboarding-flow/build-the-signup-form.md",
+    "kind": "task",
+    "title": "Build the signup form",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "1 image files (kept as links; the API serves them only with a token) not imported one to one",
+   "1 `mindmap_node` items not imported one to one",
+   "1 connectors were dropped because an end is an item that was not imported"
+  ],
+  "sample": "---\nid: n-7eff5a3d71b2\ntitle: Build the signup form\ntype: task\nstatus: todo\ndue_date: 2026-12-04T18:00\nimported_from: miro\nmiro_board: Onboarding flow\n---\n# Build the signup form\n\nEmail field, consent checkbox.\n"
+ },
+ "mural": {
+  "format": "mural",
+  "source": "/Users/you/Downloads/sprint-retro.json",
+  "dest": "imported/mural",
+  "counts": {
+   "canvas": 1
+  },
+  "files": [
+   {
+    "path": "imported/mural/sprint-retro.canvas.json",
+    "kind": "canvas",
+    "title": "Sprint retro",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "Rotated widgets are imported upright; the angle is kept as `rotation`",
+   "1 images and files (kept as links) not imported one to one"
+  ],
+  "sample": "{\n  \"version\": \"1.0\",\n  \"id\": \"n-3911dc10854a\",\n  \"title\": \"Sprint retro\",\n  \"nodes\": [\n    {\n      \"id\": \"mural-0-1700000000001\",\n      \"type\": \"group\",\n      \"x\": 0.0,\n      \"y\": 0.0,\n      \"width\": 904.0,\n      \"height\": 752.0,\n      \"label\": \"Went well\",\n      \"color\": \"4\"\n    },\n    {\n      \"id\": \"mural-0-1700000000002\",\n      \"type\": \"group\",\n      \"x\": 1048.0,\n      \"y\": 0.0,\n      \"width\": 904.0,\n      \"height\": 752.0,\n      \"label\": \"To improve\",\n      \"color\": \"2\"\n    },\n    {\n      \"id\": \"mural-0-1700000000003\",\n      \"type\": \"sticky\",\n      \"x\": 64.0,\n      \"y\": 120.0,\n      \"width\": 208.0,\n      \"height\": 208.0,\n      \"text\": \"Deploys were calm\",\n      \"color\": \"4\",\n      \"author\": \"Ana Example\"\n    },\n    {\n      \"id\": \"mural-0-1700000000004\",\n      \"type\": \"sticky\",\n      \"x\": 328.0,\n      \"y\": 120.0,\n      \"width\": 208.0,\n      \"height\": 208.0,\n      \"text\": \"Pairing on the API\",\n      \"color\": \"3\"\n    },\n    {\n      \"id\": \"mural-0-1700000000005\",\n      \"type\": \"sticky\",\n      \"x\": 1112.0,\n      \"y\": 120.0,\n      \"width\": 208.0,\n      \"height\": 208.0,\n      \"text\": \"Too many meetings\",\n      \"color\": \"1\",\n      \"rotation\": 8.0\n    },\n    {\n      \"id\": \"mural-0-1700000000006\",\n      \"type\": \"shape\",\n      \"x\": 2104.0,\n      \"y\": 152.0,\n      \"width\": 240.0,\n      \"height\": 184.0,\n      \"text\": \"Keep standup?\",\n      \"color\": \"5\",\n      \"shape\": \"decision\",\n      \"style\": {\n        \"dash\": \"dashed\",\n        \"fill\": \"tint\"\n      }\n    },\n    {\n      \"id\": \"mural-0-1700000000007\",\n      \"type\": \"text\",\n      \"x\": 0.0,\n      \"y\": -184.0,\n      \"width\": 904.0,\n      \"height\": 88.0,\n      \"text\": \"Retro, sprint 12\"\n    },\n    {\n      \"id\": \"mural-0-1700000000009\",\n      \"type\": \"line\",\n      \"x\": 2104.0,\n      \"y\": 448.0,\n      \"width\": 304.0,\n      \"height\": 152.0,\n      \"fromEnd\": \"arrow\",\n      \"points\": [\n        [\n          0.0,\n          0.0\n        ],\n        [\n          304.0,\n          152.0\n        ]\n      ],\n      \"style\": {\n        \"dash\": \"dotted\"\n      },\n      \"toEnd\": \"arrow\"\n    },\n    {\n      \"id\": \"mural-0-1700000000010\",\n      \"type\": \"link\",\n      \"x\": -752.0,\n      \"y\": 0.0,\n      \"width\": 448.0,\n      \"height\": 304.0,\n      \"url\": \"https://example.com/burndown.png\",\n      \"label\": \"Burndown\"\n    },\n    {\n      \"id\": \"mural-0-1700000000011\",\n      \"type\": \"sticky\",\n      \"x\": 600.0,\n      \"y\": 448.0,\n      \"width\": 208.0,\n      \"height\": 144.0,\n      \"text\": \"Follow up with ops\",\n      \"tags\": [\n        \"comment\"\n      ]\n    },\n    {\n      \"id\": \"mural-0-1700000000012\",\n      \"type\": \"icon\",\n      \"x\": 1352.0,\n      \"y\": 448.0,\n      \"width\": 96.0,\n      \"height\": 112.0,\n      \"icon\": \"heart\"\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"mural-0-1700000000008\",\n      \"fromNode\": \"mural-0-1700000000003\",\n      \"toNode\": \"mural-0-1700000000005\",\n      \"fromEnd\": \"none\",\n      \"toEnd\": \"arrow\",\n      \"label\": \"caused by\",\n      \"style\": {\n        \"route\": \"elbow\",\n        \"width\": 2.0\n      }\n    }\n  ],\n  \"imported_from\": \"mural\"\n}\n"
+ },
+ "ics": {
+  "format": "ics",
+  "source": "/Users/you/Downloads/team-calendar.ics",
+  "dest": "imported/ics",
+  "counts": {
+   "event": 6
+  },
+  "files": [
+   {
+    "path": "imported/ics/team-calendar/2026-11-25-project-kickoff-northwind.md",
+    "kind": "event",
+    "title": "Project kickoff, Northwind",
+    "conflict": false
+   },
+   {
+    "path": "imported/ics/team-calendar/2026-11-16-standup.md",
+    "kind": "event",
+    "title": "Standup",
+    "conflict": false
+   },
+   {
+    "path": "imported/ics/team-calendar/2026-11-25-standup-moved.md",
+    "kind": "event",
+    "title": "Standup (moved)",
+    "conflict": false
+   },
+   {
+    "path": "imported/ics/team-calendar/2026-12-24-christmas-break.md",
+    "kind": "event",
+    "title": "Christmas break",
+    "conflict": false
+   },
+   {
+    "path": "imported/ics/team-calendar/2026-11-26-design-review.md",
+    "kind": "event",
+    "title": "Design review",
+    "conflict": false
+   },
+   {
+    "path": "imported/ics/team-calendar/2026-01-31-month-end-close.md",
+    "kind": "event",
+    "title": "Month-end close",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "1 to-dos, journal entries or other items are not events and were skipped",
+   "Times in Europe/Berlin are kept as wall-clock time; UTC times are converted to this Mac's time zone"
+  ],
+  "sample": "---\nid: n-a3e47813f22c\ntitle: Project kickoff, Northwind\ntype: event\nstart_date: 2026-11-25T10:00\nduration_minutes: 90\ntags:\n- client\n- kickoff\n- meeting\nattendees:\n- Ben Sample <ben@example.com> (accepted)\n- Cleo Test <cleo@example.com> (tentative)\nblocks:\n- end: 2026-11-25T11:30\n  start: 2026-11-25T10:00\n  title: Project kickoff, Northwind\ncalendar: Team calendar\nend: 2026-11-25T11:30\nics_status: confirmed\nimported_from: ics\nlocation: Room 2, Main office\norganizer: Ana Example <ana@example.com>\nuid: kickoff-0001@example.com\nurl: https://meet.example.com/kickoff\n---\n# Project kickoff, Northwind\n\nAgenda:\n1. Scope\n2. Timeline\nBring the draft contract.\n\n## Attendees\n\n- Ben Sample <ben@example.com> (accepted)\n- Cleo Test <cleo@example.com> (tentative)\n"
+ },
+ "notion": {
+  "format": "notion",
+  "source": "/Users/you/Downloads/Export-notion.zip",
+  "dest": "imported/notion",
+  "counts": {
+   "asset": 1,
+   "database": 1,
+   "note": 2,
+   "row": 3
+  },
+  "files": [
+   {
+    "path": "imported/notion/company-wiki/tasks.md",
+    "kind": "database",
+    "title": "Tasks",
+    "conflict": false
+   },
+   {
+    "path": "imported/notion/company-wiki.md",
+    "kind": "note",
+    "title": "Company Wiki",
+    "conflict": false
+   },
+   {
+    "path": "imported/notion/company-wiki/onboarding.md",
+    "kind": "note",
+    "title": "Onboarding",
+    "conflict": false
+   },
+   {
+    "path": "imported/notion/company-wiki/tasks/order-badge.md",
+    "kind": "row",
+    "title": "Order badge",
+    "conflict": false
+   },
+   {
+    "path": "imported/notion/company-wiki/tasks/set-up-laptop.md",
+    "kind": "row",
+    "title": "Set up laptop",
+    "conflict": false
+   },
+   {
+    "path": "imported/notion/company-wiki/tasks/read-handbook.md",
+    "kind": "row",
+    "title": "Read handbook",
+    "conflict": false
+   },
+   {
+    "path": "assets/notion/company-wiki/onboarding/diagram.png",
+    "kind": "asset",
+    "title": "diagram.png",
+    "conflict": false
+   }
+  ],
+  "conflicts": 0,
+  "warnings": [
+   "Date ranges (start → end) keep only their start date"
+  ],
+  "sample": "---\nid: n-4605ffdaf2c6\ntitle: Company Wiki\ntype: note\nimported_from: notion\n---\n# Company Wiki\n\nWelcome to the wiki of a fictional bakery. Start with [[imported/notion/company-wiki/onboarding|Onboarding]].\n\nThe task list lives in [[imported/notion/company-wiki/tasks|Tasks]].\n\nExternal: [Notion help](https://www.notion.com/help).\n"
+ }
+}

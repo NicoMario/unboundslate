@@ -394,6 +394,19 @@ pub fn definitions() -> Value {
                 "choice": {"type": "string", "enum": ["mine", "theirs", "both"]}
             }, "required": ["id", "choice"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        // --- import ---
+        {
+            "name": "import_preview",
+            "title": "Preview an import",
+            "description": "Dry run of importing an export file from another tool into the vault: Trello board JSON, Jira CSV or Jira Cloud search JSON, Miro REST items JSON, Mural widgets JSON or sticky CSV, an .ics calendar, or a Notion Markdown & CSV export (.zip or folder). Returns the files that would be created (notes, database notes and rows, task notes, event notes with time blocks, .canvas.json boards, assets) with conflicts, warnings about what cannot be mapped, and a sample of the first file. Writes nothing: running an import is a user action in the app or the `unboundslate import` CLI.",
+            "inputSchema": {"type": "object", "properties": {
+                "format": {"type": "string", "enum": ["trello", "jira", "miro", "mural", "ics", "notion"], "description": "Omit to detect from the file"},
+                "source": {"type": "string", "description": "Absolute path of the export file or folder on this computer"},
+                "dest": {"type": "string", "description": "Vault folder for the notes (default imported/<format>)"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Maximum number of files listed"}
+            }, "required": ["source"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -793,6 +806,30 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             let (c, action) = vault.agent_write("resolve_conflict", agent, || vault.resolve_sync_conflict(&a.id, a.choice))?;
             logged(json!({ "resolved": c }), action)
         }
+        // --- import ---
+        "import_preview" => {
+            let a: ImportPreviewArgs = args(arguments)?;
+            let source = std::path::PathBuf::from(&a.source);
+            let format = match a.format.as_deref() {
+                Some(f) => f.to_string(),
+                None => crate::core::import::detect(&source).ok_or_else(|| ToolError::InvalidArguments("cannot detect the format; pass `format`".into()))?.to_string(),
+            };
+            let mut p = crate::core::import::preview_import(vault, &format, &source, a.dest.as_deref(), &Default::default())?;
+            let total = p.files.len();
+            p.files.truncate(a.limit.unwrap_or(50).clamp(1, 1000));
+            let mut v = to_value(&p)?;
+            v["total_files"] = json!(total);
+            Ok(v)
+        }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }
+}
+
+// --- import ---
+#[derive(Deserialize)]
+struct ImportPreviewArgs {
+    source: String,
+    format: Option<String>,
+    dest: Option<String>,
+    limit: Option<usize>,
 }

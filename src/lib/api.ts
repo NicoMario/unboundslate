@@ -590,6 +590,12 @@ export const api = {
   getFolds: (note: string) => invoke<string[]>("get_folds", { note }),
   setFolds: (note: string, keys: string[]) => invoke<null>("set_folds", { note, keys }),
   templateBody: (template: string, title: string, client?: string | null) => invoke<string>("template_body", { template, title, client: client ?? null }),
+  // --- import ---
+  importPreview: (format: ImportFormat, source: string, dest?: string | null, options?: ImportOptions) =>
+    invoke<ImportPreview>("import_preview", { format, source, dest: dest || null, options: options ?? null }),
+  importRun: (format: ImportFormat, source: string, dest?: string | null, options?: ImportOptions) =>
+    invoke<ImportRunReport>("import_run", { format, source, dest: dest || null, options: options ?? null }),
+  importUndo: (paths: string[]) => invoke<number>("import_undo", { paths }),
 };
 
 /**
@@ -728,3 +734,29 @@ export const workApi = {
   automationRuns: (limit?: number) => invoke<AutomationRun[]>("automation_runs", { limit: limit ?? null }),
   githubCreateIssue: (reference: string, repo?: string | null) => invoke<NodeSummary>("github_create_issue", { reference, repo: repo ?? null }),
 };
+// --- import ---
+export type ImportFormat = "trello" | "jira" | "miro" | "mural" | "ics" | "notion" | "obsidian" | "onenote";
+
+export interface ImportOptions {
+  /** Miro / Mural: scale positions and sizes. */
+  scale?: number | null;
+  /** ICS: expand recurring events between these days (YYYY-MM-DD). */
+  window_start?: string | null;
+  window_end?: string | null;
+}
+
+export interface ImportPreview {
+  format: string;
+  source: string;
+  dest: string;
+  /** Files by kind: note, task, database, row, event, canvas, asset. */
+  counts: Record<string, number>;
+  files: { path: string; kind: string; title: string; conflict: boolean }[];
+  conflicts: number;
+  warnings: string[];
+  /** The first note or board as it will be written. */
+  sample: string | null;
+}
+
+/** Report of `import_run`; `created` (for Undo) and `warnings` are set by the plan-based importers. */
+export type ImportRunReport = ImportReport & { created?: string[]; warnings?: string[] };

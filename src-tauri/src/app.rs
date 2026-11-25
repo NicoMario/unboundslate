@@ -1014,7 +1014,36 @@ pub fn run() {
             sync_resolve,
             sync_disable,
             sync_resume,
+            // --- import ---
+            import_preview,
+            import_run,
+            import_undo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");
+}
+
+// --- import ---
+/// Dry run of an import (Trello, Jira, Miro, Mural, ICS, Notion): counts, conflicts, warnings.
+#[tauri::command]
+async fn import_preview(app: AppHandle, format: String, source: String, dest: Option<String>, options: Option<import::ImportOptions>) -> CmdResult<import::ImportPreview> {
+    let vault = app.state::<SlateState>().vault();
+    tauri::async_runtime::spawn_blocking(move || import::preview_import(&vault, &format, &PathBuf::from(source), dest.as_deref(), &options.unwrap_or_default()))
+        .await
+        .map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
+/// Run an import of any format; returns the created paths for Undo.
+#[tauri::command]
+async fn import_run(app: AppHandle, format: String, source: String, dest: Option<String>, options: Option<import::ImportOptions>) -> CmdResult<ImportReport> {
+    let vault = app.state::<SlateState>().vault();
+    tauri::async_runtime::spawn_blocking(move || import::run_import(&vault, &format, &PathBuf::from(source), dest.as_deref(), &options.unwrap_or_default()))
+        .await
+        .map_err(|e| CoreError::Invalid(e.to_string()))?
+}
+
+/// Undo an import: its files move to the trash.
+#[tauri::command]
+fn import_undo(state: State<'_, SlateState>, paths: Vec<String>) -> CmdResult<usize> {
+    import::undo_import(&state.vault(), &paths)
 }

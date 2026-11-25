@@ -9,7 +9,22 @@ import type { ClientInfo, PrioritizedTask, TaskInput } from "./api";
 import { addDays, isoDate, parseLocal, shortDate, startOfDay, statusLabel } from "./format";
 
 export type Screen = "today" | "work" | "knowledge" | "canvas" | "calendar" | "agents";
-export type AppAction = "open_vault" | "open_demo" | "import_obsidian" | "import_onenote" | "rescan" | "github_sync" | "quick_capture";
+export type AppAction =
+  | "open_vault"
+  | "open_demo"
+  | "import_obsidian"
+  | "import_onenote"
+  | "rescan"
+  | "github_sync"
+  | "quick_capture"
+  // --- import ---
+  | "import"
+  | "import_trello"
+  | "import_jira"
+  | "import_miro"
+  | "import_mural"
+  | "import_ics"
+  | "import_notion";
 
 export type Step =
   | { op: "create_task"; input: TaskInput; label: string; detail: string; target: string }
@@ -59,6 +74,14 @@ const APP_ACTIONS: [RegExp, AppAction, string][] = [
   [/^(?:rescan|re-?index)(?: vault)?$/, "rescan", "Re-index the vault"],
   [/^(?:sync github|github sync|sync issues|github)$/, "github_sync", "Sync GitHub issues now"],
   [/^(?:quick capture|capture window)$/, "quick_capture", "Open quick capture (⌥Space)"],
+  // --- import ---
+  [/^import trello(?: board)?$/, "import_trello", "Import a Trello board: preview, then run"],
+  [/^import jira(?: issues)?$/, "import_jira", "Import Jira issues: preview, then run"],
+  [/^import miro(?: board)?$/, "import_miro", "Import a Miro board as a canvas"],
+  [/^import mural$/, "import_mural", "Import a mural as a canvas"],
+  [/^import (?:ics|calendar|ical|an? ics(?: file)?)$/, "import_ics", "Import a calendar (.ics) as events and time blocks"],
+  [/^import notion(?: export)?$/, "import_notion", "Import a Notion export: pages and databases"],
+  [/^import(?: from)?(?: ?(?:\.\.\.|…))?$/, "import", "Import from Trello, Jira, Miro, Mural, a calendar or Notion"],
 ];
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];

@@ -1,0 +1,4 @@
+Name,Status,Assign,Due,Tags,Estimate,Done,Docs,Email,Related
+Set up laptop,In progress,Ana Example,"November 27, 2026","IT, Day 1",2,Yes,https://example.com/laptop,it@example.com,Order badge (Order%20badge%205e6f7a8b9c0d41423d4e5f6a7b8c9d0e.md)
+Order badge,Not started,Ben Sample,"November 30, 2026",Day 1,0.5,No,,,
+Read handbook,Done,Ana Example,"November 25, 2026 → November 26, 2026",HR,1,No,,,

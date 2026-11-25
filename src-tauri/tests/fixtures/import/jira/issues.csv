@@ -1,0 +1,18 @@
+Summary,Issue key,Issue id,Issue Type,Status,Status Category,Project key,Project name,Priority,Assignee,Reporter,Created,Due date,Labels,Labels,Sprint,Sprint,Description,Original Estimate,Custom field (Story Points),Custom field (Epic Link),Parent,Outward issue link (Blocks),Comment,Comment
+Checkout redesign,SHOP-1,10001,Epic,In Progress,In Progress,SHOP,Shop,High,Ana Example,Ben Sample,01/Nov/26 9:00 AM,15/Dec/26,checkout,,Sprint 7,,"h2. Goal
+Make checkout *faster* and _clearer_.",,,,,,,
+Payment step with saved cards,SHOP-2,10002,Story,To Do,To Do,SHOP,Shop,Highest,Ben Sample,Ana Example,02/Nov/26 10:30 AM,01/Dec/26,checkout,payments,Sprint 7,Sprint 8,"As a returning customer I want my card saved.
+
+* Show the last four digits
+* Allow removing a card
+** Confirm first
+
+{code:java}
+cardStore.save(card);
+{code}
+
+See [the spec|https://example.com/spec] and {{CardStore}}.",14400,5,SHOP-1,,SHOP-3,"03/Nov/26 2:15 PM;557058:aaaa-bbbb;Please check the PCI notes first.","04/Nov/26 9:00 AM;557058:cccc-dddd;Done, see the wiki."
+Card form crashes on Safari,SHOP-3,10003,Bug,In Review,In Progress,SHOP,Shop,Medium,,Ana Example,05/Nov/26 11:00 AM,,safari,,Sprint 8,,"||Browser||Result||
+|Safari 18|crash|
+|Chrome|ok|",,2,SHOP-1,,,,
+Write unit tests for CardStore,SHOP-4,10004,Sub-task,Done,Done,SHOP,Shop,Low,Ben Sample,Ben Sample,06/Nov/26 8:00 AM,,,,Sprint 7,,-Old approach- new approach.,3600,,,10002,,,

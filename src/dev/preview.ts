@@ -5,6 +5,7 @@
 // Writes (Run, Save, drag on the board) change the in-memory fixtures only.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import fixtures from "./fixtures.json";
+import importFixtureData from "./import-fixtures.json";
 import samplePdf from "./acme-rfp.pdf?url";
 import { plan } from "../lib/planner";
 // --- work (Trello/Jira) ---
@@ -12,6 +13,7 @@ import { workMock } from "./preview-work";
 
 type Any = Record<string, any>;
 const fx = fixtures as unknown as Any;
+const importFixtures = importFixtureData as unknown as Any;
 const params = new URLSearchParams(location.search);
 
 // Optional fixed clock: ?now=YYYY-MM-DDTHH:MM (local time).
@@ -315,6 +317,22 @@ mockIPC((cmd, args) => {
     case "write_export_file":
     case "export_board_pdf":
       return null;
+    // --- import ---
+    case "import_preview": {
+      const p = importFixtures[a.format as string];
+      if (!p) throw `The preview has no sample for ${a.format}; the desktop app reads any file`;
+      const dest = (a.dest as string | null) || p.dest;
+      return { ...p, dest, files: p.files.map((f: Any) => ({ ...f, path: f.path.replace(p.dest, dest) })) };
+    }
+    case "import_run": {
+      const p = importFixtures[a.format as string];
+      if (!p) throw "Imports need the desktop app";
+      const created = p.files.filter((f: Any) => !f.conflict).map((f: Any) => f.path);
+      const count = (k: string) => p.files.filter((f: Any) => f.kind === k && !f.conflict).length;
+      return { notes: created.length - count("asset") - count("canvas"), canvases: count("canvas"), attachments: count("asset"), skipped: [], errors: [], created, warnings: p.warnings };
+    }
+    case "import_undo":
+      return (a.paths as string[]).length;
     // --- sync ---
     // Multi-device sync (Agents → Sync across devices). ?sync=off shows the setup form.
     case "sync_status":

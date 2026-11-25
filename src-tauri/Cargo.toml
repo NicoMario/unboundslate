@@ -68,6 +68,10 @@ chacha20poly1305 = "0.10"
 argon2 = "0.5"
 hmac = "0.12"
 # --- end sync ---
+# --- import ---
+# Trello, Jira, Miro, Mural, ICS and Notion importers (CSV exports, Notion zip).
+csv = "1"
+zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 
 [features]
 default = ["semantic"]

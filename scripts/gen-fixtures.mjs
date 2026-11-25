@@ -10,11 +10,21 @@ import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const port = 4399;
-const vault = mkdtempSync(join(tmpdir(), "us-fixtures-"));
+// Optional: --vault <path> uses an existing vault (no demo files are written)
+// and --out <file> writes the fixtures elsewhere; for previews with real data:
+//   node scripts/gen-fixtures.mjs --vault ~/copy-of-vault --out /tmp/real.json
+// then open preview.html?fixtures=<url of that file>.
+const arg = (name) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : null;
+};
+const given = arg("--vault");
+const out = arg("--out");
+const vault = given ?? mkdtempSync(join(tmpdir(), "us-fixtures-"));
 const base = `http://127.0.0.1:${port}`;
 
 execFileSync("cargo", ["build", "--quiet", "--manifest-path", join(root, "src-tauri/Cargo.toml"), "--bin", "unboundslate-mcp"], { stdio: "inherit" });
-const server = spawn(join(root, "src-tauri/target/debug/unboundslate-mcp"), ["--vault", vault, "--demo", "--http", "--port", String(port), "--no-auth", "--no-watch"], {
+const server = spawn(join(root, "src-tauri/target/debug/unboundslate-mcp"), ["--vault", vault, ...(given ? [] : ["--demo"]), "--http", "--port", String(port), "--no-auth", "--no-watch"], {
   stdio: ["ignore", "ignore", "inherit"],
 });
 
@@ -63,10 +73,10 @@ try {
     for (const v of first.def.views) databases[n.id][v.name] = await tool("query_database", { database: n.id, view: v.name });
   }
   const fixtures = { nodes, priorities: priorities.clients ?? priorities, clients: overview.clients, stats: overview.stats, docs, annotations, work: plan.items, canvases, databases };
-  writeFileSync(join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
-  copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
+  writeFileSync(out ?? join(root, "src/dev/fixtures.json"), JSON.stringify(fixtures));
+  if (!given) copyFileSync(join(vault, "assets/acme-rfp.pdf"), join(root, "src/dev/acme-rfp.pdf"));
   console.log(`fixtures: ${nodes.length} nodes, ${Object.keys(annotations).length} annotation layers`);
 } finally {
   server.kill();
-  rmSync(vault, { recursive: true, force: true });
+  if (!given) rmSync(vault, { recursive: true, force: true });
 }

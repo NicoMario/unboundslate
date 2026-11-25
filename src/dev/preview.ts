@@ -14,7 +14,9 @@ import { workMock } from "./preview-work";
 import { calendarMock } from "./calendarMock";
 
 type Any = Record<string, any>;
-const fx = fixtures as unknown as Any;
+// ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
+const fixturesUrl = new URLSearchParams(location.search).get("fixtures");
+const fx = (fixturesUrl ? await (await fetch(fixturesUrl)).json() : fixtures) as unknown as Any;
 const importFixtures = importFixtureData as unknown as Any;
 const params = new URLSearchParams(location.search);
 

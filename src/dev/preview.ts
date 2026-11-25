@@ -5,6 +5,7 @@
 // Writes (Run, Save, drag on the board) change the in-memory fixtures only.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import fixtures from "./fixtures.json";
+import samplePdf from "./acme-rfp.pdf?url";
 
 type Any = Record<string, any>;
 const fx = fixtures as unknown as Any;
@@ -46,6 +47,70 @@ function blocksFor(date: string) {
     }
   }
   return out.sort((a, b) => a.start.localeCompare(b.start));
+}
+
+// Vault files: only the sample PDF exists in the preview.
+(globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : `/${path}`);
+
+const bodyOf = (n: Any) => String(fx.docs[n.id]?.context.body ?? "");
+
+function outline(n: Any) {
+  const headings: Any[] = [];
+  const blocks: Any[] = [];
+  bodyOf(n)
+    .split("\n")
+    .forEach((line, i) => {
+      const h = /^(#{1,6})\s+(.+)$/.exec(line);
+      if (h) headings.push({ level: h[1].length, text: h[2].trim(), line: i + 1 });
+      const b = /\s\^([A-Za-z0-9-]+)\s*$/.exec(line);
+      if (b) blocks.push({ id: b[1], text: line.slice(0, b.index).replace(/^\s*([-*+]|\d+\.)\s+/, "").trim(), line: i + 1 });
+    });
+  return { node: n, headings, blocks };
+}
+
+function resolveEmbed(inner: string) {
+  const [left] = inner.split("|");
+  const [target, sub] = left.split("#");
+  const n = resolve(target.trim());
+  const base = { target: target.trim(), target_id: n?.id ?? null, heading: null as string | null, block_id: null as string | null, content: null as string | null };
+  if (!n) return base;
+  const body = bodyOf(n);
+  if (sub?.startsWith("^")) {
+    const id = sub.slice(1);
+    const line = body.split("\n").find((l) => l.trimEnd().endsWith(`^${id}`));
+    return { ...base, block_id: id, content: line ? line.replace(/\s\^[A-Za-z0-9-]+\s*$/, "").replace(/^\s*([-*+]|\d+\.)\s+/, "") : null };
+  }
+  if (sub) {
+    const lines = body.split("\n");
+    const start = lines.findIndex((l) => /^#{1,6}\s/.test(l) && l.replace(/^#+\s+/, "").trim().toLowerCase() === sub.trim().toLowerCase());
+    if (start < 0) return { ...base, heading: sub };
+    const level = /^#+/.exec(lines[start])![0].length;
+    let end = start + 1;
+    while (end < lines.length && !(/^#{1,6}\s/.test(lines[end]) && /^#+/.exec(lines[end])![0].length <= level)) end++;
+    return { ...base, heading: sub, content: lines.slice(start + 1, end).join("\n").trim() };
+  }
+  return { ...base, content: n.kind === "asset" ? null : body };
+}
+
+function graph(client: string | null) {
+  const all = nodes();
+  const edges: Any[] = [];
+  for (const n of all)
+    for (const l of fx.docs[n.id]?.context.outgoing ?? [])
+      if (l.target_id && l.target_id !== n.id && !edges.some((e) => e.from === n.id && e.to === l.target_id && e.kind === l.kind))
+        edges.push({ from: n.id, to: l.target_id, kind: l.kind });
+  let keep = new Set(all.map((n) => n.id));
+  if (client) {
+    const own = new Set(all.filter((n) => lower(n.client) === lower(client)).map((n) => n.id));
+    keep = new Set(own);
+    for (const e of edges) {
+      if (own.has(e.from)) keep.add(e.to);
+      if (own.has(e.to)) keep.add(e.from);
+    }
+  }
+  const kept = edges.filter((e) => keep.has(e.from) && keep.has(e.to));
+  const degree = (id: string) => new Set(kept.flatMap((e) => (e.from === id ? [e.to] : e.to === id ? [e.from] : []))).size;
+  return { nodes: all.filter((n) => keep.has(n.id)).map((n) => ({ ...n, degree: degree(n.id) })), edges: kept };
 }
 
 (globalThis as Any).isTauri = true;
@@ -94,10 +159,28 @@ mockIPC((cmd, args) => {
       const task = { id: `task-${Date.now()}`, path: `tasks/${Date.now()}.md`, kind: "markdown", title: input.title, node_type: "task", client: input.client ?? null, project: null, status: input.status ?? "todo", priority_score: input.priority_score ?? null, due_date: input.due_date ?? null, duration_minutes: input.duration_minutes ?? null, gcal_event_id: null, github_issue_url: null, tags: input.tags ?? [] };
       return task;
     }
+    case "note_outline": {
+      const n = resolve(a.reference);
+      if (!n) throw `not found: ${a.reference}`;
+      return outline(n);
+    }
+    case "resolve_embed":
+      return resolveEmbed(String(a.inner));
+    case "knowledge_graph":
+      return graph(a.client ?? null);
+    case "get_annotations":
+      return fx.annotations?.[a.asset] ?? { version: 1, asset: a.asset, annotations: [] };
+    case "save_annotations":
+      fx.annotations[a.layer.asset] = a.layer;
+      return { layer: a.layer, markdown: "", updated_notes: ["acme-rfp-review"] };
     case "trash_node":
       return ".unboundslate/trash/preview";
-    case "save_node_raw":
-      return "ok";
+    case "save_node_raw": {
+      const n = nodes().find((x) => x.path === a.path);
+      if (n) fx.docs[n.id].raw = a.raw;
+      (globalThis as Any).__US_LAST_SAVE__ = a.raw;
+      return n?.id ?? "ok";
+    }
     default:
       return null;
   }

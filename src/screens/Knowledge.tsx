@@ -1,10 +1,12 @@
 // Knowledge: the document. Tree of notes on the left, the page in reading
 // type (Newsreader) in the middle, its links on the right.
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, errorMessage, type NodeSummary } from "../lib/api";
 import { cleanTitle, linkLabel, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
-import { MarkdownView } from "../components/MarkdownView";
+import { HybridEditor, type SaveState } from "../editor/HybridEditor";
+import { useAnnotationLayer } from "../pdf/useAnnotationLayer";
+import { AnnotationList } from "../pdf/AnnotationList";
 import { Empty, PrimaryButton, Tabs, TextAction } from "../components/ui";
 
 const TASK_TYPES = ["task", "story", "epic"];
@@ -15,9 +17,19 @@ function folderOf(path: string): string {
   return parts.join("/");
 }
 
+// The graph is canvas + physics: load it only when it is opened.
+const GraphView = lazy(() => import("../graph/GraphView").then((m) => ({ default: m.GraphView })));
+
+type View = "pages" | "graph";
+
 export function Knowledge() {
   const { nodes, doc, openDoc } = useSlate();
   const docs = useMemo(() => nodes.filter((n) => n.kind !== "canvas" && !TASK_TYPES.includes(n.node_type)), [nodes]);
+  const [view, setView] = useState<View>(() => (localStorage.getItem("us-knowledge-view") as View | null) ?? "pages");
+  const switchView = (v: View) => {
+    localStorage.setItem("us-knowledge-view", v);
+    setView(v);
+  };
 
   useEffect(() => {
     if (doc || !docs.length) return;
@@ -25,16 +37,34 @@ export function Knowledge() {
     void openDoc(first.id);
   }, [doc, docs, openDoc]);
 
+  const current = doc?.context.node.id;
+
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)_320px]">
-      <Tree docs={docs} />
-      {doc ? <Document key={doc.context.node.id} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
-      <Links />
+    <div className={`grid min-h-0 flex-1 ${view === "graph" ? "grid-cols-[264px_minmax(0,1fr)]" : "grid-cols-[264px_minmax(0,1fr)_320px]"}`}>
+      <Tree docs={docs} view={view} onView={switchView} />
+      {view === "graph" ? (
+        <Suspense fallback={null}>
+          <GraphView
+            centerId={current ?? null}
+            onOpen={(id) => {
+              switchView("pages");
+              void openDoc(id);
+            }}
+          />
+        </Suspense>
+      ) : doc && isPdf(doc.context.node) ? (
+        <PdfDocument key={doc.context.node.id} />
+      ) : (
+        <>
+          {doc ? <Document key={doc.context.node.id} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
+          <Links />
+        </>
+      )}
     </div>
   );
 }
 
-function Tree({ docs }: { docs: NodeSummary[] }) {
+function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView: (v: View) => void }) {
   const { doc, openDoc } = useSlate();
   const groups = useMemo(() => {
     const m = new Map<string, NodeSummary[]>();
@@ -47,6 +77,19 @@ function Tree({ docs }: { docs: NodeSummary[] }) {
   const current = doc?.context.node.id;
   return (
     <nav aria-label="Documents" className="flex flex-col overflow-y-auto border-r border-line py-8 pr-6 pl-12">
+      <div role="tablist" aria-label="Knowledge view" className="mb-6 flex gap-5">
+        {(["pages", "graph"] as const).map((v) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => onView(v)}
+            className={`transition-colors duration-150 ${view === v ? "text-bone" : "text-steel hover:text-bone"}`}
+          >
+            {v === "pages" ? "Pages" : "Graph"}
+          </button>
+        ))}
+      </div>
       {groups.map(([folder, items], i) => (
         <div key={folder || "root"} className={`flex flex-col ${i ? "pt-4" : ""}`}>
           {folder && <span className="py-1 text-steel">{folder.split("/").pop()}</span>}
@@ -58,7 +101,7 @@ function Tree({ docs }: { docs: NodeSummary[] }) {
                 onClick={() => void openDoc(n.id)}
                 aria-current={n.id === current ? "page" : undefined}
                 className={`truncate py-1 text-left transition-colors duration-150 hover:text-bone ${folder ? "pl-3.5" : ""} ${
-                  n.id === current ? "text-bone" : "text-steel"
+                  n.id === current ? (view === "graph" ? "text-signal" : "text-bone") : "text-steel"
                 }`}
                 title={n.path}
               >
@@ -72,36 +115,79 @@ function Tree({ docs }: { docs: NodeSummary[] }) {
   );
 }
 
-type Mode = "read" | "source";
+// pdf.js is about 1 MB: load it only when a PDF is opened.
+const PdfViewer = lazy(() => import("../pdf/PdfViewer").then((m) => ({ default: m.PdfViewer })));
 
-/** The page title is shown above the body, so drop a leading `# Title` that repeats it. */
-function withoutTitle(body: string, title: string): string {
+const isPdf = (n: NodeSummary) => n.kind === "asset" && n.node_type === "pdf";
+
+/** A PDF: the viewer with its annotation layer, and the annotations on the right. */
+function PdfDocument() {
+  const { doc, openDoc } = useSlate();
+  const node = doc!.context.node;
+  const { layer, selected, setSelected, save } = useAnnotationLayer(node);
+  const meta = ["pdf", node.client, node.project].filter(Boolean);
+  return (
+    <>
+      <main className="flex min-h-0 min-w-0 flex-col">
+        <div className="flex flex-col gap-2 px-14 pt-10 pb-6">
+          <span className="text-steel">{meta.join(" · ")}</span>
+          <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>
+        </div>
+        <Suspense fallback={<p className="px-14 text-steel">Opening…</p>}>
+          <PdfViewer asset={node} layer={layer} selected={selected} onSelect={setSelected} onChange={save} />
+        </Suspense>
+      </main>
+      <AnnotationList doc={doc!} layer={layer} selected={selected} onSelect={setSelected} onChange={save} onOpen={(r) => void openDoc(r)} />
+    </>
+  );
+}
+
+type Mode = "page" | "source";
+
+const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", dirty: "Edited", saving: "Saving", error: "Not saved" };
+
+/** True when the body opens with `# <title>`: the editor's first heading is then the page title. */
+function startsWithTitle(body: string, title: string): boolean {
   const m = /^\s*#\s+(.+)\n?/.exec(body);
-  return m && m[1].trim().toLowerCase() === title.trim().toLowerCase() ? body.slice(m[0].length) : body;
+  return !!m && m[1].trim().toLowerCase() === title.trim().toLowerCase();
 }
 
 function Document() {
-  const { doc, openDoc, refresh, setError, notify } = useSlate();
-  const [mode, setMode] = useState<Mode>("read");
+  const { doc, nodes, info, openDoc, setError, notify } = useSlate();
+  const [mode, setMode] = useState<Mode>("page");
   const [draft, setDraft] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [allNodes, setAllNodes] = useState<NodeSummary[]>(nodes);
 
   useEffect(() => {
     if (!dirty) setDraft(doc?.raw ?? "");
   }, [doc?.raw, dirty]);
 
+  // Link autocomplete spans the whole vault, not only the current client scope.
+  useEffect(() => {
+    let live = true;
+    api
+      .listNodes({ limit: 10000 })
+      .then((n) => live && setAllNodes(n))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [nodes]);
+
   if (!doc) return null;
   const { context } = doc;
   const node = context.node;
+  const isMarkdown = doc.raw !== null;
 
-  async function save() {
+  async function saveSource() {
     setSaving(true);
     try {
       await api.saveNodeRaw(node.path, draft);
       setDirty(false);
       notify(`Saved ${node.path}`);
-      await refresh();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -109,7 +195,17 @@ function Document() {
     }
   }
 
+  async function saveFromEditor(raw: string) {
+    try {
+      await api.saveNodeRaw(node.path, raw);
+    } catch (e) {
+      setError(errorMessage(e));
+      throw e;
+    }
+  }
+
   const meta = [node.node_type, node.client, node.project, node.status ? statusLabel(node.status) : null].filter(Boolean);
+  const titleInBody = isMarkdown && mode === "page" && startsWithTitle(context.body, node.title);
 
   return (
     <main className="flex min-w-0 flex-col overflow-y-auto">
@@ -117,29 +213,38 @@ function Document() {
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{meta.join(" · ")}</span>
-            <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>
+            {!titleInBody && <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>}
           </div>
-          {mode === "source" && (
-            <PrimaryButton onClick={() => void save()} disabled={!dirty || saving} className="mt-6 h-10 shrink-0 px-5 text-[14px]">
+          {mode === "source" ? (
+            <PrimaryButton onClick={() => void saveSource()} disabled={!dirty || saving} className="mt-6 h-10 shrink-0 px-5 text-[14px]">
               {saving ? "Saving" : "Save"} <span className="ml-2 font-mono text-[12px]">⌘S</span>
             </PrimaryButton>
+          ) : (
+            isMarkdown && (
+              <span className={`shrink-0 font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`} aria-live="polite">
+                {SAVE_LABEL[saveState]}
+              </span>
+            )
           )}
         </div>
-        {doc.raw !== null && (
+        {isMarkdown && (
           <Tabs
             label="Mode"
             value={mode}
-            onChange={setMode}
+            onChange={(m) => {
+              setMode(m);
+              setDirty(false);
+            }}
             options={[
-              { id: "read", label: "Read" },
+              { id: "page", label: "Page" },
               { id: "source", label: "Markdown" },
             ]}
           />
         )}
       </div>
 
-      <div className="flex-1 px-14 pt-8 pb-16">
-        {mode === "source" && doc.raw !== null ? (
+      <div className={`flex-1 px-14 pb-16 ${titleInBody ? "pt-6" : "pt-8"}`}>
+        {mode === "source" && isMarkdown ? (
           <textarea
             value={draft}
             onChange={(e) => {
@@ -149,22 +254,29 @@ function Document() {
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "s") {
                 e.preventDefault();
-                void save();
+                void saveSource();
               }
             }}
             spellCheck={false}
             aria-label="Markdown source"
             className="selectable h-full min-h-[480px] w-full max-w-[860px] resize-none bg-transparent font-mono text-[13px] leading-relaxed text-soft outline-none focus-visible:outline-none"
           />
-        ) : node.kind === "asset" ? (
-          <div className="prose-slate selectable">
-            <p className="font-sans text-[14px] text-steel">
-              Extracted text, searchable by agents. The PDF viewer with highlighter arrives in the next step.
-            </p>
-            <pre className="whitespace-pre-wrap">{context.body || "No text layer."}</pre>
+        ) : isMarkdown ? (
+          <div className={titleInBody ? "title-in-body" : undefined}>
+            <HybridEditor
+              raw={doc.raw ?? ""}
+              nodes={allNodes}
+              vaultPath={info?.vault_path ?? ""}
+              onOpen={(r) => void openDoc(r)}
+              onSave={saveFromEditor}
+              onState={setSaveState}
+            />
           </div>
         ) : (
-          <MarkdownView body={withoutTitle(context.body, node.title)} transclusions={context.transclusions} onOpen={(r) => void openDoc(r)} />
+          <div className="prose-slate selectable">
+            <p className="font-sans text-[14px] text-steel">Extracted text, searchable by agents.</p>
+            <pre className="whitespace-pre-wrap">{context.body || "No text layer."}</pre>
+          </div>
         )}
         <p className="mt-12 font-mono text-[12px] text-dim">{node.path}</p>
       </div>

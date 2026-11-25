@@ -53,7 +53,7 @@ flowchart TB
 - **Command line:** one input at the bottom for commands, capture and questions. ⌘K toggles the overlay, ⌘Z undoes the last change (outside text fields), ⌘1–⌘5 switch screens.
 - **Today:** four telemetry numbers (time left in the running block or until the next one, priorities due or scheduled today, planned hours vs. free time in a 09:00–17:00 day, things that need attention = overdue or blocked within 7 days). "Now" is the task of the running time block, else the highest-ranked unblocked task. Its reasons come from the priority engine (due date, what it unblocks, rank and score). One primary action: **Start focus** (sets the task to `in_progress`, with Undo, and starts a focus timer). The right column is today's sequence of time blocks.
 - **Work:** object tree (client → project, counts), telemetry (open, blocked, days to the next deadline or overdue count), and three views. Table: issue number, task, state, due, priority bar. Board: columns by status with drag and drop (writes the status, with Undo). Timeline: bars end on the due date and span the estimate (8 h = 1 day), with Signal lines from a blocker to what it blocks. The inspector shows schedule, due date, estimate, GitHub, the score breakdown (manual, client tier, deadline, leverage) and connected nodes.
-- **Knowledge:** tree of documents by folder, the page in Newsreader with live wikilinks and transclusions, a Markdown source mode with validated save (⌘S), and backlinks, links and unlinked mentions on the right.
+- **Knowledge:** tree of documents by folder with a **Pages · Graph** switch. A page opens in the hybrid editor (Newsreader, autosave) with a Markdown source tab; PDFs open in the annotation viewer; backlinks, links and unlinked mentions on the right. Details: [knowledge.md](knowledge.md).
 - **Canvas:** the board rendered from its live Mermaid topology (Mermaid 12, lazy-loaded, themed to the tokens, `securityLevel: "strict"`), and "What agents read": areas, elements, flows, live cards and the Mermaid source. Primary action: **Copy Mermaid**.
 - **Calendar:** read-only day view of the time blocks with previous/next day.
 - **Agents** (⌘K → "agents", or "Connect an agent" on Today): MCP endpoints, token, tools and index counts.
@@ -107,7 +107,7 @@ npm test                                  # planner unit tests (Vitest)
 npm run dev                               # then open http://localhost:1420/preview.html?screen=work&now=2026-11-25T09:40
 ```
 
-`preview.html` runs the UI in any browser with the Tauri bridge mocked by `src/dev/preview.ts` and demo-vault fixtures (`src/dev/fixtures.json`). Query parameters: `screen`, `scope`, `now` (fixed clock). Writes only change the in-memory fixtures. It is not part of the production build. Headless screenshots work with Playwright WebKit, the same engine as the macOS webview.
+`preview.html` runs the UI in any browser with the Tauri bridge mocked by `src/dev/preview.ts` and demo-vault fixtures (`src/dev/fixtures.json`, regenerated with `node scripts/gen-fixtures.mjs`). Query parameters: `screen`, `scope`, `now` (fixed clock). Writes only change the in-memory fixtures. It is not part of the production build. Headless screenshots work with Playwright WebKit, the same engine as the macOS webview.
 
 ## Watch out for
 
@@ -117,7 +117,7 @@ npm run dev                               # then open http://localhost:1420/prev
 - **Timeline bars are derived** (due date minus estimate); tasks have no start date yet.
 - **Canvas is a rendering** of the topology, not an editor. The interactive canvas is Phase 4.
 - **Focus timer** is session state only; it is not logged anywhere yet.
-- **Fixtures** in `src/dev/fixtures.json` come from the demo vault. Regenerate them when the demo vault changes (start `unboundslate-mcp --http` on a copy of the demo vault and read `/api/nodes`, `/api/nodes/<id>`, `/api/priorities`, `/api/overview`).
+- **Fixtures** in `src/dev/fixtures.json` (and `src/dev/acme-rfp.pdf`) come from the demo vault. Regenerate them when the demo vault changes: `node scripts/gen-fixtures.mjs`.
 - **Bundle size:** Mermaid adds about 4 MB of lazy chunks; they load only on the Canvas screen.
 
 ## Sources

@@ -9,13 +9,15 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::config::{self, AppConfig};
+use crate::core::annotations::AnnotationLayer;
 use crate::core::import::{self, ImportReport};
 use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, SearchMode};
+use crate::core::knowledge::{KnowledgeGraph, Outline, SavedAnnotations};
 use crate::core::markdown;
 use crate::core::node::NodeType;
 use crate::core::priority::{self, ClientPriorities};
 use crate::core::schedule::{self, TimeBlock};
-use crate::core::vault::{NodeContext, TaskInput};
+use crate::core::vault::{NodeContext, TaskInput, Transclusion};
 use crate::core::watcher::VaultWatcher;
 use crate::core::{demo, CoreError, Vault};
 use crate::mcp::protocol::SharedVault;
@@ -233,6 +235,35 @@ fn restore_node(state: State<'_, SlateState>, trash_path: String, path: String) 
     state.vault().restore_file(&trash_path, &path)
 }
 
+/// Headings and block ids of a note (editor autocomplete for `[[Note#`).
+#[tauri::command]
+fn note_outline(state: State<'_, SlateState>, reference: String) -> CmdResult<Outline> {
+    state.vault().outline(&reference)
+}
+
+/// Live content of one `![[…]]` embed.
+#[tauri::command]
+fn resolve_embed(state: State<'_, SlateState>, inner: String) -> CmdResult<Transclusion> {
+    state.vault().resolve_embed(&inner)
+}
+
+#[tauri::command]
+fn knowledge_graph(state: State<'_, SlateState>, client: Option<String>) -> CmdResult<KnowledgeGraph> {
+    state.vault().knowledge_graph(client.as_deref())
+}
+
+#[tauri::command]
+fn get_annotations(state: State<'_, SlateState>, asset: String) -> CmdResult<AnnotationLayer> {
+    state.vault().annotation_layer(&asset)
+}
+
+/// Write the annotation layer of a PDF or image and refresh the
+/// `## Extracted Highlights & Annotations` block of the notes embedding it.
+#[tauri::command]
+fn save_annotations(state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
+    state.vault().save_annotations(layer)
+}
+
 #[tauri::command]
 fn import_vault(state: State<'_, SlateState>, source: String, format: String, dest: Option<String>) -> CmdResult<ImportReport> {
     let vault = state.vault();
@@ -314,6 +345,11 @@ pub fn run() {
             time_blocks,
             trash_node,
             restore_node,
+            note_outline,
+            resolve_embed,
+            knowledge_graph,
+            get_annotations,
+            save_annotations,
             import_vault,
         ])
         .run(tauri::generate_context!())

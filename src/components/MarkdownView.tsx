@@ -1,8 +1,7 @@
-// Read-only Markdown renderer for the Phase 1 reading view. It renders the
-// subset used in vaults (headings, lists, checkboxes, quotes/callouts, code,
-// math blocks) and turns [[wikilinks]] and ![[transclusions]] into live links.
-// The TipTap hybrid editor (Phase 2, step 4) takes over editing; this view
-// stays the fast read-only renderer.
+// Small read-only Markdown renderer for the subset used in vaults (headings,
+// lists, checkboxes, quotes/callouts, code, math blocks) with live
+// [[wikilinks]]. Pages are edited in the hybrid editor (src/editor); this
+// renders the content of transclusions inside it.
 import { Fragment, type ReactNode } from "react";
 import type { Transclusion } from "../lib/api";
 

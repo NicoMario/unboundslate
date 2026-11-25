@@ -170,7 +170,7 @@ pub fn to_markdown(highlights: &[ExtractedHighlight]) -> String {
             (AnnotationKind::Highlight, Some(t), note) => {
                 out.push_str(&format!("- **Highlight ({})**: \"{}\"", color_name(h.color.as_deref()), t.trim()));
                 if let Some(n) = note {
-                    out.push_str(&format!(" — _Note:_ {}", n.trim()));
+                    out.push_str(&format!(" — *Note:* {}", n.trim()));
                 }
                 out.push_str(&format!(" ^{}\n", block_id_for(&h.annotation_id)));
             }
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn markdown_block_is_structured() {
         let md = to_markdown(&extract(&layer()));
-        assert!(md.starts_with("### Page 1\n\n- **Highlight (amber)**: \"The system must sync within 3 seconds.\" — _Note:_ Hard requirement ^hl-a1"));
+        assert!(md.starts_with("### Page 1\n\n- **Highlight (amber)**: \"The system must sync within 3 seconds.\" — *Note:* Hard requirement ^hl-a1"));
         assert!(md.contains("### Page 3\n\n- **Handwritten note (OCR)**: ask about SSO ^hl-a2"));
     }
 

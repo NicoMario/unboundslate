@@ -48,7 +48,10 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 - ✅ **Search:** SQLite FTS5 full-text search plus a local embedding index, fused into hybrid ranking.
 - ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and handwritten (OCR) notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed.
 - ✅ **Importers:** Obsidian vaults (notes, JSON Canvas boards, attachments) and OneNote exports (HTML pages with notebook/section hierarchy).
-- 🛠️ Hybrid block editor (TipTap), knowledge graph, stylus ink layer, PDF viewer with highlighter.
+- ✅ **Hybrid block editor:** WYSIWYG on plain Markdown (TipTap) with `/` blocks, `[[` autocomplete (incl. `[[Note#heading` and `^block` ids), live `![[transclusions]]`, callouts, KaTeX math and syntax highlighting. Files round-trip byte for byte ([docs/knowledge.md](docs/knowledge.md)).
+- ✅ **PDF viewer with highlighter, pen and notes:** pdf.js with a non-destructive layer; every mark updates the `## Extracted Highlights & Annotations` block agents read.
+- ✅ **Knowledge graph:** local and global, filters, path search between two notes.
+- 🛠️ OCR for handwriting, outliner folding, live queries, graph time-lapse.
 
 ### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
 - ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.
@@ -120,7 +123,7 @@ The desktop app also serves MCP on `http://127.0.0.1:4317/mcp` while it runs. Th
 
 ```bash
 cd src-tauri && cargo test && cargo clippy --all-targets
-npm test           # UI logic (Vitest)
+npm test           # UI logic (Vitest): planner, Markdown round trip, PDF geometry, graph
 npm run build
 ```
 
@@ -133,7 +136,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 | Capability | Legacy Stack | UnboundSlate |
 | :--- | :--- | :--- |
 | **Networked Notes & Graph** | Obsidian | ✅ Built-in (Plain Markdown + MCP) |
-| **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlight extraction · 🛠️ ink & audio |
+| **PDF Highlights, Handwriting & Audio** | OneNote | ✅ Highlighter, pen & extraction · 🛠️ OCR & audio |
 | **Infinite Whiteboard & Workshops** | Mural / Miro | ✅ Auto-Mermaid topology · 🛠️ interactive canvas |
 | **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ✅ Priority engine · 🛠️ views & GitHub sync |
 | **2-Way Google Calendar & Time-Blocking** | Motion / Sunsama | 🛠️ Planned (Phase 5) |
@@ -148,8 +151,10 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 - [ ] **Phase 2 – Knowledge Base & PDF Highlight Extraction**
   - [x] Design system v3 and app shell: top navigation, client scope, command line with plan → Run → Undo, screens Today, Work (Table, Board, Timeline), Knowledge, Canvas (Mermaid), Calendar (read-only) ([docs/ui-shell.md](docs/ui-shell.md))
   - [x] Today on real data: priority engine and time blocks (`time_blocks`)
-  - [ ] Hybrid block editor (TipTap) with slash commands, wikilink autocomplete, transclusion, callouts, LaTeX
-  - [ ] Knowledge graph, PDF viewer with highlighter and pen writing the annotation layer, stylus ink, OCR
+  - [x] Hybrid block editor (TipTap) with slash commands, wikilink autocomplete, transclusion, callouts, LaTeX ([docs/knowledge.md](docs/knowledge.md))
+  - [x] PDF viewer (pdf.js) with highlighter, pen and notes writing the annotation layer and the extracted-highlights block
+  - [x] Knowledge graph (local/global, filters, path search)
+  - [ ] OCR for handwriting, real embeddings (`sqlite-vec` + local model)
 - [ ] **Phase 3 – Multi-Client Tasks & GitHub Sync:** Kanban/Outliner/Gantt/Table/My Day views, NLP Quick-Capture, priority matrix, two-way GitHub Issues sync.
 - [ ] **Phase 4 – Dual-Mode Canvas & Auto-Mermaid:** `Doc ↔ Canvas` toggle, sticky notes, facilitation tools, live task cards.
 - [ ] **Phase 5 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions.

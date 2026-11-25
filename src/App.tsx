@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { inTauri, onMcpStatus, onVaultEvent } from "./lib/api";
 import { useSlate } from "./lib/store";
 import { Mark, TopBar } from "./components/TopBar";
@@ -6,10 +6,12 @@ import { CommandLine, CommandOverlay } from "./components/Command";
 import { Toast } from "./components/Toast";
 import { Today } from "./screens/Today";
 import { Work } from "./screens/Work";
-import { Knowledge } from "./screens/Knowledge";
 import { Canvas } from "./screens/Canvas";
 import { Calendar } from "./screens/Calendar";
 import { Agents } from "./screens/Agents";
+
+// The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
+const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
 
 function isEditable(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -70,7 +72,11 @@ export default function App() {
       <div className="flex min-h-0 flex-1 flex-col">
         {screen === "today" && <Today />}
         {screen === "work" && <Work />}
-        {screen === "knowledge" && <Knowledge />}
+        {screen === "knowledge" && (
+          <Suspense fallback={null}>
+            <Knowledge />
+          </Suspense>
+        )}
         {screen === "canvas" && <Canvas />}
         {screen === "calendar" && <Calendar />}
         {screen === "agents" && <Agents />}

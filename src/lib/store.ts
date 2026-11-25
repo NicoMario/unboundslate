@@ -78,6 +78,8 @@ interface SlateState {
 }
 
 let toastSeq = 0;
+/** Only the latest openDoc request may set the document (clicks can overtake loads). */
+let docSeq = 0;
 let toastTimer: number | undefined;
 
 /** All open tasks across groups, best first. */
@@ -148,8 +150,10 @@ export const useSlate = create<SlateState>((set, get) => ({
   selectTask: (id) => set({ taskId: id }),
 
   openDoc: async (reference) => {
+    const seq = ++docSeq;
     try {
       const doc = await api.getNode(reference);
+      if (seq !== docSeq) return;
       if (doc.context.node.kind === "canvas") {
         set({ canvasId: doc.context.node.id });
         get().go("canvas");

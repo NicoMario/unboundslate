@@ -19,7 +19,7 @@ Annotated client RFP. Highlights are stored as a non-destructive layer next to t
 
 ### Page 1
 
-- **Highlight (amber)**: "R1: Events must reach the data warehouse within 3 seconds." — _Note:_ Hard SLA, drives the queue design ^hl-hl-r1
+- **Highlight (amber)**: "R1: Events must reach the data warehouse within 3 seconds." — *Note:* Hard SLA, drives the queue design ^hl-hl-r1
 - **Highlight (amber)**: "R2: All integrations must authenticate via SSO (Azure AD)." ^hl-hl-r2
 - **Highlight (green)**: "R3: The platform must run in an EU data center." ^hl-hl-r3
 

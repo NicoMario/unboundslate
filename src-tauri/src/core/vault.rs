@@ -573,7 +573,7 @@ impl Vault {
     }
 
     /// Resolve `![[Note#^block]]` and `![[Note#Heading]]` transclusions.
-    fn transclusions(&self, body: &str) -> Vec<Transclusion> {
+    pub(crate) fn transclusions(&self, body: &str) -> Vec<Transclusion> {
         markdown::extract_wikilinks(body)
             .into_iter()
             .filter(|l| l.embed)

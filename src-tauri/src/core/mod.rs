@@ -11,6 +11,7 @@ pub mod embedding;
 pub mod error;
 pub mod import;
 pub mod index;
+pub mod knowledge;
 pub mod markdown;
 pub mod node;
 pub mod priority;

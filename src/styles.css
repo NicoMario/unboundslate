@@ -77,6 +77,10 @@ button {
   outline: 1px solid var(--color-signal);
   outline-offset: 2px;
 }
+/* Underlined inputs show focus on their own line instead of a ring. */
+.focus-line:focus-visible {
+  outline: none;
+}
 
 ::selection {
   background: rgb(56 189 248 / 0.28);
@@ -138,6 +142,7 @@ button {
 .prose-slate ol { list-style: decimal; }
 .prose-slate li { margin: 3px 0; }
 .prose-slate li::marker { color: var(--color-steel); }
+.prose-slate li > p { margin: 0; }
 .prose-slate button { display: inline; text-align: left; }
 .prose-slate code {
   font-family: var(--font-mono);
@@ -166,4 +171,277 @@ button {
 }
 .prose-slate blockquote.callout {
   border-left-color: var(--color-signal);
+}
+
+/* ------------------------------------------------------------------------
+ * Hybrid editor (src/editor). Syntax stays invisible; nodes keep the
+ * hairline language: Signal rule for embeds, Edge rule for quotes.
+ */
+.editor {
+  outline: none;
+  min-height: 320px;
+  caret-color: var(--color-signal);
+}
+.editor:focus-visible {
+  outline: none;
+}
+.editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--color-dim);
+}
+/* The first heading is the page title when it repeats it. */
+.title-in-body .editor > h1:first-child {
+  font-size: 40px;
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  margin: 0 0 22px;
+}
+.editor hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  margin: 28px 0;
+}
+.editor hr.ProseMirror-selectednode,
+.editor .is-selected,
+.editor .ProseMirror-selectednode > .math-block,
+.editor .ProseMirror-selectednode > .raw-block {
+  outline: 1px solid var(--color-signal);
+  outline-offset: 3px;
+}
+.editor a:not(.wikilink) {
+  color: var(--color-bone);
+  text-decoration: underline;
+  text-decoration-color: var(--color-edge);
+  text-underline-offset: 4px;
+}
+
+.wikilink {
+  color: var(--color-bone);
+  text-decoration: underline;
+  text-decoration-color: var(--color-edge);
+  text-underline-offset: 4px;
+  transition: color 150ms, text-decoration-color 150ms;
+}
+.wikilink:hover {
+  color: var(--color-signal);
+  text-decoration-color: var(--color-signal);
+}
+.wikilink.unresolved {
+  text-decoration-color: var(--color-amber);
+  text-decoration-style: dashed;
+}
+
+.block-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-dim);
+}
+
+/* Embeds (transclusions) render as blocks even inside a paragraph. */
+.embed {
+  display: block;
+  margin: 12px 0;
+  padding: 4px 0 4px 16px;
+  border-left: 1px solid var(--color-signal);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-soft);
+}
+.embed-head {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-steel);
+}
+.embed-head:hover {
+  color: var(--color-signal);
+}
+.embed-content .prose-slate {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  max-width: none;
+  color: var(--color-soft);
+}
+.embed-content .prose-slate p:last-child {
+  margin-bottom: 0;
+}
+
+/* Callouts: `> [!kind] title`. */
+.editor .callout {
+  margin: 0 0 16px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid var(--color-signal);
+  color: var(--color-soft);
+}
+.editor .callout[data-kind="warning"],
+.editor .callout[data-kind="danger"],
+.editor .callout[data-kind="todo"] {
+  border-left-color: var(--color-amber);
+}
+.editor .callout[data-kind="tip"] {
+  border-left-color: var(--color-verified);
+}
+.callout-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.callout-kind {
+  color: var(--color-bone);
+}
+.callout-kind:hover {
+  color: var(--color-signal);
+}
+.callout-title {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--color-steel);
+  outline: none;
+}
+.callout-title::placeholder {
+  color: var(--color-dim);
+}
+.callout-body > div > :last-child {
+  margin-bottom: 0;
+}
+
+/* Math (KaTeX). */
+.math-inline {
+  padding: 0 1px;
+}
+.math-block {
+  margin: 0 0 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  overflow-x: auto;
+}
+.math-block .katex-display {
+  margin: 0;
+}
+.math-source {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-bone);
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  padding: 2px 6px;
+  outline: none;
+  resize: none;
+}
+textarea.math-source {
+  margin-top: 10px;
+  padding: 8px 10px;
+}
+.katex {
+  font-size: 1.05em;
+}
+
+/* Raw Markdown the editor does not model (tables, HTML). */
+.raw-block {
+  position: relative;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-soft);
+  background: var(--color-carbon);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+.raw-block pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: pre-wrap;
+}
+.raw-kind {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  font-size: 11px;
+  color: var(--color-dim);
+}
+
+/* Task lists. */
+.editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.editor li[data-type="taskItem"] {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.editor li[data-type="taskItem"] > label {
+  flex-shrink: 0;
+  user-select: none;
+}
+.editor li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.editor li[data-type="taskItem"] > div > p {
+  margin: 0;
+}
+.editor li[data-type="taskItem"] input[type="checkbox"] {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  border: 1px solid var(--color-steel);
+  transform: translateY(-1px);
+}
+.editor li[data-type="taskItem"] input[type="checkbox"]:checked {
+  border-color: var(--color-verified);
+  background: var(--color-verified);
+}
+.editor li[data-type="taskItem"][data-checked="true"] > div {
+  color: var(--color-steel);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-edge);
+}
+
+/* Code highlighting (lowlight / highlight.js classes) in token colours. */
+.prose-slate pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--color-dim);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-type {
+  color: var(--color-signal);
+}
+.hljs-string,
+.hljs-attr,
+.hljs-symbol,
+.hljs-template-variable {
+  color: var(--color-verified);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-meta {
+  color: var(--color-amber);
+}
+.hljs-title,
+.hljs-section,
+.hljs-function {
+  color: var(--color-bone);
 }

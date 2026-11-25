@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 447 >>
+stream
+BT
+/F1 18 Tf
+72 760 Td
+(Acme Corp - Request for Proposal: Event Platform) Tj
+0 -24 Td
+/F1 11 Tf
+(1. Context) Tj
+0 -24 Td
+(Acme runs 40 regional webshops that emit order and inventory events.) Tj
+0 -24 Td
+(2. Requirements) Tj
+0 -24 Td
+(R1: Events must reach the data warehouse within 3 seconds.) Tj
+0 -24 Td
+(R2: All integrations must authenticate via SSO \(Azure AD\).) Tj
+0 -24 Td
+(R3: The platform must run in an EU data center.) Tj
+0 -24 Td
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 302 >>
+stream
+BT
+/F1 18 Tf
+72 760 Td
+(3. Integrations) Tj
+0 -24 Td
+/F1 11 Tf
+(Order events are delivered as webhook JSON to an n8n workflow.) Tj
+0 -24 Td
+(Inventory updates are polled every 5 minutes from the ERP.) Tj
+0 -24 Td
+(4. Timeline) Tj
+0 -24 Td
+(Pilot go-live is planned for 15 January 2027.) Tj
+0 -24 Td
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000344 00000 n 
+0000000841 00000 n 
+0000000967 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1319
+%%EOF

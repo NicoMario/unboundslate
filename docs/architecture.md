@@ -77,6 +77,8 @@ sequenceDiagram
 | `<asset>.annotations.json` | JSON | `highlight`, `ink`, `margin_note`, `text_callout`; highlights store the passage text, ink stores SVG path + OCR text. |
 | `.unboundslate/index.sqlite` | SQLite (WAL) | Derived cache, git-ignored, rebuilt by a full scan. |
 
+Phase 2 added `core/knowledge.rs` (note outline, live embed resolution, knowledge graph, validated annotation saves); see [knowledge.md](knowledge.md).
+
 Link resolution, in order: node id → vault path (with or without `.md` / `.canvas.json`) → file name → file stem → title (all case-insensitive). The same rules apply to `[[links]]`, relation targets and `resolve()` calls from agents.
 
 Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×) and a 384-dimension feature-hashing embedding (unigrams + bigrams, light stemming). Hybrid mode fuses both rankings with reciprocal rank fusion.

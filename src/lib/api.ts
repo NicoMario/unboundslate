@@ -1,5 +1,5 @@
 // Typed bridge to the Rust core (Tauri commands + events).
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface NodeSummary {
@@ -192,6 +192,73 @@ export interface TaskInput {
   folder?: string;
 }
 
+export interface OutlineHeading {
+  level: number;
+  text: string;
+  line: number;
+}
+
+export interface Outline {
+  node: NodeSummary;
+  headings: OutlineHeading[];
+  blocks: { id: string; text: string; line: number }[];
+}
+
+export interface GraphNode extends NodeSummary {
+  degree: number;
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  /** `link`, `embed` or `relation:<type>`. */
+  kind: string;
+}
+
+export interface KnowledgeGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export type AnnotationKind = "highlight" | "ink" | "margin_note" | "text_callout";
+
+/** A rectangle in PDF points, origin top-left of the page. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Annotation {
+  id: string;
+  kind: AnnotationKind;
+  /** 1-based page number. */
+  page: number;
+  rects?: Rect[];
+  /** SVG path data in PDF points (ink). */
+  path?: string;
+  color?: string;
+  text?: string;
+  note?: string;
+  ocr_text?: string;
+  author?: string;
+  created_at?: string;
+}
+
+export interface AnnotationLayer {
+  version: number;
+  asset: string;
+  annotations: Annotation[];
+}
+
+export interface SavedAnnotations {
+  layer: AnnotationLayer;
+  markdown: string;
+  /** Ids of the notes whose highlight block was rewritten. */
+  updated_notes: string[];
+}
+
 export type VaultEvent =
   | { kind: "indexed"; path: string; id: string; node_type: string }
   | { kind: "removed"; path: string }
@@ -218,9 +285,24 @@ export const api = {
   upsertTask: (input: TaskInput) => invoke<NodeSummary>("upsert_task", { input }),
   trashNode: (path: string) => invoke<string>("trash_node", { path }),
   restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
+  noteOutline: (reference: string) => invoke<Outline>("note_outline", { reference }),
+  resolveEmbed: (inner: string) => invoke<Transclusion>("resolve_embed", { inner }),
+  knowledgeGraph: (client?: string | null) => invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null }),
+  getAnnotations: (asset: string) => invoke<AnnotationLayer>("get_annotations", { asset }),
+  saveAnnotations: (layer: AnnotationLayer) => invoke<SavedAnnotations>("save_annotations", { layer }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>
     invoke<ImportReport>("import_vault", { source, format, dest }),
 };
+
+/**
+ * URL of a vault file for the webview (Tauri asset protocol). The browser
+ * preview overrides it through `window.__US_ASSET_URL__`.
+ */
+export function assetUrl(vaultPath: string, relPath: string): string {
+  const override = (globalThis as { __US_ASSET_URL__?: (p: string) => string }).__US_ASSET_URL__;
+  if (override) return override(relPath);
+  return convertFileSrc(`${vaultPath.replace(/\/+$/, "")}/${relPath}`);
+}
 
 export function onVaultEvent(handler: (event: VaultEvent) => void): Promise<UnlistenFn> {
   return listen<VaultEvent>("vault-event", (e) => handler(e.payload));

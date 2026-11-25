@@ -1,0 +1,67 @@
+// The bridge between editor extensions and the app: node lookup, navigation
+// and the embed cache. One mutable object per editor, kept in extension
+// storage so node views and suggestion menus read the latest values.
+import { Extension, type Editor } from "@tiptap/core";
+import type { NodeSummary, Transclusion } from "../lib/api";
+
+export interface EditorHost {
+  nodes: NodeSummary[];
+  vaultPath: string;
+  /** Open a node, `Note#Heading` or asset path. */
+  open: (reference: string) => void;
+  /** Resolved embeds by `target#sub`. Cleared when the document reloads. */
+  embeds: Map<string, Transclusion>;
+  resolve: (target: string) => NodeSummary | null;
+  byId: (id: string) => NodeSummary | null;
+}
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+export function createHost(): EditorHost {
+  const host: EditorHost = {
+    nodes: [],
+    vaultPath: "",
+    open: () => {},
+    embeds: new Map(),
+    // Same order as the Rust resolver: id → path → file name → stem → title.
+    resolve: (target) => {
+      const t = norm(target);
+      if (!t) return null;
+      return (
+        host.nodes.find((n) => norm(n.id) === t) ??
+        host.nodes.find((n) => {
+          const p = norm(n.path);
+          return p === t || p === `${t}.md` || p === `${t}.canvas.json`;
+        }) ??
+        host.nodes.find((n) => {
+          const file = norm(n.path.split("/").pop() ?? "");
+          return file === t || file.replace(/\.(md|canvas\.json)$/, "") === t;
+        }) ??
+        host.nodes.find((n) => norm(n.title) === t) ??
+        null
+      );
+    },
+    byId: (id) => host.nodes.find((n) => n.id === id) ?? null,
+  };
+  return host;
+}
+
+declare module "@tiptap/core" {
+  interface Storage {
+    slateHost: EditorHost;
+  }
+}
+
+export const HostExtension = Extension.create<{ host: EditorHost }, EditorHost>({
+  name: "slateHost",
+  addOptions() {
+    return { host: createHost() };
+  },
+  addStorage() {
+    return this.options.host;
+  },
+});
+
+export function hostOf(editor: Editor): EditorHost {
+  return editor.storage.slateHost;
+}

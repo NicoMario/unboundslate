@@ -3,6 +3,7 @@
 //! priority engine, file watcher and importers. Pure Rust, no Tauri types,
 //! so the same engine powers the desktop app and the headless MCP server.
 
+pub mod agent;
 pub mod annotations;
 pub mod assets;
 pub mod board;

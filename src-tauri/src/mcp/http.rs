@@ -201,7 +201,7 @@ fn tool_response(result: Result<Value, ToolError>) -> Response {
 
 async fn call_tool(state: &AppState, name: &'static str, args: Value) -> Response {
     let server = state.server.clone();
-    tool_response(run_blocking(move || tools::call(&server.vault(), name, &args, server.read_only())).await)
+    tool_response(run_blocking(move || tools::call(&server.vault(), name, &args, server.read_only(), Some("REST API"))).await)
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -320,7 +320,7 @@ async fn api_upsert_task(State(state): State<AppState>, Json(body): Json<Value>)
 async fn api_tool(State(state): State<AppState>, Path(name): Path<String>, body: Option<Json<Value>>) -> Response {
     let args = body.map(|Json(v)| v).unwrap_or(Value::Null);
     let server = state.server.clone();
-    tool_response(run_blocking(move || tools::call(&server.vault(), &name, &args, server.read_only())).await)
+    tool_response(run_blocking(move || tools::call(&server.vault(), &name, &args, server.read_only(), Some("REST API"))).await)
 }
 
 async fn api_events(State(state): State<AppState>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::config::{self, AppConfig};
+use crate::core::agent::{ActionView, LinkInput};
 use crate::core::annotations::AnnotationLayer;
 use crate::core::import::{self, ImportReport};
 use crate::core::index::{ClientInfo, IndexStats, NodeFilter, NodeSummary, SearchMode};
@@ -27,6 +28,7 @@ use crate::core::watcher::VaultWatcher;
 use crate::core::{demo, CoreError, Vault};
 use crate::mcp::protocol::SharedVault;
 use crate::mcp::{self, HttpConfig, McpServer};
+use crate::semantic::SemanticStatus;
 
 type CmdResult<T> = Result<T, CoreError>;
 
@@ -104,6 +106,7 @@ fn activate_vault(app: &AppHandle, path: PathBuf) -> CmdResult<Arc<Vault>> {
             tracing::error!("scan failed: {e}");
         }
     });
+    crate::semantic::attach_if_installed(vault.clone());
     let watcher = VaultWatcher::start(vault.clone()).map_err(|e| tracing::warn!("watcher: {e}")).ok();
     *state.watcher.lock().unwrap_or_else(|p| p.into_inner()) = watcher;
     let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
@@ -292,6 +295,42 @@ fn parse_capture(state: State<'_, SlateState>, text: String, scope: Option<Strin
 #[tauri::command]
 fn capture_task(state: State<'_, SlateState>, text: String, scope: Option<String>) -> CmdResult<NodeSummary> {
     Ok(state.vault().capture_task(&text, scope.as_deref(), chrono::Local::now().naive_local())?.1)
+}
+
+/// State of the local semantic model and of the passage index.
+#[tauri::command]
+fn semantic_status(state: State<'_, SlateState>) -> SemanticStatus {
+    crate::semantic::status(&state.vault())
+}
+
+/// Download (once) and switch on the local semantic model.
+#[tauri::command]
+async fn install_semantic_model(app: AppHandle) -> CmdResult<SemanticStatus> {
+    let vault = app.state::<SlateState>().vault();
+    let result = tauri::async_runtime::spawn_blocking(move || crate::semantic::install(&vault))
+        .await
+        .map_err(|e| CoreError::Invalid(e.to_string()))?;
+    let _ = app.emit("semantic-status", ());
+    result.map_err(CoreError::Invalid)
+}
+
+/// Changes agents made, newest first (Agents screen).
+#[tauri::command]
+fn agent_activity(state: State<'_, SlateState>, limit: Option<usize>) -> CmdResult<Vec<ActionView>> {
+    Ok(state.vault().agent_actions(limit.unwrap_or(50).clamp(1, 500)))
+}
+
+/// Revert an agent change (refused when the files changed since, unless forced).
+#[tauri::command]
+fn undo_agent_action(state: State<'_, SlateState>, id: String, force: Option<bool>) -> CmdResult<ActionView> {
+    state.vault().undo_agent_action(&id, force.unwrap_or(false))
+}
+
+/// Turn the first plain mention of `target` in `source` into a link (unlinked mentions).
+#[tauri::command]
+fn link_mention(state: State<'_, SlateState>, source: String, target: String) -> CmdResult<Option<NodeSummary>> {
+    let input = LinkInput { source, target, relation: "mention".into(), remove: false, dry_run: false };
+    Ok(state.vault().link_nodes(&input)?.0.node)
 }
 
 /// Headings and block ids of a note (editor autocomplete for `[[Note#`).
@@ -555,6 +594,11 @@ pub fn run() {
             get_annotations,
             save_annotations,
             import_vault,
+            agent_activity,
+            undo_agent_action,
+            semantic_status,
+            install_semantic_model,
+            link_mention,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::core::agent::{AnnotateInput, CanvasEditInput, LinkInput, NoteInput};
 use crate::core::index::{NodeFilter, SearchMode};
 use crate::core::priority;
 use crate::core::vault::{TaskInput, Vault};
@@ -33,7 +34,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -55,7 +56,7 @@ pub fn definitions() -> Value {
         {
             "name": "search_nodes",
             "title": "Search the vault",
-            "description": "Search notes, tasks, canvases and PDFs in the local UnboundSlate vault (SQLite FTS5 + local embeddings). Returns ids, paths, frontmatter fields and snippets. Use get_node_context with an id to read a node.",
+            "description": "Search notes, tasks, canvases and PDFs in the local UnboundSlate vault. Hybrid mode fuses SQLite FTS5 full-text with semantic search over passages (a local multilingual model when installed, else word hashing; see get_vault_overview.embedding_model). Semantic hits carry the best-matching passage as snippet. Returns ids, paths, frontmatter fields and snippets. Use get_node_context with an id to read a node.",
             "inputSchema": {"type": "object", "properties": search_props, "required": ["query"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -147,6 +148,110 @@ pub fn definitions() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
+            "name": "get_schema",
+            "title": "Vault conventions",
+            "description": "Machine-readable description of this vault: frontmatter fields with types and allowed values, the clients, statuses and tags in use, body syntax (links, transclusion, block ids, callouts), canvas node types and colours, folder conventions, and how writing, dry runs and undo work. Read it before writing.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "write_note",
+            "title": "Create or edit a note",
+            "description": "Create a note (meeting, decision, spec, ...) or edit an existing one: frontmatter fields, the whole body, appending at the end or into a section (created when missing), or replacing one section. Only what you pass changes. Logged and undoable; dry_run returns the diff without writing. Use upsert_task for tasks.",
+            "inputSchema": {"type": "object", "properties": {
+                "ref": {"type": "string", "description": "Existing note (id, path, file name or title). Omit to create."},
+                "title": {"type": "string", "description": "Required to create; renames otherwise"},
+                "type": {"type": "string", "description": "note (default), meeting, client, project, ... (see get_schema)"},
+                "folder": {"type": "string", "description": "Folder for a new note. Default: clients/<client>/ (meetings: clients/<client>/meetings/) or notes/"},
+                "client": {"type": "string", "description": "Empty string clears"},
+                "project": {"type": "string"},
+                "status": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "fields": {"type": "object", "description": "Further frontmatter keys. Typed keys (due_date, priority_score, relations, ...) are validated; null removes a key; id cannot change."},
+                "body": {"type": "string", "description": "Replaces the whole Markdown body"},
+                "append": {"type": "string", "description": "Markdown appended at the end, or at the end of `section`"},
+                "section": {"type": "string", "description": "Heading text to append into (## heading is created when missing)"},
+                "replace_section": {"type": "string", "description": "Replaces the content under `section`"},
+                "dry_run": {"type": "boolean", "default": false}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "link_nodes",
+            "title": "Link two nodes",
+            "description": "Connect two notes or tasks: a typed frontmatter relation (blocks, blocked_by, parent, related; `remove` deletes one), a [[link]] under the source's \"Related\" section (`link`), or turn the first plain mention of the target's title in the source into a link (`mention`, see unlinked_mentions in get_node_context). Logged and undoable.",
+            "inputSchema": {"type": "object", "properties": {
+                "source": {"type": "string", "description": "Node that gets the relation or link"},
+                "target": {"type": "string"},
+                "relation": {"type": "string", "enum": ["blocks", "blocked_by", "parent", "related", "link", "mention"], "default": "related"},
+                "remove": {"type": "boolean", "default": false},
+                "dry_run": {"type": "boolean", "default": false}
+            }, "required": ["source", "target"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "edit_canvas",
+            "title": "Edit a whiteboard",
+            "description": "Change a .canvas.json whiteboard with a list of operations, applied in order: add (sticky, text, frame, shape, card for a live task/note, file for a note section, link), connect (directed, optional label), update (text, colour, move into a frame, position, size) and remove. Without coordinates new nodes are placed in the named frame or next to the board. Nodes are addressed by id, by your own `id` from an earlier op, or by their exact text / frame name. Omit `canvas` and give `title` to create a board. Returns the new topology and Mermaid. Logged and undoable; dry_run previews.",
+            "inputSchema": {"type": "object", "properties": {
+                "canvas": {"type": "string", "description": "Board id, path or title"},
+                "title": {"type": "string", "description": "Create a new board with this title"},
+                "client": {"type": "string", "description": "Client of a new board"},
+                "ops": {"type": "array", "items": {"type": "object", "properties": {
+                    "op": {"type": "string", "enum": ["add", "connect", "update", "remove"]},
+                    "id": {"type": "string", "description": "add/connect: your id for later ops"},
+                    "type": {"type": "string", "enum": ["sticky", "text", "frame", "shape", "card", "file", "link"], "description": "add: default sticky"},
+                    "text": {"type": "string"},
+                    "label": {"type": "string", "description": "frame name, link label or (connect) edge label"},
+                    "color": {"type": "string", "description": "red, orange, amber, green, blue, purple, 1-6 or #hex"},
+                    "shape": {"type": "string", "enum": ["rect", "database", "decision", "actor", "service", "circle"]},
+                    "node": {"type": "string", "description": "add card: the task or note"},
+                    "file": {"type": "string", "description": "add file: the note"},
+                    "subpath": {"type": "string", "description": "add file: #Heading or #^block-id"},
+                    "url": {"type": "string"},
+                    "frame": {"type": "string", "description": "add/update: frame to put the node in"},
+                    "from": {"type": "string"}, "to": {"type": "string"},
+                    "target": {"type": "string", "description": "update/remove: the node or connector"},
+                    "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"}
+                }, "required": ["op"]}},
+                "dry_run": {"type": "boolean", "default": false}
+            }, "required": ["ops"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "annotate_pdf",
+            "title": "Highlight a PDF passage",
+            "description": "Highlight a passage of a PDF in the vault, optionally with a comment, on the non-destructive annotation layer (the PDF is not changed). The passage must appear in the PDF text; the page is found automatically. Notes that embed the PDF get their Extracted Highlights section updated. Logged and undoable.",
+            "inputSchema": {"type": "object", "properties": {
+                "asset": {"type": "string", "description": "PDF path, title or id"},
+                "quote": {"type": "string", "description": "Exact passage (whitespace and case are ignored)"},
+                "page": {"type": "integer", "minimum": 1},
+                "note": {"type": "string"},
+                "color": {"type": "string", "default": "#F5A524"},
+                "dry_run": {"type": "boolean", "default": false}
+            }, "required": ["asset", "quote"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "get_agent_activity",
+            "title": "What agents changed",
+            "description": "The log of changes agents made in this vault (newest first): tool, agent, summary, files created/modified/removed, and whether each change can still be undone (false when it was undone or a file was edited since).",
+            "inputSchema": {"type": "object", "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "undo_agent_change",
+            "title": "Undo an agent change",
+            "description": "Revert one logged agent change: files are put back as they were, created files move to the vault trash. Refused when a file was edited since, unless force is true (which discards those later edits).",
+            "inputSchema": {"type": "object", "properties": {
+                "id": {"type": "string", "description": "Action id from get_agent_activity or a write tool's `logged` field"},
+                "force": {"type": "boolean", "default": false}
+            }, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
             "name": "get_vault_overview",
             "title": "Vault overview",
             "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, and the vault location. A good first call.",
@@ -223,7 +328,33 @@ struct UpsertArgs {
 }
 
 /// Execute a tool and return its structured result.
-pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool) -> Result<Value, ToolError> {
+#[derive(Deserialize)]
+struct ActivityArgs {
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct UndoArgs {
+    id: String,
+    #[serde(default)]
+    force: bool,
+}
+
+fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ToolError> {
+    serde_json::to_value(v).map_err(|e| ToolError::Failed(e.to_string()))
+}
+
+/// Merge a write result with the audit-log entry it produced.
+fn logged(mut value: Value, action: Option<crate::core::agent::ActionView>) -> Result<Value, ToolError> {
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("logged".into(), action.map_or(Value::Null, |a| json!({ "id": a.id, "summary": a.summary, "undo": "undo_agent_change" })));
+    }
+    Ok(value)
+}
+
+/// Execute a tool and return its structured result. `agent` names the
+/// caller (MCP clientInfo) in the audit log.
+pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent: Option<&str>) -> Result<Value, ToolError> {
     if read_only && WRITE_TOOLS.contains(&name) {
         return Err(ToolError::Failed(format!("`{name}` is disabled: the server runs in read-only mode")));
     }
@@ -284,8 +415,12 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool) -> Re
                 a.input.node_type = a.kind;
             }
             let created = a.input.id.is_none();
-            let task = vault.upsert_task(a.input)?;
-            Ok(json!({ "created": created, "task": task }))
+            let (task, action) = vault.agent_write("upsert_task", agent, || {
+                let t = vault.upsert_task(a.input)?;
+                let s = format!("{} task “{}”", if created { "Created" } else { "Updated" }, t.title);
+                Ok((t, s))
+            })?;
+            logged(json!({ "created": created, "task": task }), action)
         }
         "list_client_priorities" => {
             let a: PriorityArgs = args(arguments)?;
@@ -299,8 +434,12 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool) -> Re
                 let cap = vault.parse_capture(&a.text, a.client.as_deref(), now)?;
                 return Ok(json!({ "created": false, "capture": cap }));
             }
-            let (cap, task) = vault.capture_task(&a.text, a.client.as_deref(), now)?;
-            Ok(json!({ "created": true, "capture": cap, "task": task }))
+            let ((cap, task), action) = vault.agent_write("quick_capture", agent, || {
+                let r = vault.capture_task(&a.text, a.client.as_deref(), now)?;
+                let s = format!("Captured task “{}”", r.1.title);
+                Ok((r, s))
+            })?;
+            logged(json!({ "created": true, "capture": cap, "task": task }), action)
         }
         "get_work_plan" => {
             let a: WorkPlanArgs = args(arguments)?;
@@ -325,7 +464,40 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool) -> Re
             "stats": vault.index.stats()?,
             "clients": vault.index.clients()?,
             "embedding_model": vault.index.embedder_name(),
+            "semantic_index": vault.index.embedding_status()?,
         })),
+        "get_schema" => Ok(vault.schema()?),
+        "write_note" => {
+            let a: NoteInput = args(arguments)?;
+            let (r, action) = vault.agent_write("write_note", agent, || vault.write_note(&a))?;
+            logged(to_value(&r)?, action)
+        }
+        "link_nodes" => {
+            let a: LinkInput = args(arguments)?;
+            let (r, action) = vault.agent_write("link_nodes", agent, || vault.link_nodes(&a))?;
+            logged(to_value(&r)?, action)
+        }
+        "edit_canvas" => {
+            let a: CanvasEditInput = args(arguments)?;
+            if a.ops.is_empty() && a.canvas.is_some() {
+                return Err(ToolError::InvalidArguments("`ops` is empty".into()));
+            }
+            let (r, action) = vault.agent_write("edit_canvas", agent, || vault.edit_canvas(&a))?;
+            logged(to_value(&r)?, action)
+        }
+        "annotate_pdf" => {
+            let a: AnnotateInput = args(arguments)?;
+            let (r, action) = vault.agent_write("annotate_pdf", agent, || vault.annotate_pdf(&a, agent))?;
+            logged(to_value(&r)?, action)
+        }
+        "get_agent_activity" => {
+            let a: ActivityArgs = args(arguments)?;
+            Ok(json!({ "actions": vault.agent_actions(a.limit.unwrap_or(20).clamp(1, 200)) }))
+        }
+        "undo_agent_change" => {
+            let a: UndoArgs = args(arguments)?;
+            Ok(json!({ "undone": vault.undo_agent_action(&a.id, a.force)? }))
+        }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }
 }

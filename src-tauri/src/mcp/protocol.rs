@@ -17,7 +17,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "UnboundSlate exposes a local-first vault of Markdown notes and tasks (typed YAML frontmatter: client, project, status, priority_score, due_date, duration_minutes, github_issue_url, tags, relations), JSON Canvas whiteboards with semantic topology and Mermaid, and PDF highlight layers. Start with get_vault_overview or search_nodes, then read nodes with get_node_context. Use upsert_task to create or update tasks; files are the source of truth and every view updates live.";
+const INSTRUCTIONS: &str = "UnboundSlate exposes a local-first vault of Markdown notes and tasks (typed YAML frontmatter: client, project, status, priority_score, due_date, duration_minutes, github_issue_url, tags, relations), JSON Canvas whiteboards with semantic topology and Mermaid, and PDF highlight layers. Start with get_vault_overview and get_schema, find things with search_nodes, read them with get_node_context. Write with upsert_task (tasks), write_note (notes), link_nodes, edit_canvas and annotate_pdf; each accepts dry_run. Every write is logged with its previous content: get_agent_activity lists it, undo_agent_change reverts it, and the person sees the same log in the app. Files are the source of truth and every view updates live.";
 
 /// Shared, switchable reference to the open vault (the desktop app can
 /// switch vaults while the server keeps running).
@@ -27,6 +27,8 @@ pub type SharedVault = Arc<RwLock<Arc<Vault>>>;
 pub struct McpServer {
     vault: SharedVault,
     read_only: bool,
+    /// `clientInfo.name` from `initialize`, used in the agent audit log.
+    agent: Arc<RwLock<Option<String>>>,
 }
 
 fn error(id: Value, code: i64, message: impl Into<String>) -> Value {
@@ -39,11 +41,11 @@ fn result(id: Value, result: Value) -> Value {
 
 impl McpServer {
     pub fn new(vault: Arc<Vault>, read_only: bool) -> Self {
-        Self { vault: Arc::new(RwLock::new(vault)), read_only }
+        Self { vault: Arc::new(RwLock::new(vault)), read_only, agent: Default::default() }
     }
 
     pub fn with_shared(vault: SharedVault, read_only: bool) -> Self {
-        Self { vault, read_only }
+        Self { vault, read_only, agent: Default::default() }
     }
 
     /// The vault that is open right now.
@@ -53,6 +55,11 @@ impl McpServer {
 
     pub fn read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Name of the connected agent (from `initialize`), if any.
+    pub fn agent(&self) -> Option<String> {
+        self.agent.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// Handle one raw JSON text (a message or a batch). Returns the response
@@ -98,6 +105,9 @@ impl McpServer {
     fn dispatch(&self, id: Value, method: &str, params: &Value) -> Value {
         match method {
             "initialize" => {
+                if let Some(name) = params.pointer("/clientInfo/name").and_then(Value::as_str) {
+                    *self.agent.write().unwrap_or_else(|p| p.into_inner()) = Some(name.to_string());
+                }
                 let requested = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let version = if SUPPORTED_VERSIONS.contains(&requested) { requested } else { SUPPORTED_VERSIONS[0] };
                 result(
@@ -128,7 +138,7 @@ impl McpServer {
                     return error(id, INVALID_PARAMS, "tools/call requires `name`");
                 };
                 let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-                match tools::call(&self.vault(), name, &arguments, self.read_only) {
+                match tools::call(&self.vault(), name, &arguments, self.read_only, self.agent().as_deref()) {
                     Ok(value) => {
                         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
                         result(
@@ -181,7 +191,12 @@ impl McpServer {
             .index
             .list(&NodeFilter { limit: Some(2000), ..Default::default() })
             .unwrap_or_default();
-        let mut resources = Vec::new();
+        let mut resources = vec![json!({
+            "uri": "slate://schema",
+            "name": "schema",
+            "title": "Vault conventions (frontmatter, body syntax, canvas, writing)",
+            "mimeType": "application/json"
+        })];
         for n in nodes {
             match n.kind.as_str() {
                 "markdown" => resources.push(json!({
@@ -205,6 +220,10 @@ impl McpServer {
 
     fn read_resource(&self, uri: &str) -> Result<Value, String> {
         let rest = uri.strip_prefix("slate://").ok_or_else(|| format!("unsupported URI `{uri}`"))?;
+        if rest == "schema" {
+            let schema = self.vault().schema().map_err(|e| e.to_string())?;
+            return Ok(json!({ "uri": uri, "mimeType": "application/json", "text": serde_json::to_string_pretty(&schema).unwrap_or_default() }));
+        }
         if let Some(node_id) = rest.strip_prefix("node/") {
             let vault = self.vault();
             let summary = vault
@@ -336,10 +355,43 @@ mod tests {
     }
 
     #[test]
+    fn agents_write_and_undo_over_mcp() {
+        let (dir, s) = server();
+        call(&s, "initialize", json!({"protocolVersion": "2025-06-18", "clientInfo": {"name": "test-agent", "version": "1"}}));
+        let note = tool(&s, "write_note", json!({"title": "Hosting decision", "client": "Acme Corp", "append": "Frankfurt region.", "section": "Decision"}));
+        assert_eq!(note["created"], true);
+        let action = note["logged"]["id"].as_str().unwrap().to_string();
+        let board = tool(&s, "edit_canvas", json!({"title": "Agent sketch", "ops": [
+            {"op": "add", "id": "a", "text": "Ingest"}, {"op": "add", "id": "b", "text": "Store"},
+            {"op": "connect", "from": "a", "to": "b", "label": "events"}
+        ]}));
+        assert!(board["topology"]["mermaid"].as_str().unwrap().contains("events"));
+        let link = tool(&s, "link_nodes", json!({"source": "Hosting decision", "target": "Architecture Workshop", "relation": "related"}));
+        assert!(link["logged"]["id"].is_string());
+        let activity = tool(&s, "get_agent_activity", json!({}));
+        let actions = activity["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 3);
+        assert_eq!(actions[2]["agent"], "test-agent");
+        // The note was linked after it was created: undoing the creation now needs force.
+        let refused = call(&s, "tools/call", json!({"name": "undo_agent_change", "arguments": {"id": action}}));
+        assert_eq!(refused["result"]["isError"], true);
+        tool(&s, "undo_agent_change", json!({"id": actions[0]["id"]}));
+        tool(&s, "undo_agent_change", json!({"id": action}));
+        assert!(!dir.path().join(note["path"].as_str().unwrap()).exists());
+        let schema = tool(&s, "get_schema", json!({}));
+        assert!(schema["writing"]["tools"].as_array().unwrap().iter().any(|t| t == "edit_canvas"));
+        let ro = McpServer::new(s.vault(), true);
+        let denied = call(&ro, "tools/call", json!({"name": "write_note", "arguments": {"title": "x"}}));
+        assert_eq!(denied["result"]["isError"], true);
+    }
+
+    #[test]
     fn resources_can_be_listed_and_read() {
         let (_d, s) = server();
         let list = call(&s, "resources/list", json!({}));
         let resources = list["result"]["resources"].as_array().unwrap();
+        let schema = call(&s, "resources/read", json!({"uri": "slate://schema"}));
+        assert!(schema["result"]["contents"][0]["text"].as_str().unwrap().contains("frontmatter"));
         let node_uri = resources.iter().find(|r| r["mimeType"] == "text/markdown").unwrap()["uri"].as_str().unwrap();
         let read = call(&s, "resources/read", json!({"uri": node_uri}));
         assert!(read["result"]["contents"][0]["text"].as_str().unwrap().starts_with("---\n"));

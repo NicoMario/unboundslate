@@ -72,6 +72,8 @@ pub enum VaultEvent {
     Removed { path: String },
     ScanComplete { indexed: usize, removed: usize, errors: usize },
     Error { path: String, message: String },
+    /// An agent changed the vault (or one of its changes was undone).
+    AgentActivity { id: String, summary: String, undone: bool },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -144,6 +146,25 @@ pub struct Vault {
     root: PathBuf,
     pub index: Index,
     events: broadcast::Sender<VaultEvent>,
+    /// Records file changes made on one thread while an agent tool runs
+    /// (see [`Vault::journaled`]), so the action can be undone.
+    journal: std::sync::Mutex<Vec<Journal>>,
+    /// Serializes rewrites of the agent log.
+    pub(crate) log_lock: std::sync::Mutex<()>,
+}
+
+struct Journal {
+    thread: std::thread::ThreadId,
+    changes: Vec<FileChange>,
+}
+
+/// One file touched by an agent action: its content before (None = it did
+/// not exist) and the hash of its content after (None = removed).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileChange {
+    pub path: String,
+    pub before: Option<String>,
+    pub after_hash: Option<String>,
 }
 
 /// File-name friendly slug of a title.
@@ -193,7 +214,7 @@ impl Vault {
         }
         let index = Index::open(&meta.join("index.sqlite"))?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index, events }))
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default() }))
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -202,7 +223,7 @@ impl Vault {
         std::fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events }))
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default() }))
     }
 
     pub fn root(&self) -> &Path {
@@ -215,6 +236,10 @@ impl Vault {
 
     fn emit(&self, event: VaultEvent) {
         let _ = self.events.send(event);
+    }
+
+    pub(crate) fn emit_event(&self, event: VaultEvent) {
+        self.emit(event);
     }
 
     /// Vault-relative, forward-slash path for an absolute path inside the vault.
@@ -405,6 +430,7 @@ impl Vault {
     /// Write a file atomically (temp file + rename) inside the vault.
     pub fn write_file(&self, rel: &str, contents: &str) -> CoreResult<PathBuf> {
         let abs = self.abs_path(rel)?;
+        self.journal_before(rel, &abs);
         if let Some(parent) = abs.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -415,7 +441,50 @@ impl Vault {
         ));
         std::fs::write(&tmp, contents)?;
         std::fs::rename(&tmp, &abs)?;
+        self.journal_after(rel, Some(contents));
         Ok(abs)
+    }
+
+    /// Run `f` and collect every file it writes, trashes or restores on this
+    /// thread. Used to make agent actions auditable and undoable.
+    pub fn journaled<R>(&self, f: impl FnOnce() -> CoreResult<R>) -> (CoreResult<R>, Vec<FileChange>) {
+        let thread = std::thread::current().id();
+        {
+            let mut j = self.journal.lock().unwrap_or_else(|p| p.into_inner());
+            j.retain(|j| j.thread != thread);
+            j.push(Journal { thread, changes: Vec::new() });
+        }
+        let result = f();
+        let changes = {
+            let mut j = self.journal.lock().unwrap_or_else(|p| p.into_inner());
+            let pos = j.iter().position(|j| j.thread == thread);
+            pos.map(|p| j.remove(p).changes).unwrap_or_default()
+        };
+        // Files written and then put back unchanged are not changes.
+        let changes = changes
+            .into_iter()
+            .filter(|c| c.before.as_deref().map(content_hash) != c.after_hash)
+            .collect();
+        (result, changes)
+    }
+
+    fn journal_before(&self, rel: &str, abs: &Path) {
+        let mut guard = self.journal.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(j) = guard.iter_mut().find(|j| j.thread == std::thread::current().id()) else { return };
+        if j.changes.iter().any(|c| c.path == rel) {
+            return;
+        }
+        let before = std::fs::read_to_string(abs).ok();
+        let after_hash = before.as_deref().map(content_hash);
+        j.changes.push(FileChange { path: rel.to_string(), before, after_hash });
+    }
+
+    fn journal_after(&self, rel: &str, contents: Option<&str>) {
+        let mut guard = self.journal.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(j) = guard.iter_mut().find(|j| j.thread == std::thread::current().id()) else { return };
+        if let Some(c) = j.changes.iter_mut().find(|c| c.path == rel) {
+            c.after_hash = contents.map(content_hash);
+        }
     }
 
     /// Move a file into `.unboundslate/trash/<timestamp>/<rel>` and drop it
@@ -432,7 +501,9 @@ impl Vault {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        self.journal_before(rel, &abs);
         std::fs::rename(&abs, &dest)?;
+        self.journal_after(rel, None);
         self.remove_file(&abs)?;
         Ok(trash_rel)
     }
@@ -451,7 +522,9 @@ impl Vault {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        self.journal_before(rel, &dest);
         std::fs::rename(&src, &dest)?;
+        self.journal_after(rel, std::fs::read_to_string(&dest).ok().as_deref());
         self.index_file(&dest)
     }
 

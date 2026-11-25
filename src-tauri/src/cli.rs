@@ -110,6 +110,7 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
         ),
         Err(e) => tracing::error!("initial scan failed: {e}"),
     }
+    crate::semantic::attach_if_installed(vault.clone());
     let _watcher = if opts.no_watch {
         None
     } else {

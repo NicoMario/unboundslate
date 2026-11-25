@@ -4,7 +4,7 @@
 //! the files in the vault. It lives in `<vault>/.unboundslate/index.sqlite`.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,9 @@ use super::error::{CoreError, CoreResult};
 use super::markdown;
 use super::node::Node;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+
+const TABLES: &[&str] = &["nodes", "nodes_fts", "links", "blocks", "checkboxes", "canvases", "annotation_layers", "embeddings", "chunks"];
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -85,11 +87,17 @@ CREATE TABLE IF NOT EXISTS annotation_layers (
     asset_path TEXT PRIMARY KEY,
     layer TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS embeddings (
-    node_id TEXT PRIMARY KEY,
-    model TEXT NOT NULL,
-    vector BLOB NOT NULL
+-- Passages of every node with their embedding. `model` is empty and
+-- `vector` NULL until the (possibly slow) embedder has processed the row.
+CREATE TABLE IF NOT EXISTS chunks (
+    node_id TEXT NOT NULL,
+    ord INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    vector BLOB,
+    PRIMARY KEY (node_id, ord)
 );
+CREATE INDEX IF NOT EXISTS chunks_model ON chunks(model);
 "#;
 
 /// Compact node description returned by list and search queries.
@@ -170,7 +178,27 @@ pub struct IndexStats {
 
 pub struct Index {
     conn: Mutex<Connection>,
-    embedder: Box<dyn Embedder>,
+    embedder: RwLock<Arc<dyn Embedder>>,
+}
+
+/// How far the semantic index is (the neural model embeds in the background).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmbeddingStatus {
+    pub model: String,
+    /// Passages embedded with the current model.
+    pub embedded: u32,
+    pub total: u32,
+}
+
+/// Register sqlite-vec for every connection opened afterwards.
+fn register_sqlite_vec() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        // SAFETY: sqlite3_vec_init has the signature SQLite expects of an
+        // extension entry point; registering it before any connection opens.
+        #[allow(clippy::missing_transmute_annotations)]
+        rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(sqlite_vec::sqlite3_vec_init as *const ())));
+    });
 }
 
 const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
@@ -230,6 +258,7 @@ fn file_stem(path: &str) -> String {
 
 impl Index {
     pub fn open(path: &Path) -> CoreResult<Self> {
+        register_sqlite_vec();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -240,29 +269,110 @@ impl Index {
     }
 
     pub fn open_in_memory() -> CoreResult<Self> {
+        register_sqlite_vec();
         Self::init(Connection::open_in_memory()?)
     }
 
     fn init(conn: Connection) -> CoreResult<Self> {
-        conn.execute_batch(SCHEMA)?;
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
         let version: Option<String> = conn
             .query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0))
             .optional()?;
+        if version.as_deref().is_some_and(|v| v != SCHEMA_VERSION.to_string()) {
+            // The index is derived data: an old layout is dropped and rebuilt by the next scan.
+            for t in TABLES {
+                conn.execute_batch(&format!("DROP TABLE IF EXISTS {t};"))?;
+            }
+        }
+        conn.execute_batch(SCHEMA)?;
         if version.as_deref() != Some(&SCHEMA_VERSION.to_string()) {
             conn.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
                 [SCHEMA_VERSION.to_string()],
             )?;
         }
-        Ok(Self { conn: Mutex::new(conn), embedder: Box::new(HashingEmbedder) })
+        Ok(Self { conn: Mutex::new(conn), embedder: RwLock::new(Arc::new(HashingEmbedder)) })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn embedder(&self) -> Arc<dyn Embedder> {
+        self.embedder.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
     pub fn embedder_name(&self) -> &'static str {
-        self.embedder.name()
+        self.embedder().name()
+    }
+
+    /// Switch the embedding model. Passages of other models are re-embedded
+    /// by [`Index::embed_pending`]; until then semantic search uses what is done.
+    pub fn set_embedder(&self, e: Arc<dyn Embedder>) {
+        *self.embedder.write().unwrap_or_else(|p| p.into_inner()) = e;
+    }
+
+    /// Store the passages of a node; fast embedders embed them right away.
+    fn insert_chunks(&self, tx: &Connection, id: &str, title: &str, text: &str) -> CoreResult<()> {
+        let chunks = embedding::chunk_text(text);
+        let e = self.embedder();
+        let vectors = if e.is_fast() {
+            let inputs: Vec<String> = chunks.iter().map(|c| e.passage(title, c)).collect();
+            Some(e.embed_batch(&inputs))
+        } else {
+            None
+        };
+        for (i, c) in chunks.iter().enumerate() {
+            let (model, blob) = match &vectors {
+                Some(v) => (e.name(), Some(embedding::to_blob(&v[i]))),
+                None => ("", None),
+            };
+            tx.execute(
+                "INSERT INTO chunks (node_id, ord, text, model, vector) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, i as i64, c, model, blob],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Embed up to `batch` passages that the current model has not processed.
+    /// Runs the model without holding the database lock. Returns how many were done.
+    pub fn embed_pending(&self, batch: usize) -> CoreResult<usize> {
+        let e = self.embedder();
+        let rows: Vec<(String, i64, String, String)> = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(
+                "SELECT c.node_id, c.ord, c.text, n.title FROM chunks c JOIN nodes n ON n.id = c.node_id \
+                 WHERE c.model != ?1 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![e.name(), batch as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let inputs: Vec<String> = rows.iter().map(|(_, _, text, title)| e.passage(title, text)).collect();
+        let vectors = e.embed_batch(&inputs);
+        let conn = self.conn();
+        for ((id, ord, text, _), v) in rows.iter().zip(vectors) {
+            // Skip rows that were re-indexed meanwhile (their text changed).
+            conn.execute(
+                "UPDATE chunks SET model = ?1, vector = ?2 WHERE node_id = ?3 AND ord = ?4 AND text = ?5",
+                params![e.name(), embedding::to_blob(&v), id, ord, text],
+            )?;
+        }
+        Ok(rows.len())
+    }
+
+    pub fn embedding_status(&self) -> CoreResult<EmbeddingStatus> {
+        let e = self.embedder();
+        let conn = self.conn();
+        let (embedded, total): (u32, u32) = conn.query_row(
+            "SELECT COALESCE(SUM(model = ?1), 0), COUNT(*) FROM chunks",
+            [e.name()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(EmbeddingStatus { model: e.name().to_string(), embedded, total })
     }
 
     /// Content hash currently stored for a path (to skip unchanged files).
@@ -303,7 +413,7 @@ impl Index {
         conn.execute("DELETE FROM blocks WHERE node_id = ?1", [id])?;
         conn.execute("DELETE FROM checkboxes WHERE node_id = ?1", [id])?;
         conn.execute("DELETE FROM canvases WHERE node_id = ?1", [id])?;
-        conn.execute("DELETE FROM embeddings WHERE node_id = ?1", [id])?;
+        conn.execute("DELETE FROM chunks WHERE node_id = ?1", [id])?;
         Ok(())
     }
 
@@ -391,11 +501,8 @@ impl Index {
                 params![id, cb.line as i64, cb.text, cb.done],
             )?;
         }
-        let vector = self.embedder.embed(&format!("{}\n{}\n{}", fm.title, tags.join(" "), plain));
-        tx.execute(
-            "INSERT INTO embeddings (node_id, model, vector) VALUES (?1, ?2, ?3)",
-            params![id, self.embedder.name(), embedding::to_blob(&vector)],
-        )?;
+        let tagged = if tags.is_empty() { plain.clone() } else { format!("{}\n{plain}", tags.join(" ")) };
+        self.insert_chunks(&tx, &id, &fm.title, &tagged)?;
         Self::resolve_links(&tx)?;
         tx.commit()?;
         Ok(id)
@@ -444,11 +551,7 @@ impl Index {
                 )?;
             }
         }
-        let vector = self.embedder.embed(&format!("{title}\n{text}"));
-        tx.execute(
-            "INSERT INTO embeddings (node_id, model, vector) VALUES (?1, ?2, ?3)",
-            params![id, self.embedder.name(), embedding::to_blob(&vector)],
-        )?;
+        self.insert_chunks(&tx, &id, &title, &text)?;
         Self::resolve_links(&tx)?;
         tx.commit()?;
         Ok(id)
@@ -470,13 +573,7 @@ impl Index {
             "INSERT INTO nodes_fts (id, title, body, tags, client) VALUES (?1, ?2, ?3, '', '')",
             params![id, title, text],
         )?;
-        if !text.trim().is_empty() {
-            let vector = self.embedder.embed(&format!("{title}\n{text}"));
-            tx.execute(
-                "INSERT INTO embeddings (node_id, model, vector) VALUES (?1, ?2, ?3)",
-                params![id, self.embedder.name(), embedding::to_blob(&vector)],
-            )?;
-        }
+        self.insert_chunks(&tx, &id, &title, text)?;
         Self::resolve_links(&tx)?;
         tx.commit()?;
         Ok(id)
@@ -628,31 +725,37 @@ impl Index {
     }
 
     fn semantic(&self, query: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
-        let qv = self.embedder.embed(query);
+        let e = self.embedder();
+        let qv = e.embed_query(query);
         if qv.iter().all(|x| *x == 0.0) {
             return Ok(vec![]);
         }
-        let (where_sql, args) = Self::filter_sql(filter, "n");
+        let (where_sql, mut args) = Self::filter_sql(filter, "n");
+        args.push(e.name().to_string());
+        let mi = args.len();
+        // sqlite-vec computes the distance; the bare `c.text` is the closest passage.
         let sql = format!(
-            "SELECT {}, e.vector FROM embeddings e JOIN nodes n ON n.id = e.node_id WHERE {where_sql}",
-            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
+            "SELECT {}, c.text, MIN(vec_distance_cosine(c.vector, ?{q})) AS d \
+             FROM chunks c JOIN nodes n ON n.id = c.node_id \
+             WHERE c.model = ?{mi} AND c.vector IS NOT NULL AND {where_sql} \
+             GROUP BY n.id ORDER BY d LIMIT {limit}",
+            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", "),
+            q = mi + 1
         );
         let conn = self.conn();
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
+        let mut values: Vec<rusqlite::types::Value> = args.into_iter().map(rusqlite::types::Value::Text).collect();
+        values.push(rusqlite::types::Value::Blob(embedding::to_blob(&qv)));
+        let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
             let mut s = summary_from_row(row)?;
-            let blob: Vec<u8> = row.get(14)?;
-            s.score = Some(embedding::cosine(&qv, &embedding::from_blob(&blob)) as f64);
+            let passage: String = row.get(14)?;
+            let d: f64 = row.get(15)?;
+            s.snippet = Some(embedding::excerpt(&passage, 240));
+            s.score = Some(((1.0 - d) * 1000.0).round() / 1000.0);
             Ok(s)
         })?;
-        let mut hits: Vec<NodeSummary> = rows
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .filter(|s| s.score.unwrap_or(0.0) > 0.08)
-            .collect();
-        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-        hits.truncate(limit);
-        Ok(hits)
+        let min = e.min_score() as f64;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|s| s.score.unwrap_or(0.0) > min).collect())
     }
 
     /// Full-text, semantic or hybrid (reciprocal rank fusion) search.
@@ -875,7 +978,7 @@ impl Index {
     pub fn clear(&self) -> CoreResult<()> {
         self.conn().execute_batch(
             "DELETE FROM nodes; DELETE FROM nodes_fts; DELETE FROM links; DELETE FROM blocks; \
-             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM embeddings;",
+             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM chunks;",
         )?;
         Ok(())
     }

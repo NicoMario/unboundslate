@@ -53,6 +53,13 @@ lopdf = "0.38"
 pulldown-cmark = { version = "0.13", default-features = false }
 ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["apple-native"] }
+sqlite-vec = "0.1.9"
+fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
+
+[features]
+default = ["semantic"]
+# Local neural embeddings (ONNX Runtime). Without it search uses word hashing.
+semantic = ["dep:fastembed"]
 
 [dev-dependencies]
 tempfile = "3"

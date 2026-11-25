@@ -484,6 +484,32 @@ impl Vault {
     /// Set values of one row (only the given keys change; `null` clears).
     /// Two-way relations (`inverse`) update the related rows as well.
     pub fn set_row_values(&self, database: &str, row: &str, values: &Map<String, Value>) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?; // --- data safety ---
+        let (_, def) = self.database_def(database)?;
+        let input = self.row_values_input(database, row, values)?;
+        let fields = input.fields.clone().unwrap_or_default();
+        // Relation lists before the change, for the inverse side.
+        let current = self.index.resolve(row)?.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
+        let fm_before = self.index.frontmatter_json(&current.id)?.unwrap_or(Value::Null);
+        let two_way: Vec<(&Property, Vec<String>)> = def
+            .properties
+            .iter()
+            .filter(|p| p.kind == "relation" && p.inverse.as_deref().is_some_and(|i| !i.is_empty()) && fields.contains_key(&p.key))
+            .map(|p| (p, as_list(fm_before.get(&p.key).unwrap_or(&Value::Null))))
+            .collect();
+        let (r, _) = self.write_note(&input)?;
+        let node = r.node.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
+        for (p, before) in two_way {
+            let after = as_list(fields.get(&p.key).unwrap_or(&Value::Null));
+            self.sync_inverse(&node, p, &before, &after)?;
+        }
+        Ok(node)
+    }
+
+    // --- data safety ---
+    /// The `write_note` input that `set_row_values` runs for the row itself
+    /// (dry runs pass it with `dry_run: true`; inverse relations are not shown).
+    pub fn row_values_input(&self, database: &str, row: &str, values: &Map<String, Value>) -> CoreResult<NoteInput> {
         let (_, def) = self.database_def(database)?;
         let mut input = NoteInput { r#ref: Some(row.to_string()), ..Default::default() };
         let mut fields = Map::new();
@@ -499,27 +525,29 @@ impl Vault {
                 fields.insert(key.to_string(), normalize(prop, val)?);
             }
         }
-        // Relation lists before the change, for the inverse side.
-        let current = self.index.resolve(row)?.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
-        let fm_before = self.index.frontmatter_json(&current.id)?.unwrap_or(Value::Null);
-        let two_way: Vec<(&Property, Vec<String>)> = def
-            .properties
-            .iter()
-            .filter(|p| p.kind == "relation" && p.inverse.as_deref().is_some_and(|i| !i.is_empty()) && fields.contains_key(&p.key))
-            .map(|p| (p, as_list(fm_before.get(&p.key).unwrap_or(&Value::Null))))
-            .collect();
-        input.fields = Some(fields.clone());
-        let (r, _) = self.write_note(&input)?;
-        let node = r.node.ok_or_else(|| CoreError::NotFound(row.to_string()))?;
-        for (p, before) in two_way {
-            let after = as_list(fields.get(&p.key).unwrap_or(&Value::Null));
-            self.sync_inverse(&node, p, &before, &after)?;
-        }
-        Ok(node)
+        input.fields = Some(fields);
+        Ok(input)
     }
 
     /// Add a row: a new note in the database's folder with the given values.
     pub fn add_row(&self, database: &str, title: &str, values: &Map<String, Value>) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?; // --- data safety ---
+        let (_, def) = self.database_def(database)?;
+        let input = self.add_row_input(database, title, values)?;
+        let fields = input.fields.clone().unwrap_or_default();
+        let (r, _) = self.write_note(&input)?;
+        let node = r.node.ok_or_else(|| CoreError::NotFound(title.to_string()))?;
+        for p in def.properties.iter().filter(|p| p.kind == "relation" && p.inverse.is_some()) {
+            if let Some(v) = fields.get(&p.key) {
+                self.sync_inverse(&node, p, &[], &as_list(v))?;
+            }
+        }
+        Ok(node)
+    }
+
+    // --- data safety ---
+    /// The `write_note` input that `add_row` runs (dry runs pass it with `dry_run: true`).
+    pub fn add_row_input(&self, database: &str, title: &str, values: &Map<String, Value>) -> CoreResult<NoteInput> {
         let (db, def) = self.database_def(database)?;
         let folder = def.source.folder.clone().unwrap_or_else(|| "notes".into());
         let mut fields = Map::new();
@@ -544,14 +572,7 @@ impl Vault {
             body: Some(String::new()),
             ..Default::default()
         };
-        let (r, _) = self.write_note(&input)?;
-        let node = r.node.ok_or_else(|| CoreError::NotFound(title.to_string()))?;
-        for p in def.properties.iter().filter(|p| p.kind == "relation" && p.inverse.is_some()) {
-            if let Some(v) = fields.get(&p.key) {
-                self.sync_inverse(&node, p, &[], &as_list(v))?;
-            }
-        }
-        Ok(node)
+        Ok(input)
     }
 
     /// Two-way relations: `row`'s relation `prop` went from `before` to

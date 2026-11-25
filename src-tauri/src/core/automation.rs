@@ -333,6 +333,14 @@ impl Vault {
 
     /// Validate and store all rules (ids are assigned where missing).
     pub fn save_automations(&self, file: &AutomationFile) -> CoreResult<AutomationFile> {
+        let file = self.prepare_automations(file)?;
+        self.write_file(&self.automation_path(), &(serde_json::to_string_pretty(&file)? + "\n"))?;
+        Ok(file)
+    }
+
+    // --- data safety ---
+    /// Validate rules and assign missing ids, without writing.
+    pub fn prepare_automations(&self, file: &AutomationFile) -> CoreResult<AutomationFile> {
         let mut file = file.clone();
         let mut ids = HashSet::new();
         for r in &mut file.rules {
@@ -342,12 +350,47 @@ impl Vault {
             }
             ids.insert(r.id.clone());
         }
-        self.write_file(&self.automation_path(), &(serde_json::to_string_pretty(&file)? + "\n"))?;
         Ok(file)
+    }
+
+    // --- data safety ---
+    /// Dry run of `upsert_automation` / `delete_automation`: the rule and
+    /// the diff of `.unboundslate/automations.json`. Writes nothing.
+    pub fn automation_preview(&self, rule: Option<Rule>, remove: Option<&str>) -> CoreResult<serde_json::Value> {
+        let current = self.automations()?;
+        let mut file = current.clone();
+        let (rule, created) = match (rule, remove) {
+            (_, Some(id)) => {
+                let pos = file.rules.iter().position(|r| r.id == id).ok_or_else(|| CoreError::NotFound(format!("automation `{id}`")))?;
+                (file.rules.remove(pos), false)
+            }
+            (Some(rule), None) => {
+                validate(&rule)?;
+                let created = rule.id.trim().is_empty() || !file.rules.iter().any(|r| r.id == rule.id);
+                match file.rules.iter().position(|r| !rule.id.is_empty() && r.id == rule.id) {
+                    Some(i) => file.rules[i] = rule.clone(),
+                    None => file.rules.push(rule.clone()),
+                }
+                (rule, created)
+            }
+            (None, None) => return Err(CoreError::Invalid("nothing to preview".into())),
+        };
+        let next = self.prepare_automations(&file)?;
+        let before = serde_json::to_string_pretty(&current)? + "\n";
+        let after = serde_json::to_string_pretty(&next)? + "\n";
+        Ok(serde_json::json!({
+            "dry_run": true,
+            "created": created && remove.is_none(),
+            "removed": remove.is_some(),
+            "rule": rule,
+            "path": self.automation_path(),
+            "diff": super::agent::line_diff(&before, &after),
+        }))
     }
 
     /// Insert or replace (by id) one rule.
     pub fn upsert_automation(&self, rule: Rule) -> CoreResult<Rule> {
+        let _guard = self.write_lock()?; // --- data safety ---
         validate(&rule)?;
         let mut file = self.automations()?;
         let pos = file.rules.iter().position(|r| !rule.id.is_empty() && r.id == rule.id);
@@ -366,6 +409,7 @@ impl Vault {
     }
 
     pub fn delete_automation(&self, id: &str) -> CoreResult<Rule> {
+        let _guard = self.write_lock()?; // --- data safety ---
         let mut file = self.automations()?;
         let pos = file.rules.iter().position(|r| r.id == id).ok_or_else(|| CoreError::NotFound(format!("automation `{id}`")))?;
         let removed = file.rules.remove(pos);
@@ -382,7 +426,7 @@ impl Vault {
         let dir = self.root().join(META_DIR);
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(text) = serde_json::to_string_pretty(s) {
-            let tmp = dir.join(format!("{STATE_FILE}.tmp"));
+            let tmp = super::writelock::temp_path(&dir.join(STATE_FILE)); // --- data safety ---
             if std::fs::write(&tmp, text).is_ok() {
                 let _ = std::fs::rename(tmp, dir.join(STATE_FILE));
             }

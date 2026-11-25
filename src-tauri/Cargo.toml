@@ -5,7 +5,7 @@ description = "AI-First Knowledge, Infinite Canvas & Project OS"
 authors = ["UnboundSlate contributors"]
 license = "AGPL-3.0-or-later"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.89" # --- data safety --- std::fs::File::lock (cross-process write lock)
 default-run = "unboundslate"
 
 [lib]

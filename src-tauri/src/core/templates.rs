@@ -61,6 +61,16 @@ impl Vault {
 
     /// Create a page from a template. Returns the new page.
     pub fn create_from_template(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?; // --- data safety ---
+        let input = self.template_input(template, title, client, assignee, now)?;
+        let (r, _) = self.write_note(&input)?;
+        r.node.ok_or_else(|| CoreError::NotFound(template.to_string()))
+    }
+
+    // --- data safety ---
+    /// The `write_note` input that `create_from_template` runs (dry runs
+    /// pass it with `dry_run: true`).
+    pub fn template_input(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<NoteInput> {
         let (summary, node) = self.read_node(template)?;
         if node.frontmatter.node_type.as_str() != "template" {
             return Err(CoreError::Invalid(format!("“{}” is not a template", summary.title)));
@@ -98,8 +108,7 @@ impl Vault {
             body: Some(fill(&node.body, &values)),
             ..Default::default()
         };
-        let (r, _) = self.write_note(&input)?;
-        r.node.ok_or_else(|| CoreError::NotFound(template.to_string()))
+        Ok(input)
     }
 
     /// The body of a template with its placeholders filled, to insert into

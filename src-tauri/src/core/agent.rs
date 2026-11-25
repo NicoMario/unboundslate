@@ -43,6 +43,11 @@ pub struct AgentAction {
     pub changes: Vec<FileChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undone_at: Option<String>,
+    // --- data safety ---
+    /// A forced undo of an earlier action restored a file this action had
+    /// changed; undoing this one could bring the reverted content back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<String>,
 }
 
 /// What a person or an agent sees of a logged action (without file contents).
@@ -57,6 +62,9 @@ pub struct ActionView {
     pub undone_at: Option<String>,
     /// False when it was undone or a file has changed since.
     pub undoable: bool,
+    // --- data safety ---
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,15 +96,18 @@ impl Vault {
             out.push_str(&serde_json::to_string(a)?);
             out.push('\n');
         }
-        let path = self.log_path();
-        let tmp = path.with_extension("jsonl.tmp");
-        std::fs::write(&tmp, out)?;
-        std::fs::rename(tmp, path)?;
+        // --- data safety --- unique temp file (two processes may rewrite the log)
+        super::writelock::atomic_write(&self.log_path(), out.as_bytes())?;
         Ok(())
     }
 
     /// Run a write on behalf of an agent and log the files it changed.
     pub fn agent_write<R>(&self, tool: &str, agent: Option<&str>, f: impl FnOnce() -> CoreResult<(R, String)>) -> CoreResult<(R, Option<ActionView>)> {
+        // --- data safety --- the whole action (reads, writes, log entry)
+        // runs under the vault write lock: parallel tool calls and a second
+        // process on the same vault are serialized, so no write is lost and
+        // every before-snapshot in the log matches what the action replaced.
+        let _guard = self.write_lock()?;
         let (result, changes) = self.journaled(f);
         let logged = if changes.is_empty() {
             None
@@ -113,6 +124,18 @@ impl Vault {
 
     fn record_action(&self, tool: &str, agent: Option<&str>, summary: String, changes: Vec<FileChange>) -> CoreResult<ActionView> {
         let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
+        // --- data safety --- likely secrets are not copied into the log:
+        // snapshots keep a placeholder, undo takes the value from the file.
+        let changes = changes
+            .into_iter()
+            .map(|mut c| {
+                let after = c.after.clone().unwrap_or_default();
+                // Secrets the action removed stay (undo needs them); the others are in the file.
+                c.before = c.before.map(|t| super::secret_scan::mask_present(&t, &after));
+                c.after = c.after.map(|t| super::secret_scan::mask(&t));
+                c
+            })
+            .collect();
         let action = AgentAction {
             id: format!("act-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]),
             at: now_stamp(),
@@ -121,6 +144,7 @@ impl Vault {
             summary,
             changes,
             undone_at: None,
+            superseded_by: None,
         };
         let path = self.log_path();
         if let Some(parent) = path.parent() {
@@ -164,9 +188,10 @@ impl Vault {
             tool: a.tool.clone(),
             agent: a.agent.clone(),
             summary: a.summary.clone(),
-            undoable: a.undone_at.is_none() && files.iter().all(|f| !f.changed_since),
+            undoable: a.undone_at.is_none() && a.superseded_by.is_none() && files.iter().all(|f| !f.changed_since),
             files,
             undone_at: a.undone_at.clone(),
+            superseded_by: a.superseded_by.clone(),
         }
     }
 
@@ -178,42 +203,148 @@ impl Vault {
 
     /// Put every file of an action back the way it was before. Without
     /// `force` the undo is refused when a file was changed since.
+    // --- data safety --- semantics (see docs/ai-readiness.md, "Undo"):
+    // - unchanged since the action: the file is restored exactly;
+    // - changed since, without `force`: refused, naming the newer actions;
+    // - changed since, with `force`: only this action's own lines are
+    //   reverted (three-way merge with the action's result as the base), so
+    //   later edits stay; when they overlap this action's lines, the file is
+    //   put back to before the action and every later action on that file
+    //   is marked superseded, so undoing those later can never bring the
+    //   reverted content back.
     pub fn undo_agent_action(&self, id: &str, force: bool) -> CoreResult<ActionView> {
+        // Lock order everywhere: vault write lock, then the log lock.
+        let _write = self.write_lock()?;
         let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
         let mut log = self.read_log();
         let pos = log.iter().position(|a| a.id == id).ok_or_else(|| CoreError::NotFound(format!("agent action `{id}`")))?;
-        if log[pos].undone_at.is_some() {
-            return Err(CoreError::Invalid(format!("`{id}` was already undone")));
-        }
-        let view = self.view(&log[pos]);
-        let conflicts: Vec<&str> = view.files.iter().filter(|f| f.changed_since).map(|f| f.path.as_str()).collect();
-        if !conflicts.is_empty() && !force {
-            return Err(CoreError::Invalid(format!(
-                "changed since the agent wrote them: {}. Undo with force to overwrite these changes.",
-                conflicts.join(", ")
-            )));
-        }
+        let plan = self.plan_undo(&log, pos, force)?;
         // --- work (Trello/Jira) --- an undo is not a change for the automation rules
         let _quiet = super::automation::QuietGuard::enter();
-        for c in log[pos].changes.iter().rev() {
-            match &c.before {
+        let mut overwritten: Vec<String> = Vec::new();
+        for step in &plan {
+            match &step.target {
                 Some(text) => {
-                    let abs = self.write_file(&c.path, text)?;
+                    let abs = self.write_file(&step.path, text)?;
                     self.index_file(&abs)?;
                 }
                 None => {
-                    if self.abs_path(&c.path)?.exists() {
-                        self.trash_file(&c.path)?;
+                    if self.abs_path(&step.path)?.exists() {
+                        self.trash_file(&step.path)?;
                     }
                 }
             }
+            if step.overwrote_later {
+                overwritten.push(step.path.clone());
+            }
         }
         log[pos].undone_at = Some(now_stamp());
+        for later in log.iter_mut().skip(pos + 1) {
+            if later.undone_at.is_none() && later.superseded_by.is_none() && later.changes.iter().any(|c| overwritten.contains(&c.path)) {
+                later.superseded_by = Some(id.to_string());
+            }
+        }
         let undone = log[pos].clone();
         self.write_log(&log)?;
         self.emit_event(VaultEvent::AgentActivity { id: undone.id.clone(), summary: undone.summary.clone(), undone: true });
         Ok(self.view(&undone))
     }
+
+    // --- data safety ---
+    /// What undoing `log[pos]` would write (also the dry run of `undo_agent_change`).
+    pub(crate) fn plan_undo(&self, log: &[AgentAction], pos: usize, force: bool) -> CoreResult<Vec<UndoStep>> {
+        let action = &log[pos];
+        if action.undone_at.is_some() {
+            return Err(CoreError::Invalid(format!("`{}` was already undone", action.id)));
+        }
+        if let Some(by) = &action.superseded_by {
+            return Err(CoreError::Invalid(format!(
+                "`{}` cannot be undone any more: the forced undo of {by} put its files back to an earlier version",
+                action.id
+            )));
+        }
+        let mut steps = Vec::new();
+        let mut blocked: Vec<String> = Vec::new();
+        for c in action.changes.iter().rev() {
+            let current = self.abs_path(&c.path).ok().and_then(|a| std::fs::read_to_string(a).ok());
+            let sources: Vec<&str> = current.iter().map(String::as_str).collect();
+            let before = match &c.before {
+                Some(b) => Some(super::secret_scan::unmask(b, &sources).ok_or_else(|| {
+                    CoreError::Invalid(format!(
+                        "{}: the version before this action contained a secret that is no longer in the file, so it cannot be restored automatically",
+                        c.path
+                    ))
+                })?),
+                None => None,
+            };
+            if current.as_deref().map(content_hash) == c.after_hash {
+                steps.push(UndoStep { path: c.path.clone(), target: before, overwrote_later: false });
+                continue;
+            }
+            if !force {
+                let newer: Vec<&str> = log[pos + 1..]
+                    .iter()
+                    .filter(|a| a.undone_at.is_none() && a.changes.iter().any(|x| x.path == c.path))
+                    .map(|a| a.id.as_str())
+                    .collect();
+                blocked.push(if newer.is_empty() {
+                    format!("{} (edited outside the agent log)", c.path)
+                } else {
+                    format!("{} (changed by {})", c.path, newer.join(", "))
+                });
+                continue;
+            }
+            let after = c.after.as_deref().and_then(|a| super::secret_scan::unmask(a, &sources)).filter(|a| Some(content_hash(a)) == c.after_hash);
+            let step = match (&current, &before, &after) {
+                // Removed since: nothing of this action is left to revert.
+                (None, _, _) => continue,
+                // Created by the action: the current file goes to the trash (recoverable).
+                (Some(_), None, _) => UndoStep { path: c.path.clone(), target: None, overwrote_later: false },
+                (Some(cur), Some(b), Some(a)) => match super::sync::merge::merge_file(&c.path, Some(a.as_bytes()), cur.as_bytes(), b.as_bytes()) {
+                    Some(m) if m.conflicts == 0 => UndoStep { path: c.path.clone(), target: Some(String::from_utf8_lossy(&m.mine).into_owned()), overwrote_later: false },
+                    _ => UndoStep { path: c.path.clone(), target: Some(b.clone()), overwrote_later: true },
+                },
+                (Some(_), Some(b), None) => UndoStep { path: c.path.clone(), target: Some(b.clone()), overwrote_later: true },
+            };
+            steps.push(step);
+        }
+        if !blocked.is_empty() {
+            return Err(CoreError::Invalid(format!(
+                "changed since the agent wrote them: {}. Undo with force to revert only this action's lines (later edits are kept where they do not overlap).",
+                blocked.join("; ")
+            )));
+        }
+        Ok(steps)
+    }
+
+    // --- data safety ---
+    /// Dry run of an undo: the files and the diff each would get.
+    pub fn undo_preview(&self, id: &str, force: bool) -> CoreResult<Vec<Value>> {
+        let log = self.read_log();
+        let pos = log.iter().position(|a| a.id == id).ok_or_else(|| CoreError::NotFound(format!("agent action `{id}`")))?;
+        let plan = self.plan_undo(&log, pos, force)?;
+        Ok(plan
+            .into_iter()
+            .map(|s| {
+                let current = self.abs_path(&s.path).ok().and_then(|a| std::fs::read_to_string(a).ok()).unwrap_or_default();
+                json!({
+                    "path": s.path,
+                    "change": if s.target.is_none() { "trash" } else { "restore" },
+                    "diff": line_diff(&current, s.target.as_deref().unwrap_or("")),
+                    "discards_later_edits": s.overwrote_later,
+                })
+            })
+            .collect())
+    }
+}
+
+// --- data safety ---
+/// One file of a planned undo: the content to write (None: move to trash).
+pub(crate) struct UndoStep {
+    pub path: String,
+    pub target: Option<String>,
+    /// Later edits to this file are discarded (they overlapped the action).
+    pub overwrote_later: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -395,7 +526,7 @@ impl Vault {
         };
         let (rel, before, mut node) = match existing {
             Some((summary, node)) => {
-                let before = std::fs::read_to_string(self.abs_path(&summary.path)?)?;
+                let before = self.read_tracked(&summary.path)?; // --- data safety ---
                 (summary.path, Some(before), node)
             }
             None => {
@@ -412,6 +543,9 @@ impl Vault {
                     (None, _) => "notes".into(),
                 });
                 let rel = self.unique_path(&folder, &title, ".md")?;
+                // --- data safety --- validated like the real write (dry runs too)
+                self.writable_path(&rel)?;
+                self.note_absent(&rel);
                 (rel, None, Node::new(Frontmatter::new(title.clone(), node_type), format!("# {title}\n\n")))
             }
         };

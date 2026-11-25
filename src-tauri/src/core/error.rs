@@ -18,6 +18,13 @@ pub enum CoreError {
     Invalid(String),
     #[error("path escapes the vault: {0}")]
     PathEscape(String),
+    // --- data safety ---
+    /// The file changed on disk since it was read; nothing was written.
+    #[error("conflict: {0}")]
+    Conflict(String),
+    /// The vault write lock could not be taken in time; nothing was written.
+    #[error("vault busy: {0}")]
+    Busy(String),
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;

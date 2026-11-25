@@ -20,7 +20,6 @@ use crate::core::capture::Capture;
 use crate::core::github::{self as gh, RepoMapping, SyncReport};
 use crate::core::knowledge::{KnowledgeGraph, Outline, SavedAnnotations};
 use crate::core::work::WorkItem;
-use crate::core::markdown;
 use crate::core::node::NodeType;
 use crate::core::priority::{self, ClientPriorities};
 use crate::core::schedule::{self, TimeBlock};
@@ -199,13 +198,12 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
 
 /// Save raw Markdown (frontmatter + body) to a node's file. The text is
 /// validated first so a typo in YAML never corrupts the index.
+// --- data safety --- `base` is the text the editor started from: a change
+// made on disk meanwhile is merged, or kept with the editor's version next
+// to it as a conflict copy (see core/safe_save.rs). Never overwritten.
 #[tauri::command]
-fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String) -> CmdResult<String> {
-    let vault = state.vault();
-    let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
-    markdown::parse_node(&raw, &stem)?;
-    let abs = vault.write_file(&path, &raw)?;
-    Ok(vault.index_file(&abs)?.unwrap_or_default())
+fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String, base: Option<String>) -> CmdResult<crate::core::safe_save::SaveOutcome> {
+    state.vault().save_note_text(&path, &raw, base.as_deref())
 }
 
 #[tauri::command]
@@ -259,9 +257,10 @@ fn get_board(state: State<'_, SlateState>, reference: String) -> CmdResult<Board
 }
 
 /// Save a board (validated); returns it with a fresh topology.
+// --- data safety --- with `base` (the board as loaded), a change on disk is merged per node.
 #[tauri::command]
-fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas) -> CmdResult<BoardDoc> {
-    state.vault().save_board(&path, &canvas)
+fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas, base: Option<Canvas>) -> CmdResult<BoardDoc> {
+    state.vault().save_board_checked(&path, &canvas, base.as_ref())
 }
 
 #[tauri::command]
@@ -426,9 +425,9 @@ fn get_annotations(state: State<'_, SlateState>, asset: String) -> CmdResult<Ann
 /// Write the annotation layer of a PDF or image and refresh the
 /// `## Extracted Highlights & Annotations` block of the notes embedding it.
 #[tauri::command]
-fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
+fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer, base: Option<AnnotationLayer>) -> CmdResult<SavedAnnotations> {
     let vault = state.vault();
-    let saved = vault.save_annotations(layer)?;
+    let saved = vault.save_annotations_checked(layer, base.as_ref())?; // --- data safety ---
     if saved.layer.annotations.iter().any(|a| a.kind == crate::core::annotations::AnnotationKind::Ink && a.ocr_hash.is_none()) {
         // Read new handwriting in the background; the viewer reloads on `handwriting`.
         let asset = saved.layer.asset.clone();

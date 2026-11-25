@@ -128,7 +128,10 @@ impl McpServer {
                 let mut defs = tools::definitions();
                 if self.read_only {
                     if let Some(list) = defs.as_array_mut() {
-                        list.retain(|t| !tools::WRITE_TOOLS.contains(&t["name"].as_str().unwrap_or("")));
+                        list.retain(|t| {
+                            let n = t["name"].as_str().unwrap_or("");
+                            !tools::WRITE_TOOLS.contains(&n) && !tools::READ_ONLY_HIDDEN.contains(&n) // --- data safety ---
+                        });
                     }
                 }
                 result(id, json!({ "tools": defs }))

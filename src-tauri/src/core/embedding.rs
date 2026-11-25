@@ -52,6 +52,9 @@ const MAX_CHUNKS: usize = 400;
 /// Split text into passages of about [`CHUNK_CHARS`] characters along
 /// paragraphs, then sentences. Always returns at least one (possibly empty) passage.
 pub fn chunk_text(text: &str) -> Vec<String> {
+    // --- data safety --- likely secrets never go into stored chunks or snippets.
+    let masked = super::secret_scan::mask(text);
+    let text = masked.as_str();
     let mut pieces: Vec<String> = Vec::new();
     for para in text.split("\n\n").flat_map(|p| p.split('\n')).map(str::trim).filter(|p| !p.is_empty()) {
         if para.chars().count() <= CHUNK_CHARS {

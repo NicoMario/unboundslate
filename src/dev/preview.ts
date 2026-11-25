@@ -310,10 +310,17 @@ mockIPC((cmd, args) => {
     case "trash_node":
       return ".unboundslate/trash/preview";
     case "save_node_raw": {
+      // --- data safety --- like the backend: never overwrite a change made since `base`.
       const n = nodes().find((x) => x.path === a.path);
+      const onDisk = n ? fx.docs[n.id].raw : null;
+      if (n && a.base != null && onDisk != null && onDisk !== a.base && onDisk !== a.raw) {
+        const copy = String(a.path).replace(/\.md$/, " (conflict editor preview).md");
+        (globalThis as Any).__US_CONFLICT_COPY__ = { path: copy, raw: a.raw };
+        return { id: n.id, raw: onDisk, merged: false, conflict_copy: copy };
+      }
       if (n) fx.docs[n.id].raw = a.raw;
       (globalThis as Any).__US_LAST_SAVE__ = a.raw;
-      return n?.id ?? "ok";
+      return { id: n?.id ?? "ok", raw: a.raw, merged: false };
     }
     // --- canvas (Mural) ---
     case "get_display_name":

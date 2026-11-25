@@ -14,6 +14,8 @@ tags:
 relations:
 - type: parent
   target: Event Platform MVP
+deal:
+- SSO roll-out
 demo: true
 ---
 # SSO integration with Azure AD

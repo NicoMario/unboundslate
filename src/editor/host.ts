@@ -13,6 +13,16 @@ export interface EditorHost {
   embeds: Map<string, Transclusion>;
   resolve: (target: string) => NodeSummary | null;
   byId: (id: string) => NodeSummary | null;
+  /** The page being edited (fold state, `/template` titles). */
+  noteId: string | null;
+  title: string;
+  client: string | null;
+  /** Fold keys of collapsed list items changed (persisted per note). */
+  onFolds: (keys: string[]) => void;
+  /** Show an error to the user (recording, templates). */
+  onError: (message: string) => void;
+  /** Templates for `/template`, loaded on first use. */
+  templates: NodeSummary[] | null;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -42,6 +52,12 @@ export function createHost(): EditorHost {
       );
     },
     byId: (id) => host.nodes.find((n) => n.id === id) ?? null,
+    noteId: null,
+    title: "",
+    client: null,
+    onFolds: () => {},
+    onError: () => {},
+    templates: null,
   };
   return host;
 }

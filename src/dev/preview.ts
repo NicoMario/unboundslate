@@ -61,6 +61,7 @@ const semantic: Any = { available: true, installed: params.get("semantic") === "
 
 // Vault files: only the sample PDF exists in the preview.
 const pastedAssets = new Map<string, string>();
+const previewFolds = new Map<string, string[]>();
 (globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : pastedAssets.get(path) ?? `/${path}`);
 
 const nodes_canvas = () => nodes().find((n) => n.kind === "canvas")!;
@@ -245,7 +246,7 @@ mockIPC((cmd, args) => {
     case "query_database": {
       const db = fx.databases?.[a.database];
       if (!db) throw `“${a.database}” is not a database`;
-      return db[a.view ?? ""] ?? db[""];
+      return structuredClone(db[a.view ?? ""] ?? db[""]);
     }
     case "set_row_values": {
       // Update the row in every captured view of that database.
@@ -289,7 +290,8 @@ mockIPC((cmd, args) => {
       return semantic;
     case "save_asset_bytes": {
       const rel = `assets/${String(a.name).replace(/[^\w.-]+/g, "-")}`;
-      pastedAssets.set(rel, `data:image/png;base64,${a.data}`);
+      const mime = /\.(m4a)$/i.test(rel) ? "audio/mp4" : /\.(webm)$/i.test(rel) ? "audio/webm" : "image/png";
+      pastedAssets.set(rel, `data:${mime};base64,${a.data}`);
       return rel;
     }
     case "import_asset":
@@ -311,6 +313,46 @@ mockIPC((cmd, args) => {
     case "write_export_file":
     case "export_board_pdf":
       return null;
+    // --- pages (Notion/OneNote) ---
+    case "database_row": {
+      const n = resolve(a.note);
+      for (const [dbId, views] of Object.entries(fx.databases ?? {}) as [string, Any][]) {
+        const v = views[""];
+        const row = v?.rows.find((r: Any) => r.id === n?.id);
+        if (row) return { database: v.database ?? resolve(dbId), def: v.def, row, errors: v.errors ?? {} };
+      }
+      return null;
+    }
+    case "move_note": {
+      const n = resolve(a.reference);
+      if (!n) throw `not found: ${a.reference}`;
+      const from = n.path;
+      const file = from.split("/").pop();
+      n.path = a.folder ? `${String(a.folder).replace(/\/+$/, "")}/${file}` : file;
+      return { node: n, from, updated: [] };
+    }
+    case "get_folds":
+      return previewFolds.get(resolve(a.note)?.id ?? a.note) ?? [];
+    case "set_folds":
+      previewFolds.set(resolve(a.note)?.id ?? a.note, a.keys);
+      return null;
+    case "template_body": {
+      const t = resolve(a.template);
+      const raw = String(fx.docs[t?.id]?.raw ?? "").replace(/^---\n[\s\S]*?\n---\n/, "");
+      const d = new Date();
+      const p = (x: number) => String(x).padStart(2, "0");
+      const values: Record<string, string> = {
+        title: a.title ?? "",
+        date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+        time: `${p(d.getHours())}:${p(d.getMinutes())}`,
+        weekday: d.toLocaleDateString("en", { weekday: "long" }),
+        client: a.client ?? "",
+      };
+      return raw
+        .replace(/^\s*# .*\{\{title\}\}.*\n+/, "")
+        .replace(/\{\{(\w+)\}\}/g, (_: string, k: string) => values[k] ?? "")
+        .trimEnd() + "\n";
+    }
     default:
       return null;
   }

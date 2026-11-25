@@ -42,6 +42,9 @@ mod vision {
 
     impl super::TextRecognizer for VisionRecognizer {
         fn recognize(&self, image: &[u8]) -> Result<Vec<String>, String> {
+            // Vision fails intermittently when several requests run at once: one at a time.
+            static VISION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _one = VISION.lock().unwrap_or_else(|p| p.into_inner());
             objc2::rc::autoreleasepool(|_| {
                 let data = NSData::with_bytes(image);
                 let handler = VNImageRequestHandler::initWithData_options(VNImageRequestHandler::alloc(), &data, &NSDictionary::new());

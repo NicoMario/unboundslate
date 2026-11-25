@@ -7,6 +7,7 @@ import { api, assetUrl, errorMessage, type DatabaseDef, type DatabaseResult, typ
 import { useSlate } from "../lib/store";
 import { PrimaryButton, TextAction } from "../components/ui";
 import { PRESETS } from "../board/model";
+import { CalendarView, TimelineView } from "./DateViews";
 
 const TYPES: { id: DbProperty["type"]; label: string }[] = [
   { id: "text", label: "Text" },
@@ -34,14 +35,14 @@ const OPS = [
 ] as const;
 const PALETTE = Object.values(PRESETS);
 
-function optionColor(p: DbProperty | undefined, value: string): string {
+export function optionColor(p: DbProperty | undefined, value: string): string {
   const i = p?.options?.findIndex((o) => o.toLowerCase() === value.toLowerCase()) ?? -1;
   let h = 0;
   for (const c of value) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return PALETTE[(i >= 0 ? i : h) % PALETTE.length];
 }
 
-function list(v: unknown): string[] {
+export function list(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String);
   if (typeof v === "string" && v) return v.split(",").map((s) => s.trim()).filter(Boolean);
   return [];
@@ -72,7 +73,7 @@ function Tags({ p, v }: { p: DbProperty | undefined; v: unknown }) {
 }
 
 /** The value as it reads in a cell or on a card. */
-function Value({ p, v }: { p: DbProperty; v: unknown }) {
+export function Value({ p, v }: { p: DbProperty; v: unknown }) {
   if (p.type === "select" || p.type === "multi_select") return <Tags p={p} v={v} />;
   if (p.type === "checkbox") return <span className={v ? "text-verified" : "text-dim"}>{v ? "✓" : "—"}</span>;
   if (p.type === "url" && typeof v === "string" && v)
@@ -90,7 +91,7 @@ function Value({ p, v }: { p: DbProperty; v: unknown }) {
 }
 
 /** In-place editor for one cell; commits on blur / Enter. */
-function CellEditor({ p, v, nodes, onDone }: { p: DbProperty; v: unknown; nodes: string[]; onDone: (next: unknown | undefined) => void }) {
+export function CellEditor({ p, v, nodes, onDone }: { p: DbProperty; v: unknown; nodes: string[]; onDone: (next: unknown | undefined) => void }) {
   const ref = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const initial = p.type === "multi_select" || p.type === "relation" || p.type === "files" ? list(v).join(", ") : v === null || v === undefined ? "" : String(v);
   const [val, setVal] = useState(p.type === "date" ? initial.slice(0, 10) : initial);
@@ -188,6 +189,8 @@ const field = "selectable h-8 w-full border border-rule bg-void px-2 text-[13px]
 function PropertyMenu({ p, def, view, onSave, onSort, onClose }: { p: DbProperty; def: DatabaseDef; view: DbView; onSave: (next: DbProperty | null, hide?: boolean) => void; onSort: (desc: boolean) => void; onClose: () => void }) {
   const [d, setD] = useState<DbProperty>(p);
   const relations = def.properties.filter((x) => x.type === "relation");
+  const all = useSlate((st) => st.nodes);
+  const databases = useMemo(() => all.filter((n) => n.node_type === "database"), [all]);
   return (
     <Popover onClose={onClose}>
       <input value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} aria-label="Property name" className={field} />
@@ -205,6 +208,35 @@ function PropertyMenu({ p, def, view, onSave, onSort, onClose }: { p: DbProperty
         <>
           <input value={d.formula ?? ""} onChange={(e) => setD({ ...d, formula: e.target.value })} placeholder='e.g. value * 0.4 or if(status == "Done", 1, 0)' aria-label="Formula" className={`${field} font-mono`} />
           <span className="text-[12px] text-dim">Keys: {def.properties.filter((x) => x.key !== d.key).map((x) => x.key).join(", ")}, title, progress · days_until(), round(), if()</span>
+        </>
+      )}
+      {d.type === "relation" && (
+        <>
+          <select value={d.database ?? ""} onChange={(e) => setD({ ...d, database: e.target.value || undefined })} aria-label="Related database" className={field}>
+            <option value="">Any note</option>
+            {databases.map((n) => (
+              <option key={n.id} value={n.id}>
+                Rows of {n.title}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-2 text-[13px] text-soft">
+            <input
+              type="checkbox"
+              checked={!!d.inverse}
+              onChange={(e) => setD({ ...d, inverse: e.target.checked ? `${d.key}_of` : undefined })}
+              className="size-3.5 accent-[#38BDF8]"
+            />
+            Two-way: the related rows link back
+          </label>
+          {d.inverse && (
+            <>
+              <input value={d.inverse} onChange={(e) => setD({ ...d, inverse: e.target.value.toLowerCase().replace(/[^a-z0-9_]+/g, "_") })} aria-label="Property on the related rows" className={`${field} font-mono`} />
+              <span className="text-[12px] text-dim">
+                {d.database ? "Created in the related database if it is missing. " : ""}Setting one side writes the other side’s frontmatter.
+              </span>
+            </>
+          )}
         </>
       )}
       {d.type === "rollup" && (
@@ -293,18 +325,19 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
   };
   const patchView = (patch: Partial<DbView>) => saveDef({ ...def, views: def.views.map((v) => (v.name === view.name ? { ...v, ...patch } : v)) });
 
-  const setCell = async (row: DbRow, key: string, value: unknown) => {
+  const setCell = (row: DbRow, key: string, value: unknown) => setCells(row, { [key]: value });
+  const setCells = async (row: DbRow, values: Record<string, unknown>) => {
     try {
-      await api.setRowValues(database, row.id, { [key]: value });
+      await api.setRowValues(database, row.id, values);
       await load();
     } catch (e) {
       setError(errorMessage(e));
     }
   };
 
-  const addRow = async (title: string, group: string | null) => {
+  const addRow = async (title: string, group: string | null, extra: Record<string, unknown> = {}) => {
     try {
-      const values: Record<string, unknown> = {};
+      const values: Record<string, unknown> = { ...extra };
       if (group !== null && view.group_by) values[view.group_by] = group;
       await api.addRow(database, title, values);
       await load();
@@ -416,6 +449,12 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
   };
 
   const groupProp = def.properties.find((p) => p.key === view.group_by);
+  const dates = def.properties.filter((p) => p.type === "date");
+  const colorProp = def.properties.find((p) => p.type === "select");
+  const rowColor = (r: DbRow) => {
+    const v = colorProp ? list(r.values[colorProp.key])[0] : undefined;
+    return v ? optionColor(colorProp, v) : null;
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -432,7 +471,7 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
             </TextAction>
             {panel === "addView" && (
               <Popover onClose={() => setPanel(null)}>
-                {(["table", "board", "gallery", "list"] as const).map((k) => (
+                {(["table", "board", "gallery", "list", "calendar", "timeline"] as const).map((k) => (
                   <TextAction
                     key={k}
                     onClick={() => {
@@ -442,7 +481,17 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
                       void saveDef({ ...def, views: [...def.views, { name, kind: k, group_by: k === "board" ? groupBy : undefined }] }).then(() => setViewName(name));
                     }}
                   >
-                    {k === "board" ? "Board (cards by a select property)" : k === "gallery" ? "Gallery (cards with covers)" : k === "list" ? "List" : "Table"}
+                    {k === "board"
+                      ? "Board (cards by a select property)"
+                      : k === "gallery"
+                        ? "Gallery (cards with covers)"
+                        : k === "list"
+                          ? "List"
+                          : k === "calendar"
+                            ? "Calendar (rows on a month by a date)"
+                            : k === "timeline"
+                              ? "Timeline (bars from a start to an end date)"
+                              : "Table"}
                   </TextAction>
                 ))}
               </Popover>
@@ -463,6 +512,35 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
                 ))}
             </select>
           </label>
+        )}
+        {(view.kind === "calendar" || view.kind === "timeline") && (
+          <>
+            <label className="flex items-center gap-2 text-steel">
+              {view.kind === "timeline" ? "Start" : "Date"}
+              <select value={view.date_by ?? ""} onChange={(e) => void patchView({ date_by: e.target.value || undefined })} className="h-7 border border-rule bg-void px-1 text-[13px] text-bone outline-none">
+                {dates.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {view.kind === "timeline" && (
+              <label className="flex items-center gap-2 text-steel">
+                End
+                <select value={view.end_by ?? ""} onChange={(e) => void patchView({ end_by: e.target.value || undefined })} className="h-7 border border-rule bg-void px-1 text-[13px] text-bone outline-none">
+                  <option value="">One day</option>
+                  {dates
+                    .filter((p) => p.key !== view.date_by)
+                    .map((p) => (
+                      <option key={p.key} value={p.key}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+          </>
         )}
         <span className="relative">
           <TextAction muted onClick={() => setPanel(panel === "filter" ? null : "filter")}>
@@ -591,6 +669,13 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
             </div>
           ))}
         </div>
+      )}
+
+      {view.kind === "calendar" && (
+        <CalendarView rows={res.rows} dateBy={view.date_by} onOpen={(id) => void openDoc(id)} onSet={(r, v) => void setCells(r, v)} onAdd={(t, v) => void addRow(t, null, v)} color={rowColor} />
+      )}
+      {view.kind === "timeline" && (
+        <TimelineView rows={res.rows} dateBy={view.date_by} endBy={view.end_by} onOpen={(id) => void openDoc(id)} onSet={(r, v) => void setCells(r, v)} onAdd={(t, v) => void addRow(t, null, v)} color={rowColor} />
       )}
 
       {view.kind === "gallery" && <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">{res.rows.map((r) => card(r))}</div>}

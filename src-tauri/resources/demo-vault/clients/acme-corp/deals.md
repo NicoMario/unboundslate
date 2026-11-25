@@ -22,6 +22,9 @@ properties:
   type: formula
   formula: value * probability / 100
   format: euro
+- key: start_date
+  name: Opened
+  type: date
 - key: due_date
   name: Close date
   type: date
@@ -32,6 +35,10 @@ properties:
   name: Tags
   type: multi_select
   options: [platform, ai, support]
+- key: delivery
+  name: Delivery
+  type: relation
+  inverse: deal
 views:
 - name: Pipeline
   kind: board
@@ -47,6 +54,13 @@ views:
   - key: status
     op: ne
     value: Won
+- name: Calendar
+  kind: calendar
+  date_by: due_date
+- name: Timeline
+  kind: timeline
+  date_by: start_date
+  end_by: due_date
 demo: true
 ---
 # Deals

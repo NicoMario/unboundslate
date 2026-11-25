@@ -101,6 +101,23 @@ impl Vault {
         let (r, _) = self.write_note(&input)?;
         r.node.ok_or_else(|| CoreError::NotFound(template.to_string()))
     }
+
+    /// The body of a template with its placeholders filled, to insert into
+    /// an existing page (`/template`). A leading `# {{title}}` heading is
+    /// left out: the page already has its title.
+    pub fn template_body(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<String> {
+        let (summary, node) = self.read_node(template)?;
+        if node.frontmatter.node_type.as_str() != "template" {
+            return Err(CoreError::Invalid(format!("“{}” is not a template", summary.title)));
+        }
+        let body = node.body.trim_start();
+        let body = match body.split_once('\n') {
+            Some((first, rest)) if first.starts_with("# ") && first.contains("{{title}}") => rest.trim_start_matches('\n'),
+            None if body.starts_with("# ") && body.contains("{{title}}") => "",
+            _ => body,
+        };
+        Ok(fill(body, &placeholders(title, client, assignee, now)).trim_end().to_string() + "\n")
+    }
 }
 
 #[cfg(test)]
@@ -123,5 +140,11 @@ mod tests {
         assert!(text.contains("Wednesday 2026-11-25, 09:30"), "{text}");
         assert!(!text.contains("{{"), "{text}");
         assert!(v.create_from_template("Architecture Workshop", "x", None, None, now).is_err());
+
+        // `/template` inserts the filled body into an open page, without the title heading.
+        let body = v.template_body("Meeting note", "Kickoff", Some("Acme Corp"), None, now).unwrap();
+        assert!(body.starts_with("Wednesday 2026-11-25, 09:30 · Acme Corp\n\n## Attendees"), "{body}");
+        assert!(!body.contains("{{") && !body.contains("# Kickoff"), "{body}");
+        assert!(v.template_body("Welcome", "x", None, None, now).is_err());
     }
 }

@@ -8,7 +8,8 @@ import "katex/dist/katex.min.css";
 import { editorExtensions } from "./extensions";
 import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
-import type { NodeSummary } from "../lib/api";
+import { api, type NodeSummary } from "../lib/api";
+import { listFoldKey } from "./outline";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -21,15 +22,30 @@ interface Props {
   /** Persist the full raw text. Rejects on validation errors. */
   onSave: (raw: string) => Promise<void>;
   onState?: (state: SaveState) => void;
+  /** The page's id: folded list items are stored for it. */
+  noteId?: string;
+  title?: string;
+  client?: string | null;
+  onError?: (message: string) => void;
 }
 
 const AUTOSAVE_MS = 800;
 
-export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState }: Props) {
+export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, noteId, title, client, onError }: Props) {
   const host = useMemo(createHost, []);
   host.nodes = nodes;
   host.vaultPath = vaultPath;
   host.open = onOpen;
+  host.noteId = noteId ?? null;
+  host.title = title ?? "";
+  host.client = client ?? null;
+  host.onError = onError ?? (() => {});
+  /** Fold keys as last loaded or saved, re-applied after an external reload. */
+  const folds = useRef<string[]>([]);
+  host.onFolds = (keys) => {
+    folds.current = keys;
+    if (noteId) void api.setFolds(noteId, keys).catch(() => {});
+  };
 
   const parts = useRef(splitFrontmatter(raw));
   /** The last raw text that is on disk (loaded or saved by us). */
@@ -94,8 +110,26 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState }:
     latest.current = raw;
     host.embeds.clear();
     editor.commands.setContent(parts.current.body, { contentType: "markdown", emitUpdate: false });
+    if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }));
     force((n) => n + 1);
   }, [raw, editor, host]);
+
+  // Folded list items of this page (view state, outside the Markdown).
+  useEffect(() => {
+    if (!editor || !noteId) return;
+    let live = true;
+    api
+      .getFolds(noteId)
+      .then((keys) => {
+        if (!live || editor.isDestroyed || !keys.length) return;
+        folds.current = keys;
+        editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: keys }));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [editor, noteId]);
 
   // Save on unmount (switching documents) and on ⌘S.
   useEffect(() => {

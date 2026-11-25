@@ -9,7 +9,7 @@ import { useAnnotationLayer } from "../pdf/useAnnotationLayer";
 import { AnnotationList } from "../pdf/AnnotationList";
 import { Empty, PrimaryButton, Tabs, TextAction } from "../components/ui";
 import { DatabaseView } from "../database/DatabaseView";
-import { PageProperties } from "../components/PageProperties";
+import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 
 const TASK_TYPES = ["task", "story", "epic"];
@@ -23,7 +23,7 @@ function folderOf(path: string): string {
 // The graph is canvas + physics: load it only when it is opened.
 const GraphView = lazy(() => import("../graph/GraphView").then((m) => ({ default: m.GraphView })));
 
-type View = "pages" | "graph";
+type View = "pages" | "notebooks" | "graph";
 
 export function Knowledge() {
   const { nodes, doc, openDoc } = useSlate();
@@ -100,7 +100,7 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
   return (
     <nav aria-label="Documents" className="flex flex-col overflow-y-auto border-r border-line py-8 pr-6 pl-12">
       <div role="tablist" aria-label="Knowledge view" className="mb-6 flex gap-5">
-        {(["pages", "graph"] as const).map((v) => (
+        {(["pages", "notebooks", "graph"] as const).map((v) => (
           <button
             key={v}
             role="tab"
@@ -108,11 +108,14 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
             onClick={() => onView(v)}
             className={`transition-colors duration-150 ${view === v ? "text-bone" : "text-steel hover:text-bone"}`}
           >
-            {v === "pages" ? "Pages" : "Graph"}
+            {v === "pages" ? "Pages" : v === "notebooks" ? "Notebooks" : "Graph"}
           </button>
         ))}
       </div>
-      {groups.map(([folder, items], i) => (
+      {view === "notebooks" ? (
+        <Notebooks docs={docs} />
+      ) : (
+      groups.map(([folder, items], i) => (
         <div key={folder || "root"} className={`flex flex-col ${i ? "pt-4" : ""}`}>
           {folder && <span className="py-1 text-steel">{folder.split("/").pop()}</span>}
           {items
@@ -132,7 +135,8 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
               </button>
             ))}
         </div>
-      ))}
+      ))
+      )}
       <div className="mt-6 border-t border-line pt-3">
         {naming === null ? (
           <span className="flex flex-col items-start gap-1">
@@ -196,6 +200,139 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
   );
 }
 
+const NOTEBOOKS_OPEN = "us-notebooks-closed";
+
+/**
+ * OneNote navigation over the folder tree: top-level folders are notebooks,
+ * the folders below them sections, the notes pages. Drag a page onto a
+ * section (or notebook) to move the file there; links by path are rewritten.
+ */
+function Notebooks({ docs }: { docs: NodeSummary[] }) {
+  const { doc, openDoc, refresh, setError, pushUndo } = useSlate();
+  const [closed, setClosed] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(NOTEBOOKS_OPEN) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const [over, setOver] = useState<string | null>(null);
+  const books = useMemo(() => {
+    const m = new Map<string, Map<string, NodeSummary[]>>();
+    for (const n of docs) {
+      if (n.kind !== "markdown") continue;
+      const parts = n.path.split("/");
+      parts.pop();
+      const book = parts[0] ?? "";
+      const section = parts.slice(1).join("/");
+      const sections = m.get(book) ?? new Map<string, NodeSummary[]>();
+      sections.set(section, [...(sections.get(section) ?? []), n]);
+      m.set(book, sections);
+    }
+    return [...m.entries()]
+      .sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
+      .map(([book, sections]) => ({ book, sections: [...sections.entries()].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b))) }));
+  }, [docs]);
+  const toggle = (book: string) => {
+    const next = closed.includes(book) ? closed.filter((b) => b !== book) : [...closed, book];
+    setClosed(next);
+    try {
+      localStorage.setItem(NOTEBOOKS_OPEN, JSON.stringify(next));
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
+  const move = async (id: string, folder: string) => {
+    const page = docs.find((n) => n.id === id);
+    if (!page || folderOf(page.path) === folder) return;
+    try {
+      const r = await api.moveNote(id, folder);
+      await refresh();
+      const back = folderOf(r.from);
+      pushUndo(
+        { label: `Move ${page.title}`, undo: async () => void (await api.moveNote(id, back)) },
+        `Moved ${cleanTitle(page.title)} to ${folder || "the vault root"}${r.updated.length ? ` · ${r.updated.length} links updated` : ""}`,
+      );
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const drop = (folder: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("application/x-us-page")) return;
+      e.preventDefault();
+      setOver(folder);
+    },
+    onDragLeave: () => setOver((o) => (o === folder ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(null);
+      const id = e.dataTransfer.getData("application/x-us-page");
+      if (id) void move(id, folder);
+    },
+  });
+  const current = doc?.context.node.id;
+  return (
+    <div className="flex flex-col">
+      {books.map(({ book, sections }, i) => {
+        const open = !closed.includes(book);
+        const count = sections.reduce((a, [, p]) => a + p.length, 0);
+        return (
+          <div key={book || "root"} className={`flex flex-col ${i ? "mt-3 border-t border-line pt-3" : ""}`}>
+            <button
+              type="button"
+              onClick={() => toggle(book)}
+              aria-expanded={open}
+              {...drop(book)}
+              className={`flex items-baseline justify-between gap-3 py-1 text-left text-[17px] font-light tracking-[-0.01em] ${over === book ? "bg-graphite text-bone" : "text-bone"}`}
+            >
+              <span className="truncate">{book || "Loose pages"}</span>
+              <span className="shrink-0 font-mono text-[11px] text-dim">{count}</span>
+            </button>
+            {open &&
+              sections.map(([section, pages]) => {
+                const folder = section ? `${book}/${section}` : book;
+                return (
+                  <div key={section || "_"} className="flex flex-col">
+                    {(section || sections.length > 1) && (
+                      <span
+                        {...drop(folder)}
+                        className={`flex items-baseline justify-between gap-3 py-1 pl-3.5 text-[13px] ${over === folder ? "bg-graphite text-bone" : "text-steel"}`}
+                        title={folder}
+                      >
+                        <span className="truncate">{section ? section.split("/").join(" › ") : "Pages"}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-dim">{pages.length}</span>
+                      </span>
+                    )}
+                    {[...pages]
+                      .sort((a, b) => a.title.localeCompare(b.title))
+                      .map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("application/x-us-page", n.id);
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onClick={() => void openDoc(n.id)}
+                          aria-current={n.id === current ? "page" : undefined}
+                          title={`${n.path} · drag onto a section to move it`}
+                          className={`truncate py-1 pl-7 text-left transition-colors duration-150 hover:text-bone ${n.id === current ? "text-bone" : "text-steel"}`}
+                        >
+                          {cleanTitle(n.title)}
+                        </button>
+                      ))}
+                  </div>
+                );
+              })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // pdf.js is about 1 MB: load it only when a PDF is opened.
 const PdfViewer = lazy(() => import("../pdf/PdfViewer").then((m) => ({ default: m.PdfViewer })));
 
@@ -236,7 +373,24 @@ function startsWithTitle(body: string, title: string): boolean {
 function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
-  const [showProps, setShowProps] = useState(false);
+  const [showProps, setShowProps] = useState<boolean | null>(null);
+  const [row, setRow] = useState<RowContext | null>(null);
+  const rowKey = `${doc?.context.node.id}|${doc?.raw?.length ?? 0}|${doc?.raw?.slice(0, 400) ?? ""}`;
+  useEffect(() => {
+    const id = doc?.context.node.id;
+    if (!id || doc?.raw === null) return;
+    let live = true;
+    api
+      .databaseRow(id)
+      .then((r) => live && setRow(r))
+      .catch(() => live && setRow(null));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowKey]);
+  // A database row opens with its properties; other pages keep them folded.
+  const propsOpen = showProps ?? !!row;
   useEffect(() => {
     onWide(mode === "canvas");
     return () => onWide(false);
@@ -350,10 +504,10 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
       <div className={`flex-1 px-14 pb-16 ${titleInBody ? "pt-6" : "pt-8"}`}>
         {mode === "page" && isMarkdown && (
           <div className="mb-8 flex flex-col gap-2">
-            <TextAction muted className="self-start text-[13px]" onClick={() => setShowProps(!showProps)} aria-expanded={showProps}>
-              {showProps ? "▾" : "▸"} Properties
+            <TextAction muted className="self-start text-[13px]" onClick={() => setShowProps(!propsOpen)} aria-expanded={propsOpen}>
+              {propsOpen ? "▾" : "▸"} Properties{row ? ` · ${row.database.title}` : ""}
             </TextAction>
-            {showProps && <PageProperties node={node} frontmatter={context.frontmatter} />}
+            {propsOpen && <PageProperties node={node} frontmatter={context.frontmatter} row={row} onRowChanged={() => void api.databaseRow(node.id).then(setRow).catch(() => {})} />}
           </div>
         )}
         {mode === "database" ? (
@@ -388,6 +542,10 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
               onOpen={(r) => void openDoc(r)}
               onSave={saveFromEditor}
               onState={setSaveState}
+              noteId={node.id}
+              title={node.title}
+              client={node.client}
+              onError={setError}
             />
           </div>
         ) : (

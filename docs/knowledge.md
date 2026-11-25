@@ -65,6 +65,47 @@ Frontmatter never enters the editor; it is split off and put back unchanged. A b
 | **Related by meaning** | The right column lists up to six notes about the same thing that are not linked yet (semantic search over the note's title and opening text). Agents get the same list as `related` in `get_node_context`. |
 | **Canvas tab** | Next to Page and Markdown, every page has **Canvas**: the page's board, one frame per section with live section cards, edited in place with all canvas tools. The same data, two views. |
 
+### Columns, outlines, audio notes and notebooks (Notion and OneNote parity)
+
+**Before.** A page was one column of blocks. Lists could not fold (only callout toggles could), list items moved only by dragging the block handle, OneNote's audio notes did not exist, and the page list was a flat list of folders with no notebook → section → page structure. Moving a page meant moving the file by hand and fixing path links.
+
+**Now.**
+
+| Feature | How you use it | Stored as |
+| --- | --- | --- |
+| **Columns** | `/columns` (2) or `/3 columns`. Drag the hairline between two columns to resize them (10 % minimum, whole percents). | Pandoc / Quarto fenced divs: `:::: {.columns}`, then `::: {.column width="50%"}` … `:::` per column, closed by `::::` |
+| **Fold a list item** | The chevron left of an item with indented items, or **⌘.** with the caret in it, or `/fold`. A folded item ends in “…”. | Nothing in the file: `.unboundslate/folds.json` (see below) |
+| **Outline keys** | **Tab** / **⇧Tab** indent and outdent, **⌥↑** / **⌥↓** move the item with its children among its siblings (outside lists: the block). | Plain Markdown lists |
+| **Audio notes** | `/record` starts recording at the caret; the page shows the live time and **Stop**. While it runs, **⌘⏎** starts a new line with the time, e.g. `[00:03:12]`. Click a time to play the recording from there. | `![[assets/recording-2026-11-25-094003.m4a]]` (WebKit records AAC in `.m4a`, other engines `.webm`), timestamps as plain text |
+| **Templates in a page** | `/template` lists the vault's templates; picking one inserts its body (placeholders filled, the `# {{title}}` heading left out) at the caret. | Plain Markdown |
+| **Database calendar / timeline in a page** | `/calendar` or `/timeline` starts `![[`; pick the database and add `#Calendar` (any view name). | `![[Deals#Calendar]]` |
+| **Notebooks** | **Knowledge → Notebooks**: top-level folders are notebooks (click to fold), the folders below them sections, the notes pages. Drag a page onto a section or notebook to move it; the toast has **Undo**. | Folders and files |
+| **Database rows as pages** | A note that is a row of a database opens with **Properties · Deals** expanded: the database's properties in schema order with the table's editors (select, multi-select, date picker, checkbox, number, relation, files), formulas (ƒ) and rollups (Σ) computed and read-only, two-way relations marked ⇄. Other frontmatter keys follow. | Frontmatter of the row |
+
+```mermaid
+flowchart LR
+    rec["/record"] --> mr["MediaRecorder<br/>(webview, microphone)"]
+    mr -- "Stop: base64" --> save["save_asset_bytes"] --> asset[("assets/recording-….m4a")]
+    rec --> embed["![[assets/recording-….m4a]]<br/>inserted at the caret"]
+    stamp["⌘⏎ while recording"] --> text["[00:03:12] line"]
+    text -- click --> seek["audio.currentTime = 192<br/>(the recording above the line)"]
+```
+
+```mermaid
+flowchart LR
+    drag["Drag a page onto a section"] --> mv["move_note(ref, folder)"]
+    mv --> trash["old file → .unboundslate/trash"]
+    mv --> write["same file name and id in the new folder"]
+    mv --> links["rewrite [[path/links]], [text](../relative.md)<br/>and canvas file cards"]
+    links --> idx["reindex"]
+```
+
+**Why fenced divs for columns.** They are the one columns syntax that already exists in Markdown tooling: Pandoc and Quarto render `:::: {.columns}` as columns, every other editor shows the blocks one after the other, and agents read the columns in order. HTML `<div class="columns">` would hide the Markdown inside raw HTML for many renderers. The editor keeps the fence lines as written and rewrites a column's fence only when its width changes; the round-trip tests cover canonical, bare (`::: columns`) and empty columns.
+
+**Why fold state lives outside the file.** Folding is a view preference, like scrolling: writing it into the note (Logseq's `collapsed:: true`) would change the file and its sync history on every click, and an agent must see every item anyway. Obsidian keeps its fold state outside the note for the same reason. `.unboundslate/folds.json` maps a note id to fold keys: an item's first line, plus `#2`, `#3` … for repeated lines. If the text of a folded item is changed in another editor, that item opens again; nothing is ever lost. Agents read it with `get_page_state`.
+
+**Moving pages keeps links working.** Wikilinks by title (`[[SSO roll-out]]`) resolve wherever the file is. Path links are rewritten: `[[clients/acme-corp/rfp-review]]`, relative Markdown links in other notes and in the moved note itself, and `file` cards on canvases. The id and file name stay, the old file goes to the vault trash first, and agents can do the same with the logged and undoable `move_note` tool.
+
 **Fix found on the way.** Empty list items (`- `, `1. `, `- [ ] `) crashed the Markdown serializer of the editor, because TipTap's mark pass met a hole in the item's children. A lone `- ` was also escaped to `\-`. Both are fixed (`src/editor/schema.ts`), and the demo templates now cover them in the round-trip test.
 
 ### PDF viewer and annotation layer
@@ -112,6 +153,10 @@ sequenceDiagram
 | `knowledge_graph(client?)` | `core/knowledge.rs` | Nodes with degree and deduplicated link / embed / relation edges. |
 | `get_annotations(asset)` | `Vault::annotation_layer` | The layer of a PDF or image (empty if none). |
 | `save_annotations(layer)` | `core/knowledge.rs` | Validates and writes the layer, then runs `sync_highlight_blocks`. Returns the generated Markdown and the ids of updated notes. |
+| `move_note(reference, folder)` | `core/pages.rs` | Moves a page into a notebook section and rewrites path links (MCP `move_note`). |
+| `get_folds(note)` · `set_folds(note, keys)` | `core/pages.rs` | Folded list items of a page (MCP `get_page_state`). |
+| `template_body(template, title, client)` | `core/templates.rs` | A template's filled body for `/template`. |
+| `database_row(note)` | `core/database.rs` | The database a page is a row of, with schema and computed values (MCP `get_page_state`). |
 
 ### Files
 
@@ -136,7 +181,11 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 
 ## Watch out for
 
-- **Not yet like Notion:** columns side by side, inline database blocks without a separate database note, comments, page history and sharing. **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), audio recording, pen input on iPad.
+- **Not yet like Notion:** inline database blocks without a separate database note, comments, page history and sharing, columns nested inside columns (the editor treats a column as one level). **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), pen input on iPad, section groups as their own level (deeper folders show as `group › section`), transcription of recordings (there is no local speech model yet; nothing is sent to a cloud).
+- **Recording needs the microphone permission.** The app bundle declares `NSMicrophoneUsageDescription` (`src-tauri/Info.plist`, merged by the Tauri CLI); macOS asks once. A signed, hardened build will additionally need the `com.apple.security.device.audio-input` entitlement. MediaRecorder exists in WebKit from macOS 14.1 / Safari 14.1; on older systems `/record` says so. While a recording runs, switching pages keeps recording; **Stop** is shown in the page that holds the recording.
+- **Timestamps belong to the recording above them** (or the first one in the page). A `[00:03:12]` line without any recording in the page is plain text.
+- **Moving a page out of a database's folder** makes it stop being a row of that database, as in any folder-based source.
+- **Fold keys** follow an item through moves and edits in the editor; renaming a folded item in another editor unfolds it.
 - **Templates are plain notes.** They appear in the page list under `templates/`; renaming a placeholder in a template only affects new pages.
 
 - **No OCR yet.** Pen strokes are stored and drawn, but handwriting is not recognised. Type what a stroke says into its note; agents read that note exactly like OCR text (`ocr_text` stays reserved for the OCR pipeline). Apple Pencil works through pointer events, but nothing is tuned for pressure or palm rejection yet.
@@ -159,4 +208,11 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 - PDF.js API and examples (`getDocument`, `TextLayer`, worker, CMaps, standard fonts, WASM): https://mozilla.github.io/pdf.js/api/, https://github.com/mozilla/pdf.js/tree/master/examples
 - d3-force (simulation, link, many-body, collide): https://d3js.org/d3-force
 - Tauri v2 asset protocol and `convertFileSrc`: https://v2.tauri.app/reference/javascript/api/namespacecore/#convertfilesrc
+- Pandoc manual, fenced divs (`::: {.class}` syntax used for columns): https://pandoc.org/MANUAL.html#extension-fenced_divs
+- Quarto, multi-column layout with `:::: {.columns}` / `::: {.column width="40%"}`: https://quarto.org/docs/presentations/revealjs/#multiple-columns
+- MDN, MediaRecorder and `getUserMedia` (recording in the webview, `isTypeSupported`): https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder
+- Tauri v2, macOS application bundle: `src-tauri/Info.plist` is merged into the generated Info.plist; entitlements apply when signing: https://v2.tauri.app/distribute/macos-application-bundle/
+- Notion help, columns and synced layouts (reference for the feature): https://www.notion.com/help/columns-headings-and-dividers
+- Microsoft support, OneNote audio notes and playback from a point in the notes: https://support.microsoft.com/office/record-audio-or-video-notes-b90fa4a2-253b-47ec-99bd-c9b368268465
+- Workflowy and Logseq outliner keys (fold, indent, move) as the model for the outline keys; Logseq stores `collapsed:: true` in the file, which we chose not to do: https://docs.logseq.com/
 - No studies or YouTube videos were used.

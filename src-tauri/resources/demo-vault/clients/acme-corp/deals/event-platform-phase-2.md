@@ -6,6 +6,7 @@ client: Acme Corp
 status: Negotiation
 value: 84000
 probability: 60
+start_date: 2026-11-09
 due_date: 2026-12-18
 owner: Alex
 tags: [platform]

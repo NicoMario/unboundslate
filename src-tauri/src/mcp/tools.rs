@@ -34,7 +34,7 @@ fn args<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ToolError> {
     serde_json::from_value(v).map_err(|e| ToolError::InvalidArguments(e.to_string()))
 }
 
-pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template"];
+pub const WRITE_TOOLS: &[&str] = &["upsert_task", "quick_capture", "write_note", "link_nodes", "edit_canvas", "annotate_pdf", "undo_agent_change", "upsert_row", "create_from_template", "move_note"];
 
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
@@ -302,6 +302,27 @@ pub fn definitions() -> Value {
             "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, and the vault location. A good first call.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        // --- pages (Notion/OneNote) ---
+        {
+            "name": "get_page_state",
+            "title": "Page state",
+            "description": "For one page: the database it is a row of (schema, the row's values with formulas and rollups computed; null when none) and the list items folded in the editor (fold keys: an item's first line, `#n` for the n-th repeat). Folding is view state kept in .unboundslate/folds.json; the Markdown always has every item.",
+            "inputSchema": {"type": "object", "properties": {
+                "ref": {"type": "string", "description": "Page id, title or path"}
+            }, "required": ["ref"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "move_note",
+            "title": "Move a page to another section",
+            "description": "Move a page into another folder (a notebook section: top-level folders are notebooks, their subfolders sections). The id and file name stay; links by path ([[folder/page]], [text](../page.md)) and canvas file cards are rewritten, links by title need no change. The old file goes to the vault trash. Logged and undoable.",
+            "inputSchema": {"type": "object", "properties": {
+                "ref": {"type": "string", "description": "Page id, title or path"},
+                "folder": {"type": "string", "description": "Vault-relative folder, e.g. clients/acme-corp/meetings"},
+                "dry_run": {"type": "boolean", "default": false}
+            }, "required": ["ref", "folder"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -613,6 +634,37 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
         "undo_agent_change" => {
             let a: UndoArgs = args(arguments)?;
             Ok(json!({ "undone": vault.undo_agent_action(&a.id, a.force)? }))
+        }
+        // --- pages (Notion/OneNote) ---
+        "get_page_state" => {
+            let a: RefArgs = args(arguments)?;
+            Ok(json!({ "database_row": vault.database_row(&a.r#ref)?, "folded": vault.folds(&a.r#ref)? }))
+        }
+        "move_note" => {
+            #[derive(Deserialize)]
+            struct MoveArgs {
+                #[serde(alias = "id", alias = "path")]
+                r#ref: String,
+                folder: String,
+                #[serde(default)]
+                dry_run: bool,
+            }
+            if read_only {
+                return Err(ToolError::Failed("`move_note` is disabled: the server runs in read-only mode".into()));
+            }
+            let a: MoveArgs = args(arguments)?;
+            if a.dry_run {
+                let n = vault.index.resolve(&a.r#ref)?.ok_or_else(|| ToolError::Failed(format!("not found: {}", a.r#ref)))?;
+                let file = n.path.rsplit('/').next().unwrap_or(&n.path).to_string();
+                let folder = a.folder.trim_matches('/');
+                return Ok(json!({ "dry_run": true, "from": n.path, "to": if folder.is_empty() { file } else { format!("{folder}/{file}") } }));
+            }
+            let (r, action) = vault.agent_write("move_note", agent, || {
+                let r = vault.move_note(&a.r#ref, &a.folder)?;
+                let s = format!("Moved “{}” to {}", r.node.title, r.node.path);
+                Ok((r, s))
+            })?;
+            logged(to_value(&r)?, action)
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }

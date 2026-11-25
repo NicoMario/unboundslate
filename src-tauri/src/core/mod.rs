@@ -18,6 +18,10 @@ pub mod demo;
 pub mod embedding;
 pub mod error;
 pub mod formula;
+// --- fidelity ---
+pub mod frontmatter;
+#[cfg(test)]
+mod fidelity_tests;
 pub mod github;
 pub mod import;
 pub mod index;

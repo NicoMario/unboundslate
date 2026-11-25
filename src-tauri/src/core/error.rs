@@ -18,6 +18,10 @@ pub enum CoreError {
     Invalid(String),
     #[error("path escapes the vault: {0}")]
     PathEscape(String),
+    // --- fidelity ---
+    /// A reference matches several notes; nothing was picked.
+    #[error("ambiguous reference `{reference}`: {} notes match ({}); use the path", candidates.len(), candidates.join(", "))]
+    Ambiguous { reference: String, candidates: Vec<String> },
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;

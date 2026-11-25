@@ -43,6 +43,17 @@ pub const ASSET_EXTENSIONS: &[(&str, &str)] = &[
     ("wav", "audio"),
     ("ogg", "audio"),
     ("webm", "audio"),
+    // --- fidelity --- the rest of Obsidian's accepted file formats, so links to them resolve
+    ("avif", "image"),
+    ("bmp", "image"),
+    ("flac", "audio"),
+    ("3gp", "audio"),
+    ("mp4", "video"),
+    ("mov", "video"),
+    ("mkv", "video"),
+    ("ogv", "video"),
+    ("canvas", "file"),
+    ("base", "file"),
 ];
 
 pub fn asset_type(path: &Path) -> Option<&'static str> {
@@ -373,8 +384,21 @@ impl Vault {
             e.depth() == 0 || !self.is_ignored(e.path())
         });
         // Markdown first, canvases second (cards resolve titles), sidecars last.
-        let mut files: Vec<(FileKind, PathBuf)> = walker
-            .filter_map(Result::ok)
+        let entries: Vec<walkdir::DirEntry> = walker.filter_map(Result::ok).collect();
+        // --- fidelity --- Markdown that is not a regular file is reported, not silently skipped.
+        self.index.clear_problems("skipped")?;
+        for e in entries.iter().filter(|e| !e.file_type().is_file() && classify(e.path()) == FileKind::Markdown) {
+            let why = if e.path_is_symlink() {
+                "symbolic link: not followed (open the target folder as its own vault, or copy the file)"
+            } else {
+                "not a regular file (e.g. a named pipe): skipped"
+            };
+            if let Ok(rel) = self.rel_path(e.path()) {
+                self.index.set_problems(&rel, "skipped", &[why.to_string()])?;
+            }
+        }
+        let mut files: Vec<(FileKind, PathBuf)> = entries
+            .into_iter()
             .filter(|e| e.file_type().is_file())
             .map(|e| (classify(e.path()), e.into_path()))
             .filter(|(k, _)| *k != FileKind::Other)
@@ -518,9 +542,19 @@ impl Vault {
                 }
             }
         }
-        let text = std::fs::read_to_string(abs)?;
+        // --- fidelity --- non-UTF-8 Markdown is indexed (lossily) and reported, never rewritten
+        let (text, lossy) = if kind == FileKind::Markdown {
+            let bytes = std::fs::read(abs)?;
+            match String::from_utf8(bytes) {
+                Ok(t) => (t, false),
+                Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
+            }
+        } else {
+            (std::fs::read_to_string(abs)?, false)
+        };
         let hash = content_hash(&text);
-        if kind != FileKind::AnnotationLayer && stored_hash(&self.index)?.as_deref() == Some(hash.as_str()) {
+        let known_hash = stored_hash(&self.index)?;
+        if kind != FileKind::AnnotationLayer && known_hash.as_deref() == Some(hash.as_str()) {
             if let Some((mtime, size)) = stamp {
                 self.index.set_file_state(&rel, mtime, size)?;
             }
@@ -528,14 +562,20 @@ impl Vault {
         }
         let (id, node_type) = match kind {
             FileKind::Markdown => {
-                let stem = abs
-                    .file_name()
-                    .map(|n| n.to_string_lossy().trim_end_matches(".md").trim_end_matches(".markdown").to_string())
-                    .unwrap_or_default();
-                let node = markdown::parse_node(&text, &stem)?;
+                // --- fidelity --- lenient parse, path-derived ids, ids kept across moves
+                let parsed = markdown::parse_note(&text, &rel);
+                let mut node = parsed.node;
+                if !parsed.explicit_id && known_hash.is_none() {
+                    if let Some(id) = self.moved_id(&rel, &hash)? {
+                        node.frontmatter.id = id;
+                    }
+                }
                 // --- work (Trello/Jira) --- what the automation rules compare against
-                let before = if emit { self.index.resolve(&rel)?.filter(|b| b.path == rel).or(self.index.get_summary(&node.frontmatter.id)?) } else { None };
+                let before = if emit { self.index.get_summary_by_path(&rel)?.or(self.index.get_summary(&node.frontmatter.id)?) } else { None };
                 let id = self.index.upsert_markdown(&rel, &node, &hash)?;
+                self.index.set_problems(&rel, "frontmatter", &parsed.problems)?;
+                let encoding = if lossy { vec!["not valid UTF-8: indexed with replacement characters; read-only in UnboundSlate".to_string()] } else { vec![] };
+                self.index.set_problems(&rel, "encoding", &encoding)?;
                 if emit {
                     self.observe_indexed(before.as_ref(), &id, &node);
                 }
@@ -725,11 +765,58 @@ impl Vault {
         self.index_file(&dest)
     }
 
-    /// Serialize and write a node, then index it. Returns the indexed id.
+    /// Write a node, then index it. Returns the indexed id.
+    ///
+    /// --- fidelity --- An existing file changes only where the node differs
+    /// (see [`markdown::render_node`]); an unchanged node writes nothing.
+    /// Files that are not valid UTF-8 are never rewritten.
     pub fn write_node(&self, rel: &str, node: &Node) -> CoreResult<String> {
-        let text = markdown::serialize_node(node)?;
+        let original = self.current_text(rel)?;
+        let text = markdown::render_node(original.as_deref(), node, rel)?.text;
+        if original.as_deref() == Some(text.as_str()) {
+            let id = self.index.get_summary_by_path(rel)?.map(|s| s.id);
+            return Ok(id.unwrap_or_else(|| node.frontmatter.id.clone()));
+        }
         let abs = self.write_file(rel, &text)?;
         Ok(self.index_file(&abs)?.unwrap_or_else(|| node.frontmatter.id.clone()))
+    }
+
+    // --- fidelity ---
+    /// Current text of a vault file (None when it does not exist). Refuses
+    /// files that are not valid UTF-8, so they are never rewritten lossily.
+    pub fn current_text(&self, rel: &str) -> CoreResult<Option<String>> {
+        let abs = self.abs_path(rel)?;
+        match std::fs::read(&abs) {
+            Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
+                CoreError::Invalid(format!("`{rel}` is not valid UTF-8 text; UnboundSlate does not rewrite it"))
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// The id a new, id-less note at `rel` takes over from a moved file:
+    /// exactly one note with the same content that is gone from its path,
+    /// and that kept either its file name (moved) or its folder (renamed).
+    fn moved_id(&self, rel: &str, hash: &str) -> CoreResult<Option<String>> {
+        let dir = |p: &str| p.rsplit_once('/').map(|(d, _)| markdown::link_key(d)).unwrap_or_default();
+        let name = |p: &str| markdown::link_key(&markdown::note_stem(p));
+        let gone: Vec<(String, String, bool)> = self
+            .index
+            .moved_id_candidates(hash)?
+            .into_iter()
+            .filter(|(_, p, _)| p != rel && !self.root.join(p).exists())
+            .filter(|(_, p, _)| name(p) == name(rel) || dir(p) == dir(rel))
+            .collect();
+        if gone.len() != 1 {
+            return Ok(None);
+        }
+        let (id, path, indexed) = gone.into_iter().next().expect("one candidate");
+        if indexed {
+            self.index.remove_path(&path)?;
+        }
+        self.index.forget_removal(&id)?;
+        Ok(Some(id))
     }
 
     pub fn read_node(&self, reference: &str) -> CoreResult<(NodeSummary, Node)> {
@@ -740,10 +827,11 @@ impl Vault {
         if summary.kind != "markdown" {
             return Err(CoreError::Invalid(format!("`{}` is a {}, not a Markdown node", summary.title, summary.kind)));
         }
-        let abs = self.abs_path(&summary.path)?;
-        let text = std::fs::read_to_string(abs)?;
-        let fallback = summary.title.clone();
-        Ok((summary, markdown::parse_node(&text, &fallback)?))
+        // --- fidelity --- same lenient reading as the index; the id is the indexed one
+        let text = self.current_text(&summary.path)?.ok_or_else(|| CoreError::NotFound(summary.path.clone()))?;
+        let mut node = markdown::parse_note(&text, &summary.path).node;
+        node.frontmatter.id = summary.id.clone();
+        Ok((summary, node))
     }
 
     /// A free vault-relative path for a new file in `folder` named after `title`.
@@ -868,12 +956,13 @@ impl Vault {
     }
 
     /// Resolve `![[Note#^block]]` and `![[Note#Heading]]` transclusions.
-    pub(crate) fn transclusions(&self, body: &str) -> Vec<Transclusion> {
+    pub(crate) fn transclusions(&self, body: &str, source_path: &str) -> Vec<Transclusion> {
         markdown::extract_wikilinks(body)
             .into_iter()
             .filter(|l| l.embed)
             .map(|l| {
-                let target = self.index.resolve(&l.target).ok().flatten();
+                // --- fidelity --- Obsidian's pick for links (same folder first), never an error
+                let target = self.index.resolve_link(&l.target, source_path).ok().flatten();
                 let content = target.as_ref().and_then(|t| {
                     if let Some(b) = &l.block_id {
                         self.index.block(&t.id, b).ok().flatten()
@@ -918,7 +1007,7 @@ impl Vault {
             frontmatter: self.index.frontmatter_json(&node.id)?.unwrap_or(serde_json::Value::Null),
             outgoing: self.index.outgoing(&node.id)?,
             backlinks: self.index.backlinks(&node.id)?,
-            transclusions: if node.kind == "markdown" { self.transclusions(&body) } else { vec![] },
+            transclusions: if node.kind == "markdown" { self.transclusions(&body, &node.path) } else { vec![] },
             unlinked_mentions: self.index.unlinked_mentions(&node.id)?,
             open_blockers: self.index.open_blockers(&node.id)?,
             related: if include_related { self.related(&node, &body, 6) } else { vec![] },

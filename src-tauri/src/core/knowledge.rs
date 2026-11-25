@@ -109,7 +109,7 @@ impl Vault {
         if inner.is_empty() || inner.contains('\n') || inner.contains("]]") {
             return Err(CoreError::Invalid(format!("embed `{inner}`")));
         }
-        self.transclusions(&format!("![[{inner}]]"))
+        self.transclusions(&format!("![[{inner}]]"), "")
             .pop()
             .ok_or_else(|| CoreError::Invalid(format!("embed `{inner}`")))
     }

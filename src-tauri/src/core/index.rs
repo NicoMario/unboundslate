@@ -29,13 +29,15 @@ use super::markdown;
 use super::node::Node;
 use super::vecindex::{self, VecCache};
 
-// --- performance --- v3: bodies in their own table, reversed paths for the
+// --- fidelity --- 3: NFC/case-insensitive match keys, display titles, index problems.
+// --- performance --- 4: bodies in their own table, reversed match paths for the
 // suffix link rule, file mtime/size for the warm-start fast path, passage
 // signatures for semantic search.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const TABLES: &[&str] = &[
-    "nodes", "nodes_fts", "links", "blocks", "checkboxes", "canvases", "annotation_layers", "embeddings", "chunks", "bodies", "chunk_sig",
+    "nodes", "nodes_fts", "links", "blocks", "checkboxes", "canvases", "annotation_layers", "embeddings", "chunks", "bodies", "chunk_sig", "index_problems",
+    "recent_removals",
 ];
 
 const SCHEMA: &str = r#"
@@ -43,7 +45,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nodes (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
-    rpath TEXT NOT NULL,           -- path reversed (indexed suffix lookups)
+    rkey_path TEXT NOT NULL,       -- key_path reversed (indexed suffix lookups)
     stem TEXT NOT NULL,
     kind TEXT NOT NULL,            -- markdown | canvas | asset
     title TEXT NOT NULL,
@@ -61,11 +63,38 @@ CREATE TABLE IF NOT EXISTS nodes (
     content_hash TEXT NOT NULL,
     file_mtime INTEGER,
     file_size INTEGER,
-    indexed_at TEXT NOT NULL
+    indexed_at TEXT NOT NULL,
+    -- --- fidelity --- match keys (NFC, lowercase, without .md): Obsidian rules
+    key_path TEXT NOT NULL DEFAULT '',
+    key_stem TEXT NOT NULL DEFAULT '',
+    key_dir TEXT NOT NULL DEFAULT '',
+    key_title TEXT NOT NULL DEFAULT '',
+    display_title TEXT NOT NULL DEFAULT '',
+    key_display TEXT NOT NULL DEFAULT '',
+    display_dups INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS nodes_key_path ON nodes(key_path);
+CREATE INDEX IF NOT EXISTS nodes_key_stem ON nodes(key_stem);
+CREATE INDEX IF NOT EXISTS nodes_key_title ON nodes(key_title);
+CREATE INDEX IF NOT EXISTS nodes_key_display ON nodes(key_display);
+CREATE INDEX IF NOT EXISTS nodes_hash ON nodes(content_hash);
+-- What could not be read (or was skipped) per file, for the UI and agents.
+CREATE TABLE IF NOT EXISTS index_problems (
+    path TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- frontmatter | encoding | skipped
+    message TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS index_problems_path ON index_problems(path);
+-- Ids of recently removed notes, so a moved file keeps its id.
+CREATE TABLE IF NOT EXISTS recent_removals (
+    content_hash TEXT NOT NULL,
+    id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    removed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS nodes_title ON nodes(lower(title));
 CREATE INDEX IF NOT EXISTS nodes_stem ON nodes(lower(stem));
-CREATE INDEX IF NOT EXISTS nodes_rpath ON nodes(rpath);
+CREATE INDEX IF NOT EXISTS nodes_rkey_path ON nodes(rkey_path);
 CREATE INDEX IF NOT EXISTS nodes_client ON nodes(client);
 CREATE INDEX IF NOT EXISTS nodes_type ON nodes(node_type);
 CREATE INDEX IF NOT EXISTS nodes_kind ON nodes(kind);
@@ -82,11 +111,13 @@ CREATE TABLE IF NOT EXISTS links (
     block_id TEXT,
     alias TEXT,
     kind TEXT NOT NULL,            -- link | embed | relation:<type>
-    line INTEGER
+    line INTEGER,
+    key_target TEXT NOT NULL DEFAULT '',     -- --- fidelity ---
+    key_source_dir TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS links_source ON links(source_id);
 CREATE INDEX IF NOT EXISTS links_target_id ON links(target_id);
-CREATE INDEX IF NOT EXISTS links_target_lower ON links(lower(target));
+CREATE INDEX IF NOT EXISTS links_key_target ON links(key_target);
 CREATE TABLE IF NOT EXISTS blocks (
     node_id TEXT NOT NULL,
     block_id TEXT NOT NULL,
@@ -150,6 +181,12 @@ pub struct NodeSummary {
     pub gcal_event_id: Option<String>,
     pub github_issue_url: Option<String>,
     pub tags: Vec<String>,
+    /// --- fidelity --- Title to show: frontmatter title, else first H1, else file name.
+    #[serde(default)]
+    pub display_title: String,
+    /// `display_title`, plus the folder when other notes show the same title.
+    #[serde(default)]
+    pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -210,6 +247,18 @@ pub struct IndexStats {
     pub links: u32,
     pub unresolved_links: u32,
     pub annotation_layers: u32,
+    /// --- fidelity --- Files with reading problems (see `Index::problems`).
+    #[serde(default)]
+    pub index_problems: u32,
+}
+
+/// --- fidelity --- Something about a file that could not be read as-is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexProblem {
+    pub path: String,
+    /// `frontmatter`, `encoding` or `skipped`.
+    pub kind: String,
+    pub message: String,
 }
 
 /// How far the semantic index is (the neural model embeds in the background).
@@ -380,7 +429,9 @@ fn register_sqlite_vec() {
 }
 
 const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
-     due_date, duration_minutes, gcal_event_id, github_issue_url, tags";
+     due_date, duration_minutes, gcal_event_id, github_issue_url, tags, display_title, display_dups";
+/// --- fidelity --- Number of columns in [`SUMMARY_COLS`]; extra selected columns follow.
+const SUMMARY_N: usize = 16;
 
 fn summary_cols(alias: &str) -> String {
     SUMMARY_COLS.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
@@ -388,9 +439,20 @@ fn summary_cols(alias: &str) -> String {
 
 fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     let tags: String = row.get(13)?;
+    // --- fidelity --- display title and a folder hint for identical titles
+    let path: String = row.get(1)?;
+    let title: String = row.get(3)?;
+    let display: String = row.get(14)?;
+    let display = if display.is_empty() { title } else { display };
+    let dups: i64 = row.get(15)?;
+    let label = match path.rsplit_once('/') {
+        Some((folder, _)) if dups > 1 => format!("{display} ({folder})"),
+        None if dups > 1 => format!("{display} (vault root)"),
+        _ => display.clone(),
+    };
     Ok(NodeSummary {
         id: row.get(0)?,
-        path: row.get(1)?,
+        path,
         kind: row.get(2)?,
         title: row.get(3)?,
         node_type: row.get(4)?,
@@ -403,6 +465,8 @@ fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
         gcal_event_id: row.get(11)?,
         github_issue_url: row.get(12)?,
         tags: serde_json::from_str(&tags).unwrap_or_default(),
+        display_title: display,
+        label,
         snippet: None,
         score: None,
     })
@@ -484,12 +548,20 @@ fn reversed(s: &str) -> String {
     s.chars().rev().collect()
 }
 
-/// Case folding of the stem and title link rules. It mirrors SQLite's
-/// built-in `lower()` (ASCII only) so the incremental SQL lookups and the
-/// in-memory full resolution give identical targets. Unicode-aware
-/// matching (NFC, `Ü`/`ü`) belongs here and in the two `lower()` lookups.
+/// The Obsidian match key (NFC, lowercase, without `.md`), shared with the
+/// `key_*` columns and the `slate_key()` SQL function.
 fn link_key(s: &str) -> String {
-    s.to_ascii_lowercase()
+    markdown::link_key(s)
+}
+
+/// --- fidelity --- `slate_key(text)`: the Obsidian match key (NFC, lowercase).
+fn register_slate_key(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "slate_key",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(markdown::link_key(&ctx.get::<Option<String>>(0)?.unwrap_or_default())),
+    )
 }
 
 fn is_interrupt(e: &rusqlite::Error) -> bool {
@@ -501,24 +573,6 @@ fn budget_error(e: rusqlite::Error) -> CoreError {
         CoreError::Invalid(format!("the search was stopped after {} s; use fewer or more specific words", QUERY_BUDGET.as_secs_f32()))
     } else {
         e.into()
-    }
-}
-
-/// Best (shortest path, then first indexed) candidate per key.
-#[derive(Clone, Copy)]
-struct Best<'a> {
-    len: usize,
-    rowid: i64,
-    id: &'a str,
-}
-
-fn keep_best<'a>(map: &mut HashMap<String, Best<'a>>, key: String, cand: Best<'a>) {
-    match map.get_mut(&key) {
-        Some(b) if (b.len, b.rowid) <= (cand.len, cand.rowid) => {}
-        Some(b) => *b = cand,
-        None => {
-            map.insert(key, cand);
-        }
     }
 }
 
@@ -539,6 +593,7 @@ impl Index {
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
             )?;
             r.pragma_update(None, "mmap_size", 268_435_456i64)?;
+            register_slate_key(&r)?;
             r.set_prepared_statement_cache_capacity(64);
             let deadline = Arc::new(AtomicU64::new(0));
             let d = deadline.clone();
@@ -560,6 +615,7 @@ impl Index {
     }
 
     fn init(conn: Connection) -> CoreResult<Self> {
+        register_slate_key(&conn)?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
         let version: Option<String> = conn
             .query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0))
@@ -926,14 +982,98 @@ impl Index {
 
     /// Remove the rows of whatever is stored at `path`; returns its old id.
     fn remove_path_rows(&self, conn: &Connection, path: &str) -> CoreResult<Option<String>> {
-        let old: Option<(String, i64)> = conn
-            .prepare_cached("SELECT id, rowid FROM nodes WHERE path = ?1")?
-            .query_row([path], |r| Ok((r.get(0)?, r.get(1)?)))
+        let old: Option<(String, i64, String)> = conn
+            .prepare_cached("SELECT id, rowid, key_display FROM nodes WHERE path = ?1")?
+            .query_row([path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        if let Some((id, rowid)) = &old {
+        if let Some((id, rowid, key_display)) = &old {
             self.delete_node_rows(conn, id, *rowid)?;
+            Self::refresh_dups(conn, key_display)?; // --- fidelity ---
         }
-        Ok(old.map(|(id, _)| id))
+        conn.prepare_cached("DELETE FROM index_problems WHERE path = ?1 AND kind != 'skipped'")?.execute([path])?;
+        Ok(old.map(|(id, _, _)| id))
+    }
+
+    // --- fidelity --- match keys, display titles and duplicate counts
+
+    /// Store the Obsidian match keys of a node (its links get theirs when inserted).
+    fn set_keys(conn: &Connection, id: &str, path: &str, title: &str, display: &str) -> CoreResult<()> {
+        let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let key_display = link_key(display);
+        let key_path = link_key(path);
+        conn.prepare_cached(
+            "UPDATE nodes SET key_path = ?2, key_stem = ?3, key_dir = ?4, key_title = ?5, display_title = ?6, key_display = ?7, \
+             rkey_path = ?8 WHERE id = ?1",
+        )?
+        .execute(params![id, key_path, link_key(&file_stem(path)), link_key(dir), link_key(title), display, key_display, reversed(&key_path)])?;
+        Self::refresh_dups(conn, &key_display)
+    }
+
+    fn refresh_dups(conn: &Connection, key_display: &str) -> CoreResult<()> {
+        conn.prepare_cached(
+            "UPDATE nodes SET display_dups = (SELECT COUNT(*) FROM nodes d WHERE d.key_display = ?1) WHERE key_display = ?1",
+        )?
+        .execute([key_display])?;
+        Ok(())
+    }
+
+    /// Replace the problems of `kind` recorded for `path`.
+    pub fn set_problems(&self, path: &str, kind: &str, messages: &[String]) -> CoreResult<()> {
+        let conn = self.write();
+        conn.prepare_cached("DELETE FROM index_problems WHERE path = ?1 AND kind = ?2")?.execute([path, kind])?;
+        for m in messages {
+            conn.prepare_cached("INSERT INTO index_problems (path, kind, message) VALUES (?1, ?2, ?3)")?.execute([path, kind, m])?;
+        }
+        Ok(())
+    }
+
+    /// Forget every problem of `kind` (before a scan records them again).
+    pub fn clear_problems(&self, kind: &str) -> CoreResult<()> {
+        self.write().execute("DELETE FROM index_problems WHERE kind = ?1", [kind])?;
+        Ok(())
+    }
+
+    /// Everything that could not be read as-is: unreadable frontmatter,
+    /// non-UTF-8 text, skipped symlinks and special files.
+    pub fn problems(&self) -> CoreResult<Vec<IndexProblem>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT path, kind, message FROM index_problems ORDER BY path, kind, rowid")?;
+        let rows = stmt.query_map([], |r| Ok(IndexProblem { path: r.get(0)?, kind: r.get(1)?, message: r.get(2)? }))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn problems_for(&self, path: &str) -> CoreResult<Vec<IndexProblem>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached("SELECT path, kind, message FROM index_problems WHERE path = ?1 ORDER BY kind, rowid")?;
+        let rows = stmt.query_map([path], |r| Ok(IndexProblem { path: r.get(0)?, kind: r.get(1)?, message: r.get(2)? }))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Ids a moved note may keep: notes with the same content that are no
+    /// longer at their path (`(id, path, still_indexed)`), newest removal first.
+    pub fn moved_id_candidates(&self, hash: &str) -> CoreResult<Vec<(String, String, bool)>> {
+        let conn = self.write();
+        conn.prepare_cached("DELETE FROM recent_removals WHERE removed_at < datetime('now', '-1 day')")?.execute([])?;
+        let mut out: Vec<(String, String, bool)> = Vec::new();
+        let mut stmt = conn.prepare_cached("SELECT id, path FROM nodes WHERE content_hash = ?1 AND kind = 'markdown'")?;
+        for row in stmt.query_map([hash], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, path) = row?;
+            out.push((id, path, true));
+        }
+        let mut stmt = conn.prepare_cached("SELECT id, path FROM recent_removals WHERE content_hash = ?1 ORDER BY removed_at DESC, rowid DESC")?;
+        for row in stmt.query_map([hash], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, path) = row?;
+            if !out.iter().any(|(i, _, _)| *i == id) {
+                out.push((id, path, false));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The id was taken over by a moved file: it is no longer a removal.
+    pub fn forget_removal(&self, id: &str) -> CoreResult<()> {
+        self.write().execute("DELETE FROM recent_removals WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -957,14 +1097,14 @@ impl Index {
         hash: &str,
     ) -> CoreResult<i64> {
         conn.prepare_cached(
-            "INSERT INTO nodes (id, path, rpath, stem, kind, title, node_type, client, project, status, priority_score, \
+            "INSERT INTO nodes (id, path, rkey_path, stem, kind, title, node_type, client, project, status, priority_score, \
              due_date, duration_minutes, gcal_event_id, github_issue_url, tags, frontmatter, content_hash, indexed_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, datetime('now'))",
         )?
         .execute(params![
             id,
             path,
-            reversed(path),
+            reversed(&link_key(path)),
             file_stem(path),
             kind,
             title,
@@ -1003,7 +1143,10 @@ impl Index {
         let tags_json = serde_json::to_string(&tags)?;
         let fm_json = serde_json::to_string(fm)?;
         let plain = markdown::plain_text(&node.body);
-        let links = markdown::extract_wikilinks(&node.body);
+        // --- fidelity --- wikilinks, embeds and Markdown links; `./`/`../` targets are vault paths
+        let links = markdown::extract_links(&node.body);
+        let key_dir = link_key(path.rsplit_once('/').map(|(d, _)| d).unwrap_or(""));
+        let display = markdown::display_title(&fm.title, &file_stem(path), &node.body);
         let blocks = markdown::extract_blocks(&node.body);
         let checkboxes = markdown::extract_checkboxes(&node.body);
         self.write_tx(|tx| {
@@ -1031,22 +1174,27 @@ impl Index {
             Self::insert_body_and_fts(tx, rowid, &id, &node.body, &fm.title, &plain, &tags.join(" "), fm.client.as_deref().unwrap_or_default())?;
             {
                 let mut ins = tx.prepare_cached(
-                    "INSERT INTO links (source_id, target, heading, block_id, alias, kind, line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "INSERT INTO links (source_id, target, heading, block_id, alias, kind, line, key_target, key_source_dir) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 )?;
                 for link in &links {
+                    let target = markdown::resolve_relative(path, &link.target);
                     ins.execute(params![
                         id,
-                        link.target,
+                        target,
                         link.heading,
                         link.block_id,
                         link.alias,
                         if link.embed { "embed" } else { "link" },
-                        link.line as i64
+                        link.line as i64,
+                        link_key(&target),
+                        key_dir
                     ])?;
                 }
-                let mut rel = tx.prepare_cached("INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, ?3)")?;
+                let mut rel = tx.prepare_cached("INSERT INTO links (source_id, target, kind, key_target, key_source_dir) VALUES (?1, ?2, ?3, ?4, ?5)")?;
                 for r in &fm.relations {
-                    rel.execute(params![id, r.target_name(), format!("relation:{}", r.kind)])?;
+                    let t = r.target_name();
+                    rel.execute(params![id, t, format!("relation:{}", r.kind), link_key(&t), key_dir])?;
                 }
                 let mut blk = tx.prepare_cached("INSERT OR REPLACE INTO blocks (node_id, block_id, text, line) VALUES (?1, ?2, ?3, ?4)")?;
                 for block in &blocks {
@@ -1057,6 +1205,7 @@ impl Index {
                     cbx.execute(params![id, cb.line as i64, cb.text, cb.done])?;
                 }
             }
+            Self::set_keys(tx, &id, path, &fm.title, &display)?; // --- fidelity ---
             self.insert_chunks(tx, &id, &fm.title, &plain)?;
             self.after_node_change(tx, Some(&id), old.as_deref())?;
             Ok(id)
@@ -1103,16 +1252,18 @@ impl Index {
             tx.prepare_cached("INSERT INTO canvases (node_id, canvas, topology, mermaid) VALUES (?1, ?2, ?3, ?4)")?
                 .execute(params![id, canvas_json, topo_json, topo.mermaid])?;
             {
-                let mut ins = tx.prepare_cached("INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, ?3)")?;
+                let key_dir = link_key(path.rsplit_once('/').map(|(d, _)| d).unwrap_or(""));
+                let mut ins = tx.prepare_cached("INSERT INTO links (source_id, target, kind, key_target, key_source_dir) VALUES (?1, ?2, ?3, ?4, ?5)")?;
                 for n in &canvas.nodes {
                     if let Some(r) = &n.node_ref {
-                        ins.execute(params![id, r, "canvas_card"])?;
+                        ins.execute(params![id, r, "canvas_card", link_key(r), key_dir])?;
                     }
                     if let Some(f) = &n.file {
-                        ins.execute(params![id, f, "canvas_file"])?;
+                        ins.execute(params![id, f, "canvas_file", link_key(f), key_dir])?;
                     }
                 }
             }
+            Self::set_keys(tx, &id, path, &title, &title)?; // --- fidelity ---
             self.insert_chunks(tx, &id, &title, &text)?;
             self.after_node_change(tx, Some(&id), old.as_deref())?;
             Ok(id)
@@ -1129,6 +1280,7 @@ impl Index {
                 tx, &id, path, "asset", &title, node_type, None, None, None, None, None, None, None, None, "[]", "{}", hash,
             )?;
             Self::insert_body_and_fts(tx, rowid, &id, text, &title, text, "", "")?;
+            Self::set_keys(tx, &id, path, &title, &title)?; // --- fidelity ---
             self.insert_chunks(tx, &id, &title, text)?;
             self.after_node_change(tx, Some(&id), old.as_deref())?;
             Ok(id)
@@ -1164,6 +1316,13 @@ impl Index {
     /// Remove whatever is indexed for `path` (file deleted or renamed).
     pub fn remove_path(&self, path: &str) -> CoreResult<()> {
         self.write_tx(|tx| {
+            // --- fidelity --- a move shows up as remove + create: keep the id for the new path
+            tx.execute(
+                "INSERT INTO recent_removals (content_hash, id, path, removed_at) \
+                 SELECT content_hash, id, path, datetime('now') FROM nodes WHERE path = ?1 AND kind = 'markdown'",
+                [path],
+            )?;
+            tx.execute("DELETE FROM index_problems WHERE path = ?1", [path])?;
             let old = self.remove_path_rows(tx, path)?;
             tx.execute("DELETE FROM annotation_layers WHERE asset_path = ?1", [path])?;
             if old.is_some() {
@@ -1173,62 +1332,70 @@ impl Index {
         })
     }
 
-    // --- performance --- link resolution.
+    // --- performance --- link resolution, per changed file instead of per vault.
     //
-    // Rules (first match wins), the same as Obsidian uses for `[[links]]`:
-    // 1. exact id; 2. exact path, path + `.md`, path + `.canvas.json`;
-    // 3. path suffix after a `/` (`[[b/c.md]]` → `x/b/c.md`); 4. file stem,
-    // case-insensitive; 5. title, case-insensitive. Rules 3–5 prefer the
-    // shortest path, then the node indexed first.
+    // Rules (first match wins), as Obsidian resolves links (--- fidelity ---):
+    // `[[#Heading]]` is the note itself; 1. exact id; 2. full path (match key);
+    // 3. path suffix after a `/` (`[[folder/note]]`); 4. file name; 5. title.
+    // Names match by NFC, case-insensitive key (`key_*` columns). Rules 3–5
+    // prefer a note in the linking note's folder, then the shortest path,
+    // then the smaller id; rule 2 the shortest path, then the smaller id.
 
-    /// Resolve one link target with indexed lookups.
-    fn resolve_target(conn: &Connection, target: &str) -> CoreResult<Option<String>> {
-        let one = |sql: &str, p: &dyn rusqlite::ToSql| -> CoreResult<Option<String>> {
-            Ok(conn.prepare_cached(sql)?.query_row([p], |r| r.get(0)).optional()?)
-        };
-        if let Some(id) = one("SELECT id FROM nodes WHERE id = ?1", &target)? {
+    /// Resolve one link with indexed lookups.
+    fn resolve_target(conn: &Connection, target: &str, key_target: &str, key_source_dir: &str) -> CoreResult<Option<String>> {
+        if let Some(id) =
+            conn.prepare_cached("SELECT id FROM nodes WHERE id = ?1")?.query_row([target], |r| r.get::<_, String>(0)).optional()?
+        {
             return Ok(Some(id));
         }
-        for p in [target.to_string(), format!("{target}.md"), format!("{target}.canvas.json")] {
-            if let Some(id) = one("SELECT id FROM nodes WHERE path = ?1", &p)? {
+        let min = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> CoreResult<Option<String>> {
+            Ok(conn.prepare_cached(sql)?.query_row(p, |r| r.get::<_, Option<String>>(0))?)
+        };
+        if let Some(id) = min(
+            "SELECT substr(MIN(printf('%09d', length(path)) || id), 10) FROM nodes WHERE key_path IN (?1, ?1 || '.canvas.json')",
+            &[&key_target],
+        )? {
+            return Ok(Some(id));
+        }
+        if key_target.contains('/') {
+            let lo = reversed(&format!("/{key_target}"));
+            let hi = format!("{lo}\u{10FFFF}");
+            if let Some(id) = min(
+                "SELECT substr(MIN((key_dir != ?3) || printf('%09d', length(path)) || id), 11) FROM nodes \
+                 WHERE rkey_path >= ?1 AND rkey_path < ?2 AND substr(rkey_path, 1, length(?1)) = ?1",
+                &[&lo, &hi, &key_source_dir],
+            )? {
                 return Ok(Some(id));
             }
         }
-        let lo = reversed(&format!("/{target}"));
-        let hi = format!("{lo}\u{10FFFF}");
-        let suffix: Option<String> = conn
-            .prepare_cached(
-                "SELECT id FROM nodes WHERE rpath >= ?1 AND rpath < ?2 AND substr(rpath, 1, length(?1)) = ?1 \
-                 ORDER BY length(path), rowid LIMIT 1",
-            )?
-            .query_row(params![lo, hi], |r| r.get(0))
-            .optional()?;
-        if suffix.is_some() {
-            return Ok(suffix);
-        }
-        if let Some(id) = one("SELECT id FROM nodes WHERE lower(stem) = lower(?1) ORDER BY length(path), rowid LIMIT 1", &target)? {
+        if let Some(id) = min(
+            "SELECT substr(MIN((key_dir != ?2) || printf('%09d', length(path)) || id), 11) FROM nodes WHERE key_stem = ?1",
+            &[&key_target, &key_source_dir],
+        )? {
             return Ok(Some(id));
         }
-        one("SELECT id FROM nodes WHERE lower(title) = lower(?1) ORDER BY length(path), rowid LIMIT 1", &target)
+        min(
+            "SELECT substr(MIN((key_dir != ?2) || printf('%09d', length(path)) || id), 11) FROM nodes WHERE key_title = ?1",
+            &[&key_target, &key_source_dir],
+        )
     }
 
-    /// Every lowered link target that could resolve to the node `id`.
+    /// Every link key (`links.key_target`) that could resolve to the node `id`.
     fn candidate_keys(conn: &Connection, id: &str) -> CoreResult<Vec<String>> {
         let row: Option<(String, String, String)> = conn
-            .prepare_cached("SELECT path, stem, title FROM nodes WHERE id = ?1")?
+            .prepare_cached("SELECT key_path, key_stem, key_title FROM nodes WHERE id = ?1")?
             .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        let Some((path, stem, title)) = row else { return Ok(vec![]) };
-        let mut keys: Vec<String> = vec![id.to_string(), path.clone(), stem, title];
-        for p in [path.strip_suffix(".md"), path.strip_suffix(".canvas.json")].into_iter().flatten() {
+        let Some((key_path, stem, title)) = row else { return Ok(vec![]) };
+        let mut keys: Vec<String> = vec![link_key(id), key_path.clone(), stem, title];
+        if let Some(p) = key_path.strip_suffix(".canvas.json") {
             keys.push(p.to_string());
         }
-        for (i, c) in path.char_indices() {
+        for (i, c) in key_path.char_indices() {
             if c == '/' {
-                keys.push(path[i + 1..].to_string());
+                keys.push(key_path[i + 1..].to_string());
             }
         }
-        let mut keys: Vec<String> = keys.iter().map(|k| link_key(k)).collect();
         keys.sort();
         keys.dedup();
         Ok(keys)
@@ -1236,38 +1403,47 @@ impl Index {
 
     /// Re-resolve the links that a change of nodes `new_ids` (written) and
     /// `old_ids` (removed or replaced) can affect: their own outgoing links,
-    /// links that pointed at the old nodes, and links whose target text names
+    /// links that pointed at the old nodes, and links whose target key names
     /// one of the new nodes.
     fn resolve_affected(conn: &Connection, new_ids: &[String], old_ids: &[String]) -> CoreResult<()> {
-        let mut rows: HashMap<i64, (String, Option<String>)> = HashMap::new();
+        type LinkRow = (String, Option<String>, String, String, String, String);
+        let mut rows: HashMap<i64, LinkRow> = HashMap::new();
         let mut collect = |sql: &str, p: &str| -> CoreResult<()> {
             let mut stmt = conn.prepare_cached(sql)?;
-            let it = stmt.query_map([p], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
+            let it = stmt.query_map([p], |r| {
+                Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+            })?;
             for r in it {
-                let (rowid, target, tid) = r?;
-                rows.insert(rowid, (target, tid));
+                let (rowid, row) = r?;
+                rows.insert(rowid, row);
             }
             Ok(())
         };
+        const COLS: &str = "rowid, target, target_id, key_target, key_source_dir, kind, source_id";
         for id in new_ids {
-            collect("SELECT rowid, target, target_id FROM links WHERE source_id = ?1", id)?;
-            collect("SELECT rowid, target, target_id FROM links WHERE target_id = ?1", id)?;
+            collect(&format!("SELECT {COLS} FROM links WHERE source_id = ?1"), id)?;
+            collect(&format!("SELECT {COLS} FROM links WHERE target_id = ?1"), id)?;
             for key in Self::candidate_keys(conn, id)? {
-                collect("SELECT rowid, target, target_id FROM links WHERE lower(target) = ?1", &key)?;
+                collect(&format!("SELECT {COLS} FROM links WHERE key_target = ?1"), &key)?;
             }
         }
         for id in old_ids {
-            collect("SELECT rowid, target, target_id FROM links WHERE target_id = ?1", id)?;
+            collect(&format!("SELECT {COLS} FROM links WHERE target_id = ?1"), id)?;
         }
-        let mut cache: HashMap<String, Option<String>> = HashMap::new();
+        let mut memo: HashMap<(String, String), Option<String>> = HashMap::new();
         let mut upd = conn.prepare_cached("UPDATE links SET target_id = ?1 WHERE rowid = ?2")?;
-        for (rowid, (target, old)) in rows {
-            let new = match cache.get(&target) {
-                Some(v) => v.clone(),
-                None => {
-                    let v = Self::resolve_target(conn, &target)?;
-                    cache.insert(target.clone(), v.clone());
-                    v
+        for (rowid, (target, old, key_target, key_dir, kind, source)) in rows {
+            let new = if key_target.is_empty() && (kind == "link" || kind == "embed") {
+                Some(source)
+            } else {
+                let k = (target, key_dir);
+                match memo.get(&k) {
+                    Some(v) => v.clone(),
+                    None => {
+                        let v = Self::resolve_target(conn, &k.0, &key_target, &k.1)?;
+                        memo.insert(k, v.clone());
+                        v
+                    }
                 }
             };
             if new != old {
@@ -1278,74 +1454,95 @@ impl Index {
     }
 
     /// Resolve every link in the vault at once (end of a full scan): hash
-    /// maps of all ids, paths, path suffixes, stems and titles, then one
-    /// update per link whose target changed.
+    /// maps of all ids and match keys, then one update per link whose target changed.
     pub fn resolve_all(&self) -> CoreResult<()> {
         self.write_tx(|conn| {
-            let nodes: Vec<(i64, String, String, String, String)> = {
-                let mut stmt = conn.prepare("SELECT rowid, id, path, stem, title FROM nodes")?;
-                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+            let nodes: Vec<(String, String, String, String, String, String)> = {
+                let mut stmt = conn.prepare("SELECT id, path, key_path, key_stem, key_dir, key_title FROM nodes")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
                 rows.collect::<Result<_, _>>()?
             };
-            let ids: HashSet<&str> = nodes.iter().map(|n| n.1.as_str()).collect();
-            let paths: HashMap<&str, &str> = nodes.iter().map(|n| (n.2.as_str(), n.1.as_str())).collect();
-            let mut suffix: HashMap<String, Best> = HashMap::new();
-            let mut stem: HashMap<String, Best> = HashMap::new();
-            let mut title: HashMap<String, Best> = HashMap::new();
-            for (rowid, id, path, st, ti) in &nodes {
-                let b = Best { len: path.chars().count(), rowid: *rowid, id };
-                for (i, c) in path.char_indices() {
-                    if c == '/' {
-                        keep_best(&mut suffix, path[i + 1..].to_string(), b);
+            let ids: HashSet<&str> = nodes.iter().map(|n| n.0.as_str()).collect();
+            // (path length in characters, id, folder key)
+            type Cand<'a> = (usize, &'a str, &'a str);
+            let mut by_path: HashMap<&str, Cand> = HashMap::new();
+            let mut suffix: HashMap<&str, Vec<Cand>> = HashMap::new();
+            let mut stem: HashMap<&str, Vec<Cand>> = HashMap::new();
+            let mut title: HashMap<&str, Vec<Cand>> = HashMap::new();
+            for (id, path, key_path, key_stem, key_dir, key_title) in &nodes {
+                let c: Cand = (path.chars().count(), id.as_str(), key_dir.as_str());
+                let e = by_path.entry(key_path.as_str()).or_insert(c);
+                if (c.0, c.1) < (e.0, e.1) {
+                    *e = c;
+                }
+                for (i, ch) in key_path.char_indices() {
+                    if ch == '/' {
+                        suffix.entry(&key_path[i + 1..]).or_default().push(c);
                     }
                 }
-                keep_best(&mut stem, link_key(st), b);
-                keep_best(&mut title, link_key(ti), b);
+                stem.entry(key_stem.as_str()).or_default().push(c);
+                title.entry(key_title.as_str()).or_default().push(c);
             }
-            let resolve = |t: &str| -> Option<String> {
-                if ids.contains(t) {
-                    return Some(t.to_string());
+            for v in suffix.values_mut().chain(stem.values_mut()).chain(title.values_mut()) {
+                v.sort();
+            }
+            // Same folder first, then shortest path, then the smaller id.
+            let pick = |v: Option<&Vec<Cand>>, dir: &str| -> Option<String> {
+                let v = v?;
+                v.iter().find(|c| c.2 == dir).or(v.first()).map(|c| c.1.to_string())
+            };
+            let resolve = |target: &str, key: &str, dir: &str| -> Option<String> {
+                if ids.contains(target) {
+                    return Some(target.to_string());
                 }
-                for p in [t.to_string(), format!("{t}.md"), format!("{t}.canvas.json")] {
-                    if let Some(id) = paths.get(p.as_str()) {
-                        return Some(id.to_string());
+                let a = by_path.get(key);
+                let b = by_path.get(format!("{key}.canvas.json").as_str());
+                if let Some(c) = [a, b].into_iter().flatten().min_by(|x, y| (x.0, x.1).cmp(&(y.0, y.1))) {
+                    return Some(c.1.to_string());
+                }
+                if key.contains('/') {
+                    if let Some(id) = pick(suffix.get(key), dir) {
+                        return Some(id);
                     }
                 }
-                suffix
-                    .get(t)
-                    .or_else(|| stem.get(&link_key(t)))
-                    .or_else(|| title.get(&link_key(t)))
-                    .map(|b| b.id.to_string())
+                pick(stem.get(key), dir).or_else(|| pick(title.get(key), dir))
             };
-            let links: Vec<(i64, String, Option<String>)> = {
-                let mut stmt = conn.prepare("SELECT rowid, target, target_id FROM links")?;
-                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            type Link = (i64, String, Option<String>, String, String, String, String);
+            let links: Vec<Link> = {
+                let mut stmt = conn.prepare("SELECT rowid, target, target_id, key_target, key_source_dir, kind, source_id FROM links")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
                 rows.collect::<Result<_, _>>()?
             };
             let mut upd = conn.prepare_cached("UPDATE links SET target_id = ?1 WHERE rowid = ?2")?;
-            let mut memo: HashMap<&str, Option<String>> = HashMap::new();
-            for (rowid, target, old) in &links {
-                let new = memo.entry(target.as_str()).or_insert_with(|| resolve(target));
-                if *new != *old {
-                    upd.execute(params![new.as_deref(), rowid])?;
+            let mut memo: HashMap<(&str, &str), Option<String>> = HashMap::new();
+            for (rowid, target, old, key, dir, kind, source) in &links {
+                let new = if key.is_empty() && (kind == "link" || kind == "embed") {
+                    Some(source.clone())
+                } else {
+                    memo.entry((target.as_str(), dir.as_str())).or_insert_with(|| resolve(target, key, dir)).clone()
+                };
+                if new != *old {
+                    upd.execute(params![new, rowid])?;
                 }
             }
             Ok(())
         })
     }
 
-    /// The original single-statement resolution (every link, unindexed
-    /// suffix scan). Kept only to prove that the new resolution is identical.
+    /// The single-statement resolution of the fidelity work (every link in
+    /// one UPDATE, unindexed suffix scan). Kept only to prove that the
+    /// incremental and in-memory resolution give identical targets.
     #[doc(hidden)]
     pub fn resolve_all_reference_sql(&self) -> CoreResult<()> {
         self.write().execute_batch(
-            "UPDATE links SET target_id = COALESCE(
+            "UPDATE links SET target_id = CASE WHEN links.key_target = '' AND links.kind IN ('link', 'embed') THEN links.source_id ELSE COALESCE(
                 (SELECT id FROM nodes WHERE id = links.target),
-                (SELECT id FROM nodes WHERE path = links.target OR path = links.target || '.md' OR path = links.target || '.canvas.json' LIMIT 1),
-                (SELECT id FROM nodes WHERE substr(path, -length(links.target) - 1) = '/' || links.target ORDER BY length(path) LIMIT 1),
-                (SELECT id FROM nodes WHERE lower(stem) = lower(links.target) ORDER BY length(path) LIMIT 1),
-                (SELECT id FROM nodes WHERE lower(title) = lower(links.target) ORDER BY length(path) LIMIT 1)
-            );",
+                (SELECT substr(MIN(printf('%09d', length(path)) || id), 10) FROM nodes WHERE key_path IN (links.key_target, links.key_target || '.canvas.json')),
+                (SELECT substr(MIN((key_dir != links.key_source_dir) || printf('%09d', length(path)) || id), 11) FROM nodes
+                    WHERE instr(links.key_target, '/') > 0 AND substr(key_path, -length(links.key_target) - 1) = '/' || links.key_target),
+                (SELECT substr(MIN((key_dir != links.key_source_dir) || printf('%09d', length(path)) || id), 11) FROM nodes WHERE key_stem = links.key_target),
+                (SELECT substr(MIN((key_dir != links.key_source_dir) || printf('%09d', length(path)) || id), 11) FROM nodes WHERE key_title = links.key_target)
+            ) END;",
         )?;
         Ok(())
     }
@@ -1365,17 +1562,94 @@ impl Index {
         Ok(stmt.query_row([id], summary_from_row).optional()?)
     }
 
-    /// Resolve a reference given by an agent or the UI: id, path, stem or title.
+    /// Resolve a reference given by an agent or the UI: id, path, path
+    /// suffix, file name, title or display title (NFC, case-insensitive).
+    /// The first kind of match that finds anything decides; when it finds
+    /// several notes the reference is ambiguous and an error lists them, so
+    /// nobody edits the wrong one of several notes called the same.
     pub fn resolve(&self, reference: &str) -> CoreResult<Option<NodeSummary>> {
+        // --- fidelity --- tiers, NFC keys and `Ambiguous` instead of a silent pick
         let r = reference.trim().trim_start_matches("[[").trim_end_matches("]]");
         let r = r.split(['#', '|']).next().unwrap_or(r).trim();
+        if r.is_empty() {
+            return Ok(None);
+        }
+        let key = link_key(r);
+        // --- performance --- the suffix tier uses the reversed-key index
+        let lo = reversed(&format!("/{key}"));
+        let hi = format!("{lo}\u{10FFFF}");
         let conn = self.read();
-        let sql = format!(
-            "SELECT {SUMMARY_COLS} FROM nodes WHERE id = ?1 OR path = ?1 OR path = ?1 || '.md' \
-             OR lower(stem) = lower(?1) OR lower(title) = lower(?1) \
-             ORDER BY (id = ?1) DESC, (path = ?1) DESC, length(path) LIMIT 1"
-        );
-        let found = conn.prepare_cached(&sql)?.query_row([r], summary_from_row).optional()?;
+        for cond in [
+            "id = ?1 AND ?2 IS NOT NULL",
+            "path = ?1 AND ?2 IS NOT NULL",
+            "key_path = ?2 OR key_path = ?2 || '.canvas.json'",
+            "instr(?2, '/') > 0 AND rkey_path >= ?3 AND rkey_path < ?4 AND substr(rkey_path, 1, length(?3)) = ?3",
+            "key_stem = ?2",
+            "key_title = ?2",
+            "key_display = ?2",
+        ] {
+            let uses_range = cond.contains("?3");
+            let sql = format!("SELECT {SUMMARY_COLS} FROM nodes WHERE {cond} ORDER BY length(path), path LIMIT 26");
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let mut rows: Vec<NodeSummary> = if uses_range {
+                stmt.query_map(params![r, key, lo, hi], summary_from_row)?.collect::<Result<_, _>>()?
+            } else {
+                stmt.query_map(params![r, key], summary_from_row)?.collect::<Result<_, _>>()?
+            };
+            match rows.len() {
+                0 => continue,
+                1 => return Ok(rows.pop()),
+                _ => {
+                    return Err(CoreError::Ambiguous {
+                        reference: r.to_string(),
+                        candidates: rows.into_iter().map(|s| s.path).collect(),
+                    })
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Resolve a link target written in the note at `source_path` the way
+    /// Obsidian does (never ambiguous: same folder first, then the shortest
+    /// path). For displaying links and transclusions, not for writes.
+    pub fn resolve_link(&self, target: &str, source_path: &str) -> CoreResult<Option<NodeSummary>> {
+        let t = target.trim().trim_start_matches("[[").trim_end_matches("]]");
+        let t = t.split(['#', '|']).next().unwrap_or(t).trim();
+        let source_dir = link_key(source_path.rsplit_once('/').map(|(d, _)| d).unwrap_or(""));
+        let key = link_key(&markdown::resolve_relative(source_path, t));
+        if key.is_empty() {
+            return self.get_summary_by_path(source_path);
+        }
+        let lo = reversed(&format!("/{key}"));
+        let hi = format!("{lo}\u{10FFFF}");
+        let conn = self.read();
+        for cond in [
+            "id = ?1",
+            "key_path = ?2 OR key_path = ?2 || '.canvas.json'",
+            "instr(?2, '/') > 0 AND rkey_path >= ?4 AND rkey_path < ?5 AND substr(rkey_path, 1, length(?4)) = ?4",
+            "key_stem = ?2",
+            "key_title = ?2",
+        ] {
+            let sql = format!("SELECT {SUMMARY_COLS} FROM nodes WHERE {cond} ORDER BY (key_dir = ?3) DESC, length(path), path LIMIT 1");
+            let found = if cond.contains("?4") {
+                conn.prepare_cached(&sql)?.query_row(params![t, key, source_dir, lo, hi], summary_from_row).optional()?
+            } else {
+                conn.prepare_cached(&sql)?.query_row(params![t, key, source_dir], summary_from_row).optional()?
+            };
+            if let Some(s) = found {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn get_summary_by_path(&self, path: &str) -> CoreResult<Option<NodeSummary>> {
+        let conn = self.read();
+        let found = conn
+            .prepare_cached(&format!("SELECT {SUMMARY_COLS} FROM nodes WHERE path = ?1"))?
+            .query_row([path], summary_from_row)
+            .optional()?;
         Ok(found)
     }
 
@@ -1403,7 +1677,7 @@ impl Index {
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map([], |row| {
             let s = summary_from_row(row)?;
-            let fm: Option<String> = row.get(14)?;
+            let fm: Option<String> = row.get(SUMMARY_N)?;
             Ok((s, fm))
         })?;
         let mut out = Vec::new();
@@ -1541,7 +1815,7 @@ impl Index {
             let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
                 let mut s = summary_from_row(row)?;
-                let rank: f64 = row.get(14)?;
+                let rank: f64 = row.get(SUMMARY_N)?;
                 s.score = Some(-rank);
                 Ok(s)
             })?;
@@ -1826,6 +2100,7 @@ impl Index {
             links: count("SELECT COUNT(*) FROM links")?,
             unresolved_links: count("SELECT COUNT(*) FROM links WHERE target_id IS NULL")?,
             annotation_layers: count("SELECT COUNT(*) FROM annotation_layers")?,
+            index_problems: count("SELECT COUNT(DISTINCT path) FROM index_problems")?, // --- fidelity ---
         })
     }
 
@@ -1878,7 +2153,8 @@ impl Index {
     pub fn clear(&self) -> CoreResult<()> {
         self.write().execute_batch(
             "DELETE FROM nodes; DELETE FROM bodies; DELETE FROM nodes_fts; DELETE FROM links; DELETE FROM blocks; \
-             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM chunks; DELETE FROM chunk_sig;",
+             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM chunks; DELETE FROM chunk_sig; \
+             DELETE FROM index_problems; DELETE FROM recent_removals;",
         )?;
         *self.vectors.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(())

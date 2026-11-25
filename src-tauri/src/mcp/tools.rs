@@ -313,7 +313,7 @@ pub fn definitions() -> Value {
         {
             "name": "get_vault_overview",
             "title": "Vault overview",
-            "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, and the vault location. A good first call.",
+            "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, the vault location, and index_problems: files that could not be read as they are (unreadable frontmatter, non-UTF-8 text, skipped symlinks). Such files are still indexed where possible and are never rewritten to fix them. A good first call.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -659,6 +659,8 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
             "clients": vault.index.clients()?,
             "embedding_model": vault.index.embedder_name(),
             "semantic_index": vault.index.embedding_status()?,
+            // --- fidelity --- what could not be read as-is (capped; the count is in stats)
+            "index_problems": vault.index.problems()?.into_iter().take(200).collect::<Vec<_>>(),
         })),
         "get_schema" => Ok(vault.schema()?),
         "create_from_template" => {

@@ -17,6 +17,10 @@ export interface NodeSummary {
   gcal_event_id: string | null;
   github_issue_url: string | null;
   tags: string[];
+  /** Frontmatter title, else the first H1, else the file name (fidelity). */
+  display_title?: string;
+  /** display_title plus the folder when several notes show the same title. */
+  label?: string;
   snippet?: string;
   score?: number;
 }
@@ -103,6 +107,15 @@ export interface IndexStats {
   links: number;
   unresolved_links: number;
   annotation_layers: number;
+  /** Files that could not be read as they are (see `api.indexProblems`). */
+  index_problems?: number;
+}
+
+/** Something about a vault file that could not be read as-is (fidelity). */
+export interface IndexProblem {
+  path: string;
+  kind: "frontmatter" | "encoding" | "skipped";
+  message: string;
 }
 
 export interface McpStatus {
@@ -595,6 +608,7 @@ export const api = {
   addRow: (database: string, title: string, values?: Record<string, unknown>) => invoke<NodeSummary>("add_row", { database, title, values: values ?? null }),
   updateFields: (reference: string, fields: Record<string, unknown>) => invoke<NodeSummary | null>("update_fields", { reference, fields }),
   listTemplates: () => invoke<NodeSummary[]>("list_templates"),
+  indexProblems: () => invoke<IndexProblem[]>("index_problems"),
   createFromTemplate: (template: string, title: string, client?: string | null) => invoke<NodeSummary>("create_from_template", { template, title, client: client ?? null }),
   createDatabase: (title: string, folder?: string | null, client?: string | null) => invoke<NodeSummary>("create_database", { title, folder: folder ?? null, client: client ?? null }),
   saveAssetBytes: (name: string, data: string) => invoke<string>("save_asset_bytes", { name, data }),

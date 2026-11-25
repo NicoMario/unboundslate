@@ -11,7 +11,7 @@ use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use super::error::CoreResult;
-use super::index::{NodeFilter, NodeSummary};
+use super::index::NodeSummary;
 use super::vault::Vault;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,7 +86,8 @@ pub fn client_priorities(vault: &Vault, client: Option<&str>, limit_per_client: 
     let clients = vault.index.clients()?;
     let tasks: Vec<NodeSummary> = vault
         .index
-        .list(&NodeFilter { client: client.map(str::to_string), limit: Some(10_000), ..Default::default() })?
+        // --- performance --- typed query, no row cap
+        .list_types(client, super::work::WORK_TYPES)?
         .into_iter()
         .filter(|n| n.kind == "markdown" && super::work::WORK_TYPES.contains(&n.node_type.as_str()))
         .filter(|n| {

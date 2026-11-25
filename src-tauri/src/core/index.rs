@@ -2,11 +2,23 @@
 //!
 //! The index is a derived cache: it can always be deleted and rebuilt from
 //! the files in the vault. It lives in `<vault>/.unboundslate/index.sqlite`.
+//!
+//! --- performance ---
+//! Concurrency: one writer connection (behind a re-entrant lock, so a full
+//! scan can hold it across a batch of files and still call the index's own
+//! methods) plus a small pool of read-only connections. SQLite runs in WAL
+//! mode, so reads never wait for indexing; they see the last committed batch.
+//! Link resolution is incremental (only links that can be affected by the
+//! changed file) and, after a full scan, done once in Rust with hash maps.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant};
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use parking_lot::{ReentrantMutex, ReentrantMutexGuard};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 use super::annotations::AnnotationLayer;
@@ -15,16 +27,23 @@ use super::embedding::{self, Embedder, HashingEmbedder};
 use super::error::{CoreError, CoreResult};
 use super::markdown;
 use super::node::Node;
+use super::vecindex::{self, VecCache};
 
-const SCHEMA_VERSION: i64 = 2;
+// --- performance --- v3: bodies in their own table, reversed paths for the
+// suffix link rule, file mtime/size for the warm-start fast path, passage
+// signatures for semantic search.
+const SCHEMA_VERSION: i64 = 3;
 
-const TABLES: &[&str] = &["nodes", "nodes_fts", "links", "blocks", "checkboxes", "canvases", "annotation_layers", "embeddings", "chunks"];
+const TABLES: &[&str] = &[
+    "nodes", "nodes_fts", "links", "blocks", "checkboxes", "canvases", "annotation_layers", "embeddings", "chunks", "bodies", "chunk_sig",
+];
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nodes (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
+    rpath TEXT NOT NULL,           -- path reversed (indexed suffix lookups)
     stem TEXT NOT NULL,
     kind TEXT NOT NULL,            -- markdown | canvas | asset
     title TEXT NOT NULL,
@@ -39,14 +58,18 @@ CREATE TABLE IF NOT EXISTS nodes (
     github_issue_url TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     frontmatter TEXT NOT NULL DEFAULT '{}',
-    body TEXT NOT NULL DEFAULT '',
     content_hash TEXT NOT NULL,
+    file_mtime INTEGER,
+    file_size INTEGER,
     indexed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS nodes_title ON nodes(lower(title));
 CREATE INDEX IF NOT EXISTS nodes_stem ON nodes(lower(stem));
+CREATE INDEX IF NOT EXISTS nodes_rpath ON nodes(rpath);
 CREATE INDEX IF NOT EXISTS nodes_client ON nodes(client);
 CREATE INDEX IF NOT EXISTS nodes_type ON nodes(node_type);
+CREATE INDEX IF NOT EXISTS nodes_kind ON nodes(kind);
+CREATE TABLE IF NOT EXISTS bodies (node_id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     id UNINDEXED, title, body, tags, client,
     tokenize = 'unicode61 remove_diacritics 2'
@@ -63,6 +86,7 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS links_source ON links(source_id);
 CREATE INDEX IF NOT EXISTS links_target_id ON links(target_id);
+CREATE INDEX IF NOT EXISTS links_target_lower ON links(lower(target));
 CREATE TABLE IF NOT EXISTS blocks (
     node_id TEXT NOT NULL,
     block_id TEXT NOT NULL,
@@ -98,6 +122,15 @@ CREATE TABLE IF NOT EXISTS chunks (
     PRIMARY KEY (node_id, ord)
 );
 CREATE INDEX IF NOT EXISTS chunks_model ON chunks(model);
+-- Ternary signature of each passage vector (see vecindex.rs), kept narrow so
+-- the in-memory search structure loads without reading the vectors.
+CREATE TABLE IF NOT EXISTS chunk_sig (
+    chunk_rowid INTEGER PRIMARY KEY,
+    node_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    sig BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunk_sig_node ON chunk_sig(node_id);
 "#;
 
 /// Compact node description returned by list and search queries.
@@ -132,6 +165,9 @@ pub struct NodeFilter {
     pub tag: Option<String>,
     pub kind: Option<String>,
     pub limit: Option<usize>,
+    // --- performance --- paging for lists (no silent row cap any more)
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -176,11 +212,6 @@ pub struct IndexStats {
     pub annotation_layers: u32,
 }
 
-pub struct Index {
-    conn: Mutex<Connection>,
-    embedder: RwLock<Arc<dyn Embedder>>,
-}
-
 /// How far the semantic index is (the neural model embeds in the background).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EmbeddingStatus {
@@ -188,6 +219,153 @@ pub struct EmbeddingStatus {
     /// Passages embedded with the current model.
     pub embedded: u32,
     pub total: u32,
+}
+
+// --- performance ---
+/// Progress of the running (or last) full scan, for `get_vault_overview`,
+/// `/api/health` and the app's `scan_progress` events.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScanState {
+    pub running: bool,
+    /// Files looked at so far / files found.
+    pub done: usize,
+    pub total: usize,
+    /// Files (re)indexed so far (the others were unchanged).
+    pub indexed: usize,
+    /// Milliseconds since the scan started (or how long the last one took).
+    pub elapsed_ms: u64,
+}
+
+#[derive(Default)]
+struct ScanProgress {
+    running: AtomicBool,
+    done: AtomicUsize,
+    total: AtomicUsize,
+    indexed: AtomicUsize,
+    started: Mutex<Option<Instant>>,
+    elapsed_ms: AtomicU64,
+}
+
+/// File state stored for the warm-start fast path.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileState {
+    pub hash: String,
+    pub mtime: Option<i64>,
+    pub size: Option<i64>,
+}
+
+/// Link changes deferred while a full scan runs on one thread.
+struct Deferred {
+    thread: std::thread::ThreadId,
+    new_ids: Vec<String>,
+    old_ids: Vec<String>,
+    overflow: bool,
+}
+
+/// Above this many changed files the scan re-resolves every link at once.
+const DEFERRED_MAX: usize = 300;
+/// A scan commits after this many files or this much time, whatever comes first.
+const BATCH_FILES: usize = 400;
+const BATCH_TIME: Duration = Duration::from_millis(250);
+/// Wall-clock budget of one search query (a pathological query is stopped).
+const QUERY_BUDGET: Duration = Duration::from_millis(1500);
+const READERS: usize = 4;
+
+struct Reader {
+    conn: Mutex<Connection>,
+    /// Milliseconds since `epoch()` after which the running statement is interrupted (0 = none).
+    deadline: Arc<AtomicU64>,
+}
+
+fn epoch() -> Instant {
+    static E: once_cell::sync::Lazy<Instant> = once_cell::sync::Lazy::new(Instant::now);
+    *E
+}
+
+fn now_ms() -> u64 {
+    epoch().elapsed().as_millis() as u64 + 1
+}
+
+/// A connection for reading: one of the read-only pool, or the writer when
+/// the current thread holds it (it then sees its own uncommitted batch).
+enum ReadGuard<'a> {
+    Pool(MutexGuard<'a, Connection>, Option<&'a AtomicU64>),
+    Writer(ReentrantMutexGuard<'a, Connection>),
+}
+
+impl std::ops::Deref for ReadGuard<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        match self {
+            ReadGuard::Pool(g, _) => g,
+            ReadGuard::Writer(g) => g,
+        }
+    }
+}
+
+impl Drop for ReadGuard<'_> {
+    fn drop(&mut self) {
+        if let ReadGuard::Pool(_, Some(d)) = self {
+            d.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+pub struct Index {
+    writer: ReentrantMutex<Connection>,
+    readers: Vec<Reader>,
+    next_reader: AtomicUsize,
+    embedder: RwLock<Arc<dyn Embedder>>,
+    deferred: Mutex<Option<Deferred>>,
+    vectors: Mutex<Option<VecCache>>,
+    /// A chunk write happened while the vector cache was not loaded: drop
+    /// the cache at the next commit so it is reloaded with that write.
+    vec_stale: AtomicBool,
+    progress: ScanProgress,
+}
+
+/// An open write transaction of a full scan. It commits every
+/// [`BATCH_FILES`] files or [`BATCH_TIME`] and lets other writers in between.
+pub struct WriteBatch<'a> {
+    index: &'a Index,
+    guard: Option<ReentrantMutexGuard<'a, Connection>>,
+    started: Instant,
+    files: usize,
+}
+
+impl WriteBatch<'_> {
+    /// Count one file; commit if the batch is full.
+    pub fn tick(&mut self) -> CoreResult<()> {
+        self.files += 1;
+        if self.files >= BATCH_FILES || self.started.elapsed() >= BATCH_TIME {
+            self.commit()?;
+            let g = self.index.writer.lock();
+            g.execute_batch("BEGIN IMMEDIATE")?;
+            self.guard = Some(g);
+            self.started = Instant::now();
+            self.files = 0;
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self) -> CoreResult<()> {
+        if let Some(g) = self.guard.take() {
+            g.execute_batch("COMMIT")?;
+            drop(g);
+            self.index.after_commit();
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> CoreResult<()> {
+        self.commit()
+    }
+}
+
+impl Drop for WriteBatch<'_> {
+    fn drop(&mut self) {
+        let _ = self.commit();
+    }
 }
 
 /// Register sqlite-vec for every connection opened afterwards.
@@ -203,6 +381,10 @@ fn register_sqlite_vec() {
 
 const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
      due_date, duration_minutes, gcal_event_id, github_issue_url, tags";
+
+fn summary_cols(alias: &str) -> String {
+    SUMMARY_COLS.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
+}
 
 fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     let tags: String = row.get(13)?;
@@ -226,14 +408,56 @@ fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     })
 }
 
+// --- performance --- query limits: a pasted 120 KB text must not hang the search.
+const MAX_QUERY_CHARS: usize = 1000;
+const MAX_TERMS: usize = 16;
+const MAX_TERM_CHARS: usize = 64;
+
+/// Words that carry no meaning on their own; dropped from the OR fallback
+/// of natural-language questions ("Wie haben wir den Kunden onboarded?").
+const QUESTION_STOPWORDS: &[&str] = &[
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "und", "oder", "aber", "ist", "sind",
+    "war", "waren", "hat", "haben", "hatte", "wird", "werden", "wurde", "wie", "was", "wer", "wo", "wann", "warum", "welche",
+    "welcher", "welches", "mit", "von", "vom", "zu", "zum", "zur", "im", "in", "an", "am", "auf", "aus", "bei", "für", "fuer",
+    "über", "ueber", "um", "nach", "vor", "noch", "nicht", "kein", "keine", "wir", "ich", "du", "sie", "er", "es", "uns", "unser",
+    "unsere", "mein", "meine", "sich", "auch", "nur", "schon", "dass", "da", "so", "als", "wenn", "denn", "gibt", "gab", "man",
+    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are", "was", "were", "be", "been", "have", "has",
+    "had", "do", "does", "did", "what", "which", "who", "how", "when", "where", "why", "we", "our", "you", "your", "i", "my",
+    "it", "its", "this", "that", "these", "those", "there", "about", "from", "by", "at", "as", "not", "can", "could", "would",
+];
+
+/// Search terms of free user text: at most [`MAX_TERMS`] distinct words of
+/// at most [`MAX_TERM_CHARS`] characters from the first [`MAX_QUERY_CHARS`].
+pub fn fts_terms(input: &str) -> Vec<String> {
+    let input: String = input.chars().take(MAX_QUERY_CHARS).collect();
+    let mut seen = HashSet::new();
+    input
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .map(|t| t.trim_matches('-'))
+        .filter(|t| !t.is_empty())
+        .map(|t| t.chars().take(MAX_TERM_CHARS).collect::<String>())
+        .filter(|t| seen.insert(t.to_lowercase()))
+        .take(MAX_TERMS)
+        .collect()
+}
+
+fn quote_term(t: &str) -> String {
+    format!("\"{}\"*", t.replace('"', ""))
+}
+
 /// Convert free user text into a safe FTS5 query (prefix-matching AND of terms).
 pub fn fts_query(input: &str) -> Option<String> {
-    let terms: Vec<String> = input
-        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-        .filter(|t| !t.is_empty())
-        .map(|t| format!("\"{}\"*", t.replace('"', "")))
+    let terms = fts_terms(input);
+    (!terms.is_empty()).then(|| terms.iter().map(|t| quote_term(t)).collect::<Vec<_>>().join(" "))
+}
+
+/// OR of the meaningful terms, for questions whose words never all occur together.
+fn fts_or_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = fts_terms(input)
+        .into_iter()
+        .filter(|t| t.chars().count() >= 2 && !QUESTION_STOPWORDS.contains(&t.to_lowercase().as_str()))
         .collect();
-    (!terms.is_empty()).then(|| terms.join(" "))
+    (terms.len() >= 2).then(|| terms.iter().map(|t| quote_term(t)).collect::<Vec<_>>().join(" OR "))
 }
 
 pub fn content_hash(text: &str) -> String {
@@ -256,6 +480,48 @@ fn file_stem(path: &str) -> String {
     }
 }
 
+fn reversed(s: &str) -> String {
+    s.chars().rev().collect()
+}
+
+/// Case folding of the stem and title link rules. It mirrors SQLite's
+/// built-in `lower()` (ASCII only) so the incremental SQL lookups and the
+/// in-memory full resolution give identical targets. Unicode-aware
+/// matching (NFC, `Ü`/`ü`) belongs here and in the two `lower()` lookups.
+fn link_key(s: &str) -> String {
+    s.to_ascii_lowercase()
+}
+
+fn is_interrupt(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::OperationInterrupted)
+}
+
+fn budget_error(e: rusqlite::Error) -> CoreError {
+    if is_interrupt(&e) {
+        CoreError::Invalid(format!("the search was stopped after {} s; use fewer or more specific words", QUERY_BUDGET.as_secs_f32()))
+    } else {
+        e.into()
+    }
+}
+
+/// Best (shortest path, then first indexed) candidate per key.
+#[derive(Clone, Copy)]
+struct Best<'a> {
+    len: usize,
+    rowid: i64,
+    id: &'a str,
+}
+
+fn keep_best<'a>(map: &mut HashMap<String, Best<'a>>, key: String, cand: Best<'a>) {
+    match map.get_mut(&key) {
+        Some(b) if (b.len, b.rowid) <= (cand.len, cand.rowid) => {}
+        Some(b) => *b = cand,
+        None => {
+            map.insert(key, cand);
+        }
+    }
+}
+
 impl Index {
     pub fn open(path: &Path) -> CoreResult<Self> {
         register_sqlite_vec();
@@ -265,7 +531,27 @@ impl Index {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::init(conn)
+        let mut idx = Self::init(conn)?;
+        // --- performance --- read-only pool (WAL readers never block the writer or each other).
+        for _ in 0..READERS {
+            let r = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
+            )?;
+            r.pragma_update(None, "mmap_size", 268_435_456i64)?;
+            r.set_prepared_statement_cache_capacity(64);
+            let deadline = Arc::new(AtomicU64::new(0));
+            let d = deadline.clone();
+            r.progress_handler(
+                20_000,
+                Some(move || {
+                    let t = d.load(Ordering::Relaxed);
+                    t != 0 && now_ms() > t
+                }),
+            );
+            idx.readers.push(Reader { conn: Mutex::new(r), deadline });
+        }
+        Ok(idx)
     }
 
     pub fn open_in_memory() -> CoreResult<Self> {
@@ -286,16 +572,89 @@ impl Index {
         }
         conn.execute_batch(SCHEMA)?;
         if version.as_deref() != Some(&SCHEMA_VERSION.to_string()) {
+            // Column weights of the ranking: title 8, body 1, tags 4, client 2.
+            conn.execute("INSERT INTO nodes_fts(nodes_fts, rank) VALUES ('rank', 'bm25(0.0, 8.0, 1.0, 4.0, 2.0)')", [])?;
             conn.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
                 [SCHEMA_VERSION.to_string()],
             )?;
         }
-        Ok(Self { conn: Mutex::new(conn), embedder: RwLock::new(Arc::new(HashingEmbedder)) })
+        conn.set_prepared_statement_cache_capacity(64);
+        Ok(Self {
+            writer: ReentrantMutex::new(conn),
+            readers: Vec::new(),
+            next_reader: AtomicUsize::new(0),
+            embedder: RwLock::new(Arc::new(HashingEmbedder)),
+            deferred: Mutex::new(None),
+            vectors: Mutex::new(None),
+            vec_stale: AtomicBool::new(false),
+            progress: ScanProgress::default(),
+        })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn write(&self) -> ReentrantMutexGuard<'_, Connection> {
+        self.writer.lock()
+    }
+
+    /// A connection for reading (see [`ReadGuard`]).
+    fn read(&self) -> ReadGuard<'_> {
+        self.read_with(None)
+    }
+
+    fn read_with(&self, budget: Option<Duration>) -> ReadGuard<'_> {
+        if self.readers.is_empty() || self.writer.is_owned_by_current_thread() {
+            return ReadGuard::Writer(self.writer.lock());
+        }
+        let n = self.readers.len();
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed) % n;
+        let (r, g) = (0..n)
+            .map(|i| &self.readers[(start + i) % n])
+            .find_map(|r| r.conn.try_lock().ok().map(|g| (r, g)))
+            .unwrap_or_else(|| {
+                let r = &self.readers[start];
+                (r, r.conn.lock().unwrap_or_else(|p| p.into_inner()))
+            });
+        match budget {
+            Some(b) => {
+                r.deadline.store(now_ms() + b.as_millis() as u64, Ordering::Relaxed);
+                ReadGuard::Pool(g, Some(&*r.deadline))
+            }
+            None => ReadGuard::Pool(g, None),
+        }
+    }
+
+    /// Run `f` atomically on the writer (a savepoint, so it nests inside a scan batch).
+    fn write_tx<R>(&self, f: impl FnOnce(&Connection) -> CoreResult<R>) -> CoreResult<R> {
+        let conn = self.write();
+        let outer = conn.is_autocommit();
+        conn.execute_batch("SAVEPOINT w")?;
+        match f(&conn) {
+            Ok(r) => {
+                conn.execute_batch("RELEASE w")?;
+                drop(conn);
+                if outer {
+                    self.after_commit();
+                }
+                Ok(r)
+            }
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK TO w; RELEASE w");
+                Err(e)
+            }
+        }
+    }
+
+    fn after_commit(&self) {
+        if self.vec_stale.swap(false, Ordering::SeqCst) {
+            *self.vectors.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+
+    /// Open a write batch for a full scan (see [`WriteBatch`]).
+    pub fn begin_batch(&self) -> CoreResult<WriteBatch<'_>> {
+        let g = self.write();
+        g.execute_batch("BEGIN IMMEDIATE")?;
+        Ok(WriteBatch { index: self, guard: Some(g), started: Instant::now(), files: 0 })
     }
 
     fn embedder(&self) -> Arc<dyn Embedder> {
@@ -310,6 +669,96 @@ impl Index {
     /// by [`Index::embed_pending`]; until then semantic search uses what is done.
     pub fn set_embedder(&self, e: Arc<dyn Embedder>) {
         *self.embedder.write().unwrap_or_else(|p| p.into_inner()) = e;
+        *self.vectors.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    // --- performance --- scan progress
+
+    pub fn scan_started(&self, total: usize) {
+        let p = &self.progress;
+        p.total.store(total, Ordering::Relaxed);
+        p.done.store(0, Ordering::Relaxed);
+        p.indexed.store(0, Ordering::Relaxed);
+        *p.started.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        p.running.store(true, Ordering::SeqCst);
+    }
+
+    pub fn scan_step(&self, indexed: bool) {
+        self.progress.done.fetch_add(1, Ordering::Relaxed);
+        if indexed {
+            self.progress.indexed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn scan_finished(&self) {
+        let p = &self.progress;
+        if let Some(t) = *p.started.lock().unwrap_or_else(|e| e.into_inner()) {
+            p.elapsed_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
+        }
+        p.running.store(false, Ordering::SeqCst);
+    }
+
+    pub fn scan_state(&self) -> ScanState {
+        let p = &self.progress;
+        let running = p.running.load(Ordering::SeqCst);
+        let elapsed_ms = if running {
+            p.started.lock().unwrap_or_else(|e| e.into_inner()).map_or(0, |t| t.elapsed().as_millis() as u64)
+        } else {
+            p.elapsed_ms.load(Ordering::Relaxed)
+        };
+        ScanState {
+            running,
+            done: p.done.load(Ordering::Relaxed),
+            total: p.total.load(Ordering::Relaxed),
+            indexed: p.indexed.load(Ordering::Relaxed),
+            elapsed_ms,
+        }
+    }
+
+    // --- performance --- deferred link resolution during a full scan
+
+    /// From now on, single-file writes on this thread skip link resolution;
+    /// [`Index::end_bulk`] resolves what they touched.
+    pub fn begin_bulk(&self) {
+        *self.deferred.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(Deferred { thread: std::thread::current().id(), new_ids: Vec::new(), old_ids: Vec::new(), overflow: false });
+    }
+
+    /// Resolve the links that the files written since [`Index::begin_bulk`] can affect.
+    pub fn end_bulk(&self) -> CoreResult<()> {
+        let Some(d) = self.deferred.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(()) };
+        if d.overflow {
+            self.resolve_all()
+        } else if !d.new_ids.is_empty() || !d.old_ids.is_empty() {
+            self.write_tx(|c| Self::resolve_affected(c, &d.new_ids, &d.old_ids))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Defer resolution if a scan runs on this thread; returns true when deferred.
+    fn defer(&self, new_id: Option<&str>, old_id: Option<&str>) -> bool {
+        let mut g = self.deferred.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(d) = g.as_mut().filter(|d| d.thread == std::thread::current().id()) else { return false };
+        if !d.overflow {
+            d.new_ids.extend(new_id.map(str::to_string));
+            d.old_ids.extend(old_id.map(str::to_string));
+            if d.new_ids.len() + d.old_ids.len() > DEFERRED_MAX {
+                d.overflow = true;
+                d.new_ids = Vec::new();
+                d.old_ids = Vec::new();
+            }
+        }
+        true
+    }
+
+    fn after_node_change(&self, conn: &Connection, new_id: Option<&str>, old_id: Option<&str>) -> CoreResult<()> {
+        if self.defer(new_id, old_id) {
+            return Ok(());
+        }
+        let new: Vec<String> = new_id.map(str::to_string).into_iter().collect();
+        let old: Vec<String> = old_id.map(str::to_string).into_iter().collect();
+        Self::resolve_affected(conn, &new, &old)
     }
 
     /// Store the passages of a node; fast embedders embed them right away.
@@ -322,15 +771,33 @@ impl Index {
         } else {
             None
         };
-        for (i, c) in chunks.iter().enumerate() {
-            let (model, blob) = match &vectors {
-                Some(v) => (e.name(), Some(embedding::to_blob(&v[i]))),
-                None => ("", None),
-            };
-            tx.execute(
-                "INSERT INTO chunks (node_id, ord, text, model, vector) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, i as i64, c, model, blob],
-            )?;
+        let mut sigs: Vec<(i64, Vec<u64>)> = Vec::new();
+        {
+            let mut ins = tx.prepare_cached("INSERT INTO chunks (node_id, ord, text, model, vector) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            let mut ins_sig = tx.prepare_cached("INSERT OR REPLACE INTO chunk_sig (chunk_rowid, node_id, model, sig) VALUES (?1, ?2, ?3, ?4)")?;
+            for (i, c) in chunks.iter().enumerate() {
+                let (model, blob) = match &vectors {
+                    Some(v) => (e.name(), Some(embedding::to_blob(&v[i]))),
+                    None => ("", None),
+                };
+                ins.execute(params![id, i as i64, c, model, blob])?;
+                if let Some(v) = &vectors {
+                    let rowid = tx.last_insert_rowid();
+                    let sig = vecindex::signature(&v[i]);
+                    ins_sig.execute(params![rowid, id, model, vecindex::sig_to_blob(&sig)])?;
+                    sigs.push((rowid, sig));
+                }
+            }
+        }
+        let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
+        match cache.as_mut() {
+            Some(c) if c.model == e.name() => {
+                for (rowid, sig) in &sigs {
+                    c.upsert(id, *rowid, sig);
+                }
+            }
+            Some(_) => {}
+            None => self.vec_stale.store(true, Ordering::SeqCst),
         }
         Ok(())
     }
@@ -339,52 +806,78 @@ impl Index {
     /// Runs the model without holding the database lock. Returns how many were done.
     pub fn embed_pending(&self, batch: usize) -> CoreResult<usize> {
         let e = self.embedder();
-        let rows: Vec<(String, i64, String, String)> = {
-            let conn = self.conn();
-            let mut stmt = conn.prepare(
-                "SELECT c.node_id, c.ord, c.text, n.title FROM chunks c JOIN nodes n ON n.id = c.node_id \
+        let rows: Vec<(i64, String, i64, String, String)> = {
+            let conn = self.read();
+            let mut stmt = conn.prepare_cached(
+                "SELECT c.rowid, c.node_id, c.ord, c.text, n.title FROM chunks c JOIN nodes n ON n.id = c.node_id \
                  WHERE c.model != ?1 LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![e.name(), batch as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            let rows = stmt.query_map(params![e.name(), batch as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
             rows.collect::<Result<_, _>>()?
         };
         if rows.is_empty() {
             return Ok(0);
         }
-        let inputs: Vec<String> = rows.iter().map(|(_, _, text, title)| e.passage(title, text)).collect();
+        let inputs: Vec<String> = rows.iter().map(|(_, _, _, text, title)| e.passage(title, text)).collect();
         let vectors = e.embed_batch(&inputs);
-        let conn = self.conn();
-        for ((id, ord, text, _), v) in rows.iter().zip(vectors) {
-            // Skip rows that were re-indexed meanwhile (their text changed).
-            conn.execute(
-                "UPDATE chunks SET model = ?1, vector = ?2 WHERE node_id = ?3 AND ord = ?4 AND text = ?5",
-                params![e.name(), embedding::to_blob(&v), id, ord, text],
-            )?;
-        }
+        self.write_tx(|conn| {
+            let mut upd = conn.prepare_cached("UPDATE chunks SET model = ?1, vector = ?2 WHERE node_id = ?3 AND ord = ?4 AND text = ?5")?;
+            let mut ins_sig = conn.prepare_cached("INSERT OR REPLACE INTO chunk_sig (chunk_rowid, node_id, model, sig) VALUES (?1, ?2, ?3, ?4)")?;
+            let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
+            for ((rowid, id, ord, text, _), v) in rows.iter().zip(vectors) {
+                // Skip rows that were re-indexed meanwhile (their text changed).
+                if upd.execute(params![e.name(), embedding::to_blob(&v), id, ord, text])? == 0 {
+                    continue;
+                }
+                let sig = vecindex::signature(&v);
+                ins_sig.execute(params![rowid, id, e.name(), vecindex::sig_to_blob(&sig)])?;
+                match cache.as_mut() {
+                    Some(c) if c.model == e.name() => c.upsert(id, *rowid, &sig),
+                    Some(_) => {}
+                    None => self.vec_stale.store(true, Ordering::SeqCst),
+                }
+            }
+            Ok(())
+        })?;
         Ok(rows.len())
     }
 
     pub fn embedding_status(&self) -> CoreResult<EmbeddingStatus> {
         let e = self.embedder();
-        let conn = self.conn();
-        let (embedded, total): (u32, u32) = conn.query_row(
-            "SELECT COALESCE(SUM(model = ?1), 0), COUNT(*) FROM chunks",
-            [e.name()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let conn = self.read();
+        // Both counts use the `chunks_model` index instead of reading every passage.
+        let embedded: u32 = conn.query_row("SELECT COUNT(*) FROM chunks WHERE model = ?1", [e.name()], |r| r.get(0))?;
+        let total: u32 = conn.query_row("SELECT COUNT(*) FROM chunks INDEXED BY chunks_model", [], |r| r.get(0))?;
         Ok(EmbeddingStatus { model: e.name().to_string(), embedded, total })
     }
 
     /// Content hash currently stored for a path (to skip unchanged files).
     pub fn hash_for_path(&self, path: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .conn()
-            .query_row("SELECT content_hash FROM nodes WHERE path = ?1", [path], |r| r.get(0))
+            .read()
+            .prepare_cached("SELECT content_hash FROM nodes WHERE path = ?1")?
+            .query_row([path], |r| r.get(0))
             .optional()?)
     }
 
+    // --- performance --- warm start: stored hash, mtime and size of every file.
+    pub fn file_states(&self) -> CoreResult<HashMap<String, FileState>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT path, content_hash, file_mtime, file_size FROM nodes")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, FileState { hash: r.get(1)?, mtime: r.get(2)?, size: r.get(3)? })))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Remember the file's mtime and size so the next start can skip reading it.
+    pub fn set_file_state(&self, path: &str, mtime: i64, size: i64) -> CoreResult<()> {
+        self.write()
+            .prepare_cached("UPDATE nodes SET file_mtime = ?2, file_size = ?3 WHERE path = ?1")?
+            .execute(params![path, mtime, size])?;
+        Ok(())
+    }
+
     pub fn all_paths(&self) -> CoreResult<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT path FROM nodes UNION SELECT asset_path FROM annotation_layers")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -394,7 +887,8 @@ impl Index {
     /// apart (the second file gets a path-derived suffix) instead of failing.
     fn claim_id(conn: &Connection, wanted: &str, path: &str) -> CoreResult<String> {
         let owner: Option<String> = conn
-            .query_row("SELECT path FROM nodes WHERE id = ?1", [wanted], |r| r.get(0))
+            .prepare_cached("SELECT path FROM nodes WHERE id = ?1")?
+            .query_row([wanted], |r| r.get(0))
             .optional()?;
         match owner {
             Some(p) if p != path => {
@@ -406,114 +900,166 @@ impl Index {
         }
     }
 
-    fn delete_node_rows(conn: &Connection, id: &str) -> CoreResult<()> {
-        conn.execute("DELETE FROM nodes WHERE id = ?1", [id])?;
-        conn.execute("DELETE FROM nodes_fts WHERE id = ?1", [id])?;
-        conn.execute("DELETE FROM links WHERE source_id = ?1", [id])?;
-        conn.execute("DELETE FROM blocks WHERE node_id = ?1", [id])?;
-        conn.execute("DELETE FROM checkboxes WHERE node_id = ?1", [id])?;
-        conn.execute("DELETE FROM canvases WHERE node_id = ?1", [id])?;
-        conn.execute("DELETE FROM chunks WHERE node_id = ?1", [id])?;
+    fn delete_node_rows(&self, conn: &Connection, id: &str, rowid: i64) -> CoreResult<()> {
+        conn.prepare_cached("DELETE FROM nodes WHERE id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM bodies WHERE node_id = ?1")?.execute([id])?;
+        // By rowid: `id` is an unindexed FTS column, deleting by it scans the table.
+        conn.prepare_cached("DELETE FROM nodes_fts WHERE rowid = ?1")?.execute([rowid])?;
+        conn.prepare_cached("DELETE FROM links WHERE source_id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM blocks WHERE node_id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM checkboxes WHERE node_id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM canvases WHERE node_id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM chunks WHERE node_id = ?1")?.execute([id])?;
+        conn.prepare_cached("DELETE FROM chunk_sig WHERE node_id = ?1")?.execute([id])?;
+        let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
+        match cache.as_mut() {
+            Some(c) => c.remove_node(id),
+            None => self.vec_stale.store(true, Ordering::SeqCst),
+        }
         Ok(())
     }
 
-    fn remove_path_rows(conn: &Connection, path: &str) -> CoreResult<()> {
-        let old: Option<String> =
-            conn.query_row("SELECT id FROM nodes WHERE path = ?1", [path], |r| r.get(0)).optional()?;
-        if let Some(id) = old {
-            Self::delete_node_rows(conn, &id)?;
+    /// Remove the rows of whatever is stored at `path`; returns its old id.
+    fn remove_path_rows(&self, conn: &Connection, path: &str) -> CoreResult<Option<String>> {
+        let old: Option<(String, i64)> = conn
+            .prepare_cached("SELECT id, rowid FROM nodes WHERE path = ?1")?
+            .query_row([path], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((id, rowid)) = &old {
+            self.delete_node_rows(conn, id, *rowid)?;
         }
+        Ok(old.map(|(id, _)| id))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_node_row(
+        conn: &Connection,
+        id: &str,
+        path: &str,
+        kind: &str,
+        title: &str,
+        node_type: &str,
+        client: Option<&str>,
+        project: Option<&str>,
+        status: Option<&str>,
+        priority: Option<f64>,
+        due: Option<String>,
+        duration: Option<u32>,
+        gcal: Option<&str>,
+        github: Option<&str>,
+        tags_json: &str,
+        fm_json: &str,
+        hash: &str,
+    ) -> CoreResult<i64> {
+        conn.prepare_cached(
+            "INSERT INTO nodes (id, path, rpath, stem, kind, title, node_type, client, project, status, priority_score, \
+             due_date, duration_minutes, gcal_event_id, github_issue_url, tags, frontmatter, content_hash, indexed_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, datetime('now'))",
+        )?
+        .execute(params![
+            id,
+            path,
+            reversed(path),
+            file_stem(path),
+            kind,
+            title,
+            node_type,
+            client,
+            project,
+            status,
+            priority,
+            due,
+            duration,
+            gcal,
+            github,
+            tags_json,
+            fm_json,
+            hash,
+        ])?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    fn insert_body_and_fts(conn: &Connection, rowid: i64, id: &str, body: &str, title: &str, fts_body: &str, tags: &str, client: &str) -> CoreResult<()> {
+        conn.prepare_cached("INSERT OR REPLACE INTO bodies (node_id, body) VALUES (?1, ?2)")?.execute(params![id, body])?;
+        conn.prepare_cached("INSERT INTO nodes_fts (rowid, id, title, body, tags, client) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+            .execute(params![rowid, id, title, fts_body, tags, client])?;
         Ok(())
     }
 
     /// Index (or re-index) a Markdown node stored at vault-relative `path`.
     /// Returns the id under which it was stored.
     pub fn upsert_markdown(&self, path: &str, node: &Node, hash: &str) -> CoreResult<String> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        Self::remove_path_rows(&tx, path)?;
+        // Pure work (parsing, chunking, embedding) happens before the lock is taken.
         let fm = &node.frontmatter;
-        let id = Self::claim_id(&tx, &fm.id, path)?;
         let mut tags = fm.normalized_tags();
         tags.extend(markdown::extract_inline_tags(&node.body));
         tags.sort();
         tags.dedup();
         let tags_json = serde_json::to_string(&tags)?;
         let fm_json = serde_json::to_string(fm)?;
-        tx.execute(
-            "INSERT INTO nodes (id, path, stem, kind, title, node_type, client, project, status, priority_score, \
-             due_date, duration_minutes, gcal_event_id, github_issue_url, tags, frontmatter, body, content_hash, indexed_at) \
-             VALUES (?1, ?2, ?3, 'markdown', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, datetime('now'))",
-            params![
-                id,
+        let plain = markdown::plain_text(&node.body);
+        let links = markdown::extract_wikilinks(&node.body);
+        let blocks = markdown::extract_blocks(&node.body);
+        let checkboxes = markdown::extract_checkboxes(&node.body);
+        self.write_tx(|tx| {
+            let old = self.remove_path_rows(tx, path)?;
+            let id = Self::claim_id(tx, &fm.id, path)?;
+            let rowid = Self::insert_node_row(
+                tx,
+                &id,
                 path,
-                file_stem(path),
-                fm.title,
+                "markdown",
+                &fm.title,
                 fm.node_type.as_str(),
-                fm.client,
-                fm.project,
-                fm.status,
+                fm.client.as_deref(),
+                fm.project.as_deref(),
+                fm.status.as_deref(),
                 fm.priority_score,
                 fm.due_date.map(|d| d.to_string()),
                 fm.duration_minutes,
-                fm.gcal_event_id,
-                fm.github_issue_url,
-                tags_json,
-                fm_json,
-                node.body,
+                fm.gcal_event_id.as_deref(),
+                fm.github_issue_url.as_deref(),
+                &tags_json,
+                &fm_json,
                 hash,
-            ],
-        )?;
-        let plain = markdown::plain_text(&node.body);
-        tx.execute(
-            "INSERT INTO nodes_fts (id, title, body, tags, client) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, fm.title, plain, tags.join(" "), fm.client.clone().unwrap_or_default()],
-        )?;
-        for link in markdown::extract_wikilinks(&node.body) {
-            tx.execute(
-                "INSERT INTO links (source_id, target, heading, block_id, alias, kind, line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    id,
-                    link.target,
-                    link.heading,
-                    link.block_id,
-                    link.alias,
-                    if link.embed { "embed" } else { "link" },
-                    link.line as i64
-                ],
             )?;
-        }
-        for rel in &fm.relations {
-            tx.execute(
-                "INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, ?3)",
-                params![id, rel.target_name(), format!("relation:{}", rel.kind)],
-            )?;
-        }
-        for block in markdown::extract_blocks(&node.body) {
-            tx.execute(
-                "INSERT OR REPLACE INTO blocks (node_id, block_id, text, line) VALUES (?1, ?2, ?3, ?4)",
-                params![id, block.id, block.text, block.line as i64],
-            )?;
-        }
-        for cb in markdown::extract_checkboxes(&node.body) {
-            tx.execute(
-                "INSERT INTO checkboxes (node_id, line, text, done) VALUES (?1, ?2, ?3, ?4)",
-                params![id, cb.line as i64, cb.text, cb.done],
-            )?;
-        }
-        self.insert_chunks(&tx, &id, &fm.title, &plain)?;
-        Self::resolve_links(&tx)?;
-        tx.commit()?;
-        Ok(id)
+            Self::insert_body_and_fts(tx, rowid, &id, &node.body, &fm.title, &plain, &tags.join(" "), fm.client.as_deref().unwrap_or_default())?;
+            {
+                let mut ins = tx.prepare_cached(
+                    "INSERT INTO links (source_id, target, heading, block_id, alias, kind, line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )?;
+                for link in &links {
+                    ins.execute(params![
+                        id,
+                        link.target,
+                        link.heading,
+                        link.block_id,
+                        link.alias,
+                        if link.embed { "embed" } else { "link" },
+                        link.line as i64
+                    ])?;
+                }
+                let mut rel = tx.prepare_cached("INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, ?3)")?;
+                for r in &fm.relations {
+                    rel.execute(params![id, r.target_name(), format!("relation:{}", r.kind)])?;
+                }
+                let mut blk = tx.prepare_cached("INSERT OR REPLACE INTO blocks (node_id, block_id, text, line) VALUES (?1, ?2, ?3, ?4)")?;
+                for block in &blocks {
+                    blk.execute(params![id, block.id, block.text, block.line as i64])?;
+                }
+                let mut cbx = tx.prepare_cached("INSERT INTO checkboxes (node_id, line, text, done) VALUES (?1, ?2, ?3, ?4)")?;
+                for cb in &checkboxes {
+                    cbx.execute(params![id, cb.line as i64, cb.text, cb.done])?;
+                }
+            }
+            self.insert_chunks(tx, &id, &fm.title, &plain)?;
+            self.after_node_change(tx, Some(&id), old.as_deref())?;
+            Ok(id)
+        })
     }
 
     /// Index a `.canvas.json` board together with its computed topology.
     pub fn upsert_canvas(&self, path: &str, canvas: &Canvas, topo: &Topology, hash: &str) -> CoreResult<String> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        Self::remove_path_rows(&tx, path)?;
-        let wanted = canvas.id.clone().unwrap_or_else(|| markdown::derive_id(path));
-        let id = Self::claim_id(&tx, &wanted, path)?;
         let title = canvas.title.clone().unwrap_or_else(|| file_stem(path));
         let text: String = topo
             .nodes
@@ -523,63 +1069,69 @@ impl Index {
             .chain(topo.edges.iter().filter_map(|e| e.label.as_deref()))
             .collect::<Vec<_>>()
             .join("\n");
-        tx.execute(
-            "INSERT INTO nodes (id, path, stem, kind, title, node_type, client, project, body, content_hash, indexed_at) \
-             VALUES (?1, ?2, ?3, 'canvas', ?4, 'canvas', ?5, ?6, ?7, ?8, datetime('now'))",
-            params![id, path, file_stem(path), title, canvas.client, canvas.project, text, hash],
-        )?;
-        tx.execute(
-            "INSERT INTO nodes_fts (id, title, body, tags, client) VALUES (?1, ?2, ?3, '', ?4)",
-            params![id, title, text, canvas.client.clone().unwrap_or_default()],
-        )?;
-        tx.execute(
-            "INSERT INTO canvases (node_id, canvas, topology, mermaid) VALUES (?1, ?2, ?3, ?4)",
-            params![id, serde_json::to_string(canvas)?, serde_json::to_string(topo)?, topo.mermaid],
-        )?;
-        for n in &canvas.nodes {
-            if let Some(r) = &n.node_ref {
-                tx.execute(
-                    "INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, 'canvas_card')",
-                    params![id, r],
-                )?;
+        let canvas_json = serde_json::to_string(canvas)?;
+        let topo_json = serde_json::to_string(topo)?;
+        self.write_tx(|tx| {
+            let old = self.remove_path_rows(tx, path)?;
+            let wanted = canvas.id.clone().unwrap_or_else(|| markdown::derive_id(path));
+            let id = Self::claim_id(tx, &wanted, path)?;
+            let rowid = Self::insert_node_row(
+                tx,
+                &id,
+                path,
+                "canvas",
+                &title,
+                "canvas",
+                canvas.client.as_deref(),
+                canvas.project.as_deref(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "[]",
+                "{}",
+                hash,
+            )?;
+            Self::insert_body_and_fts(tx, rowid, &id, &text, &title, &text, "", canvas.client.as_deref().unwrap_or_default())?;
+            tx.prepare_cached("INSERT INTO canvases (node_id, canvas, topology, mermaid) VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![id, canvas_json, topo_json, topo.mermaid])?;
+            {
+                let mut ins = tx.prepare_cached("INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, ?3)")?;
+                for n in &canvas.nodes {
+                    if let Some(r) = &n.node_ref {
+                        ins.execute(params![id, r, "canvas_card"])?;
+                    }
+                    if let Some(f) = &n.file {
+                        ins.execute(params![id, f, "canvas_file"])?;
+                    }
+                }
             }
-            if let Some(f) = &n.file {
-                tx.execute(
-                    "INSERT INTO links (source_id, target, kind) VALUES (?1, ?2, 'canvas_file')",
-                    params![id, f],
-                )?;
-            }
-        }
-        self.insert_chunks(&tx, &id, &title, &text)?;
-        Self::resolve_links(&tx)?;
-        tx.commit()?;
-        Ok(id)
+            self.insert_chunks(tx, &id, &title, &text)?;
+            self.after_node_change(tx, Some(&id), old.as_deref())?;
+            Ok(id)
+        })
     }
 
     /// Index a binary asset (PDF, image, audio) with its extracted text.
     pub fn upsert_asset(&self, path: &str, node_type: &str, text: &str, hash: &str) -> CoreResult<String> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        Self::remove_path_rows(&tx, path)?;
-        let id = Self::claim_id(&tx, &markdown::derive_id(&format!("asset:{path}")), path)?;
-        let title = file_stem(path);
-        tx.execute(
-            "INSERT INTO nodes (id, path, stem, kind, title, node_type, body, content_hash, indexed_at) \
-             VALUES (?1, ?2, ?3, 'asset', ?4, ?5, ?6, ?7, datetime('now'))",
-            params![id, path, title, title, node_type, text, hash],
-        )?;
-        tx.execute(
-            "INSERT INTO nodes_fts (id, title, body, tags, client) VALUES (?1, ?2, ?3, '', '')",
-            params![id, title, text],
-        )?;
-        self.insert_chunks(&tx, &id, &title, text)?;
-        Self::resolve_links(&tx)?;
-        tx.commit()?;
-        Ok(id)
+        self.write_tx(|tx| {
+            let old = self.remove_path_rows(tx, path)?;
+            let id = Self::claim_id(tx, &markdown::derive_id(&format!("asset:{path}")), path)?;
+            let title = file_stem(path);
+            let rowid = Self::insert_node_row(
+                tx, &id, path, "asset", &title, node_type, None, None, None, None, None, None, None, None, "[]", "{}", hash,
+            )?;
+            Self::insert_body_and_fts(tx, rowid, &id, text, &title, text, "", "")?;
+            self.insert_chunks(tx, &id, &title, text)?;
+            self.after_node_change(tx, Some(&id), old.as_deref())?;
+            Ok(id)
+        })
     }
 
     pub fn upsert_annotation_layer(&self, layer: &AnnotationLayer) -> CoreResult<()> {
-        self.conn().execute(
+        self.write().execute(
             "INSERT OR REPLACE INTO annotation_layers (asset_path, layer) VALUES (?1, ?2)",
             params![layer.asset, serde_json::to_string(layer)?],
         )?;
@@ -587,12 +1139,12 @@ impl Index {
     }
 
     pub fn remove_annotation_layer(&self, asset_path: &str) -> CoreResult<()> {
-        self.conn().execute("DELETE FROM annotation_layers WHERE asset_path = ?1", [asset_path])?;
+        self.write().execute("DELETE FROM annotation_layers WHERE asset_path = ?1", [asset_path])?;
         Ok(())
     }
 
     pub fn annotation_layers(&self, asset_path: Option<&str>) -> CoreResult<Vec<AnnotationLayer>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT layer FROM annotation_layers WHERE (?1 IS NULL OR asset_path = ?1) ORDER BY asset_path",
         )?;
@@ -606,19 +1158,182 @@ impl Index {
 
     /// Remove whatever is indexed for `path` (file deleted or renamed).
     pub fn remove_path(&self, path: &str) -> CoreResult<()> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        Self::remove_path_rows(&tx, path)?;
-        tx.execute("DELETE FROM annotation_layers WHERE asset_path = ?1", [path])?;
-        Self::resolve_links(&tx)?;
-        tx.commit()?;
+        self.write_tx(|tx| {
+            let old = self.remove_path_rows(tx, path)?;
+            tx.execute("DELETE FROM annotation_layers WHERE asset_path = ?1", [path])?;
+            if old.is_some() {
+                self.after_node_change(tx, None, old.as_deref())?;
+            }
+            Ok(())
+        })
+    }
+
+    // --- performance --- link resolution.
+    //
+    // Rules (first match wins), the same as Obsidian uses for `[[links]]`:
+    // 1. exact id; 2. exact path, path + `.md`, path + `.canvas.json`;
+    // 3. path suffix after a `/` (`[[b/c.md]]` → `x/b/c.md`); 4. file stem,
+    // case-insensitive; 5. title, case-insensitive. Rules 3–5 prefer the
+    // shortest path, then the node indexed first.
+
+    /// Resolve one link target with indexed lookups.
+    fn resolve_target(conn: &Connection, target: &str) -> CoreResult<Option<String>> {
+        let one = |sql: &str, p: &dyn rusqlite::ToSql| -> CoreResult<Option<String>> {
+            Ok(conn.prepare_cached(sql)?.query_row([p], |r| r.get(0)).optional()?)
+        };
+        if let Some(id) = one("SELECT id FROM nodes WHERE id = ?1", &target)? {
+            return Ok(Some(id));
+        }
+        for p in [target.to_string(), format!("{target}.md"), format!("{target}.canvas.json")] {
+            if let Some(id) = one("SELECT id FROM nodes WHERE path = ?1", &p)? {
+                return Ok(Some(id));
+            }
+        }
+        let lo = reversed(&format!("/{target}"));
+        let hi = format!("{lo}\u{10FFFF}");
+        let suffix: Option<String> = conn
+            .prepare_cached(
+                "SELECT id FROM nodes WHERE rpath >= ?1 AND rpath < ?2 AND substr(rpath, 1, length(?1)) = ?1 \
+                 ORDER BY length(path), rowid LIMIT 1",
+            )?
+            .query_row(params![lo, hi], |r| r.get(0))
+            .optional()?;
+        if suffix.is_some() {
+            return Ok(suffix);
+        }
+        if let Some(id) = one("SELECT id FROM nodes WHERE lower(stem) = lower(?1) ORDER BY length(path), rowid LIMIT 1", &target)? {
+            return Ok(Some(id));
+        }
+        one("SELECT id FROM nodes WHERE lower(title) = lower(?1) ORDER BY length(path), rowid LIMIT 1", &target)
+    }
+
+    /// Every lowered link target that could resolve to the node `id`.
+    fn candidate_keys(conn: &Connection, id: &str) -> CoreResult<Vec<String>> {
+        let row: Option<(String, String, String)> = conn
+            .prepare_cached("SELECT path, stem, title FROM nodes WHERE id = ?1")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let Some((path, stem, title)) = row else { return Ok(vec![]) };
+        let mut keys: Vec<String> = vec![id.to_string(), path.clone(), stem, title];
+        for p in [path.strip_suffix(".md"), path.strip_suffix(".canvas.json")].into_iter().flatten() {
+            keys.push(p.to_string());
+        }
+        for (i, c) in path.char_indices() {
+            if c == '/' {
+                keys.push(path[i + 1..].to_string());
+            }
+        }
+        let mut keys: Vec<String> = keys.iter().map(|k| link_key(k)).collect();
+        keys.sort();
+        keys.dedup();
+        Ok(keys)
+    }
+
+    /// Re-resolve the links that a change of nodes `new_ids` (written) and
+    /// `old_ids` (removed or replaced) can affect: their own outgoing links,
+    /// links that pointed at the old nodes, and links whose target text names
+    /// one of the new nodes.
+    fn resolve_affected(conn: &Connection, new_ids: &[String], old_ids: &[String]) -> CoreResult<()> {
+        let mut rows: HashMap<i64, (String, Option<String>)> = HashMap::new();
+        let mut collect = |sql: &str, p: &str| -> CoreResult<()> {
+            let mut stmt = conn.prepare_cached(sql)?;
+            let it = stmt.query_map([p], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
+            for r in it {
+                let (rowid, target, tid) = r?;
+                rows.insert(rowid, (target, tid));
+            }
+            Ok(())
+        };
+        for id in new_ids {
+            collect("SELECT rowid, target, target_id FROM links WHERE source_id = ?1", id)?;
+            collect("SELECT rowid, target, target_id FROM links WHERE target_id = ?1", id)?;
+            for key in Self::candidate_keys(conn, id)? {
+                collect("SELECT rowid, target, target_id FROM links WHERE lower(target) = ?1", &key)?;
+            }
+        }
+        for id in old_ids {
+            collect("SELECT rowid, target, target_id FROM links WHERE target_id = ?1", id)?;
+        }
+        let mut cache: HashMap<String, Option<String>> = HashMap::new();
+        let mut upd = conn.prepare_cached("UPDATE links SET target_id = ?1 WHERE rowid = ?2")?;
+        for (rowid, (target, old)) in rows {
+            let new = match cache.get(&target) {
+                Some(v) => v.clone(),
+                None => {
+                    let v = Self::resolve_target(conn, &target)?;
+                    cache.insert(target.clone(), v.clone());
+                    v
+                }
+            };
+            if new != old {
+                upd.execute(params![new, rowid])?;
+            }
+        }
         Ok(())
     }
 
-    /// Resolve link targets to node ids by id, path, file stem or title
-    /// (case-insensitive), the same rules Obsidian uses for `[[links]]`.
-    fn resolve_links(conn: &Connection) -> CoreResult<()> {
-        conn.execute_batch(
+    /// Resolve every link in the vault at once (end of a full scan): hash
+    /// maps of all ids, paths, path suffixes, stems and titles, then one
+    /// update per link whose target changed.
+    pub fn resolve_all(&self) -> CoreResult<()> {
+        self.write_tx(|conn| {
+            let nodes: Vec<(i64, String, String, String, String)> = {
+                let mut stmt = conn.prepare("SELECT rowid, id, path, stem, title FROM nodes")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+                rows.collect::<Result<_, _>>()?
+            };
+            let ids: HashSet<&str> = nodes.iter().map(|n| n.1.as_str()).collect();
+            let paths: HashMap<&str, &str> = nodes.iter().map(|n| (n.2.as_str(), n.1.as_str())).collect();
+            let mut suffix: HashMap<String, Best> = HashMap::new();
+            let mut stem: HashMap<String, Best> = HashMap::new();
+            let mut title: HashMap<String, Best> = HashMap::new();
+            for (rowid, id, path, st, ti) in &nodes {
+                let b = Best { len: path.chars().count(), rowid: *rowid, id };
+                for (i, c) in path.char_indices() {
+                    if c == '/' {
+                        keep_best(&mut suffix, path[i + 1..].to_string(), b);
+                    }
+                }
+                keep_best(&mut stem, link_key(st), b);
+                keep_best(&mut title, link_key(ti), b);
+            }
+            let resolve = |t: &str| -> Option<String> {
+                if ids.contains(t) {
+                    return Some(t.to_string());
+                }
+                for p in [t.to_string(), format!("{t}.md"), format!("{t}.canvas.json")] {
+                    if let Some(id) = paths.get(p.as_str()) {
+                        return Some(id.to_string());
+                    }
+                }
+                suffix
+                    .get(t)
+                    .or_else(|| stem.get(&link_key(t)))
+                    .or_else(|| title.get(&link_key(t)))
+                    .map(|b| b.id.to_string())
+            };
+            let links: Vec<(i64, String, Option<String>)> = {
+                let mut stmt = conn.prepare("SELECT rowid, target, target_id FROM links")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                rows.collect::<Result<_, _>>()?
+            };
+            let mut upd = conn.prepare_cached("UPDATE links SET target_id = ?1 WHERE rowid = ?2")?;
+            let mut memo: HashMap<&str, Option<String>> = HashMap::new();
+            for (rowid, target, old) in &links {
+                let new = memo.entry(target.as_str()).or_insert_with(|| resolve(target));
+                if *new != *old {
+                    upd.execute(params![new.as_deref(), rowid])?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// The original single-statement resolution (every link, unindexed
+    /// suffix scan). Kept only to prove that the new resolution is identical.
+    #[doc(hidden)]
+    pub fn resolve_all_reference_sql(&self) -> CoreResult<()> {
+        self.write().execute_batch(
             "UPDATE links SET target_id = COALESCE(
                 (SELECT id FROM nodes WHERE id = links.target),
                 (SELECT id FROM nodes WHERE path = links.target OR path = links.target || '.md' OR path = links.target || '.canvas.json' LIMIT 1),
@@ -630,44 +1345,55 @@ impl Index {
         Ok(())
     }
 
+    /// `(rowid, target_id)` of every link, for comparisons.
+    #[doc(hidden)]
+    pub fn link_targets(&self) -> CoreResult<Vec<(i64, Option<String>)>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT rowid, target_id FROM links ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn get_summary(&self, id: &str) -> CoreResult<Option<NodeSummary>> {
-        let conn = self.conn();
-        Ok(conn
-            .query_row(&format!("SELECT {SUMMARY_COLS} FROM nodes WHERE id = ?1"), [id], summary_from_row)
-            .optional()?)
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(&format!("SELECT {SUMMARY_COLS} FROM nodes WHERE id = ?1"))?;
+        Ok(stmt.query_row([id], summary_from_row).optional()?)
     }
 
     /// Resolve a reference given by an agent or the UI: id, path, stem or title.
     pub fn resolve(&self, reference: &str) -> CoreResult<Option<NodeSummary>> {
         let r = reference.trim().trim_start_matches("[[").trim_end_matches("]]");
         let r = r.split(['#', '|']).next().unwrap_or(r).trim();
-        let conn = self.conn();
+        let conn = self.read();
         let sql = format!(
             "SELECT {SUMMARY_COLS} FROM nodes WHERE id = ?1 OR path = ?1 OR path = ?1 || '.md' \
              OR lower(stem) = lower(?1) OR lower(title) = lower(?1) \
              ORDER BY (id = ?1) DESC, (path = ?1) DESC, length(path) LIMIT 1"
         );
-        Ok(conn.query_row(&sql, [r], summary_from_row).optional()?)
+        let found = conn.prepare_cached(&sql)?.query_row([r], summary_from_row).optional()?;
+        Ok(found)
     }
 
     pub fn body(&self, id: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .conn()
-            .query_row("SELECT body FROM nodes WHERE id = ?1", [id], |r| r.get(0))
+            .read()
+            .prepare_cached("SELECT body FROM bodies WHERE node_id = ?1")?
+            .query_row([id], |r| r.get(0))
             .optional()?)
     }
 
     pub fn frontmatter_json(&self, id: &str) -> CoreResult<Option<serde_json::Value>> {
         let raw: Option<String> = self
-            .conn()
-            .query_row("SELECT frontmatter FROM nodes WHERE id = ?1", [id], |r| r.get(0))
+            .read()
+            .prepare_cached("SELECT frontmatter FROM nodes WHERE id = ?1")?
+            .query_row([id], |r| r.get(0))
             .optional()?;
         Ok(raw.map(|r| serde_json::from_str(&r)).transpose()?)
     }
 
     /// Every Markdown node with its frontmatter (databases read rows from this).
     pub fn markdown_with_frontmatter(&self) -> CoreResult<Vec<(NodeSummary, serde_json::Value)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let sql = format!("SELECT {SUMMARY_COLS}, frontmatter FROM nodes WHERE kind = 'markdown' ORDER BY path");
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map([], |row| {
@@ -686,7 +1412,7 @@ impl Index {
 
     /// Checked and total `- [ ]` items per node.
     pub fn checkbox_counts(&self) -> CoreResult<std::collections::HashMap<String, (u32, u32)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT node_id, SUM(done), COUNT(*) FROM checkboxes GROUP BY node_id")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, u32>(1)?, r.get::<_, u32>(2)?))))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -714,74 +1440,215 @@ impl Index {
         (sql, args)
     }
 
+    fn has_filter(filter: &NodeFilter) -> bool {
+        [&filter.client, &filter.project, &filter.node_type, &filter.status, &filter.kind, &filter.tag]
+            .iter()
+            .any(|v| v.as_deref().is_some_and(|v| !v.is_empty()))
+    }
+
+    /// One page of nodes (`limit`, default 500, and `offset`), sorted by kind and title.
     pub fn list(&self, filter: &NodeFilter) -> CoreResult<Vec<NodeSummary>> {
-        let (where_sql, args) = Self::filter_sql(filter, "n");
-        let limit = filter.limit.unwrap_or(500).min(10_000);
+        self.list_page(filter, Some(filter.limit.unwrap_or(500)))
+    }
+
+    // --- performance --- every matching node, without a row cap.
+    pub fn list_all(&self, filter: &NodeFilter) -> CoreResult<Vec<NodeSummary>> {
+        self.list_page(&NodeFilter { offset: None, ..filter.clone() }, None)
+    }
+
+    /// All Markdown nodes of the given types (optionally of one client).
+    pub fn list_types(&self, client: Option<&str>, types: &[&str]) -> CoreResult<Vec<NodeSummary>> {
+        if types.is_empty() {
+            return Ok(vec![]);
+        }
+        let placeholders = (0..types.len()).map(|i| format!("?{}", i + 2)).collect::<Vec<_>>().join(", ");
         let sql = format!(
-            "SELECT {} FROM nodes n WHERE {where_sql} ORDER BY n.kind DESC, lower(n.title) LIMIT {limit}",
-            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
+            "SELECT {} FROM nodes n WHERE n.kind = 'markdown' AND n.node_type IN ({placeholders}) \
+             AND (?1 IS NULL OR lower(n.client) = lower(?1)) ORDER BY lower(n.title)",
+            summary_cols("n")
         );
-        let conn = self.conn();
-        let mut stmt = conn.prepare(&sql)?;
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![client.filter(|c| !c.is_empty()).map_or(rusqlite::types::Value::Null, |c| rusqlite::types::Value::Text(c.into()))];
+        values.extend(types.iter().map(|t| rusqlite::types::Value::Text(t.to_string())));
+        let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), summary_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn list_page(&self, filter: &NodeFilter, limit: Option<usize>) -> CoreResult<Vec<NodeSummary>> {
+        let (where_sql, args) = Self::filter_sql(filter, "n");
+        let limit = limit.map_or(-1, |l| l.min(i64::MAX as usize) as i64);
+        let offset = filter.offset.unwrap_or(0) as i64;
+        let sql = format!(
+            "SELECT {} FROM nodes n WHERE {where_sql} ORDER BY n.kind DESC, lower(n.title), n.rowid LIMIT {limit} OFFSET {offset}",
+            summary_cols("n")
+        );
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), summary_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Number of nodes matching a filter (paging in the UI).
+    pub fn count(&self, filter: &NodeFilter) -> CoreResult<usize> {
+        let (where_sql, args) = Self::filter_sql(filter, "n");
+        let conn = self.read();
+        let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM nodes n WHERE {where_sql}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
     fn fulltext(&self, query: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
+        let hits = self.fulltext_match(&q, filter, limit)?;
+        if !hits.is_empty() {
+            return Ok(hits);
+        }
+        // --- performance --- a question rarely has all its words in one note:
+        // fall back to any of the meaningful words, ranked by BM25.
+        match fts_or_query(query) {
+            Some(or) => self.fulltext_match(&or, filter, limit),
+            None => Ok(hits),
+        }
+    }
+
+    /// Top `limit` matches of an FTS5 query. The ranking runs on the FTS
+    /// table alone; only the top rows are joined and get a snippet.
+    fn fulltext_match(&self, q: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
         let (where_sql, mut args) = Self::filter_sql(filter, "n");
-        args.push(q);
+        args.push(q.to_string());
         let qi = args.len();
-        let sql = format!(
-            "SELECT {}, snippet(nodes_fts, 2, '«', '»', '…', 12), bm25(nodes_fts, 0.0, 8.0, 1.0, 4.0, 2.0) AS rank \
-             FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.id \
-             WHERE nodes_fts MATCH ?{qi} AND {where_sql} ORDER BY rank LIMIT {limit}",
-            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
-        );
-        let conn = self.conn();
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
-            let mut s = summary_from_row(row)?;
-            s.snippet = row.get(14)?;
-            let rank: f64 = row.get(15)?;
-            s.score = Some(-rank);
-            Ok(s)
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let sql = if Self::has_filter(filter) {
+            format!(
+                "SELECT {}, f.rank FROM (SELECT rowid AS r, rank FROM nodes_fts WHERE nodes_fts MATCH ?{qi}) f \
+                 JOIN nodes n ON n.rowid = f.r WHERE {where_sql} ORDER BY f.rank LIMIT {limit}",
+                summary_cols("n")
+            )
+        } else {
+            format!(
+                "SELECT {}, f.rank FROM (SELECT rowid AS r, rank FROM nodes_fts WHERE nodes_fts MATCH ?{qi} ORDER BY rank LIMIT {limit}) f \
+                 JOIN nodes n ON n.rowid = f.r WHERE {where_sql} ORDER BY f.rank",
+                summary_cols("n")
+            )
+        };
+        let conn = self.read_with(Some(QUERY_BUDGET));
+        let mut hits: Vec<NodeSummary> = {
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
+                let mut s = summary_from_row(row)?;
+                let rank: f64 = row.get(14)?;
+                s.score = Some(-rank);
+                Ok(s)
+            })?;
+            rows.collect::<Result<_, _>>().map_err(budget_error)?
+        };
+        let mut snip = conn.prepare_cached(
+            "SELECT snippet(nodes_fts, 2, '«', '»', '…', 12) FROM nodes_fts WHERE nodes_fts MATCH ?1 AND rowid = (SELECT rowid FROM nodes WHERE id = ?2)",
+        )?;
+        for h in hits.iter_mut() {
+            h.snippet = snip.query_row(params![q, h.id], |r| r.get(0)).optional().map_err(budget_error)?;
+        }
+        Ok(hits)
+    }
+
+    /// Load the passage signatures of the current model (first semantic query).
+    fn ensure_vectors(&self, model: &str) -> CoreResult<()> {
+        // Lock order everywhere: database connection first, then the cache.
+        let conn = self.read();
+        let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.as_ref().is_some_and(|c| c.model == model && !c.needs_compaction()) {
+            return Ok(());
+        }
+        let mut stmt = conn.prepare("SELECT chunk_rowid, node_id, sig FROM chunk_sig WHERE model = ?1")?;
+        let mut rows = stmt.query([model])?;
+        let mut c: Option<VecCache> = None;
+        while let Some(r) = rows.next()? {
+            let rowid: i64 = r.get(0)?;
+            let node: String = r.get(1)?;
+            let sig = vecindex::sig_from_blob(r.get_ref(2)?.as_blob()?);
+            let c = c.get_or_insert_with(|| VecCache::new(model, sig.len() / 2));
+            c.upsert(&node, rowid, &sig);
+        }
+        *cache = Some(c.unwrap_or_else(|| VecCache::new(model, 0)));
+        Ok(())
     }
 
     fn semantic(&self, query: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
         let e = self.embedder();
-        let qv = e.embed_query(query);
+        let query: String = query.chars().take(4 * MAX_QUERY_CHARS).collect();
+        let qv = e.embed_query(&query);
         if qv.iter().all(|x| *x == 0.0) {
             return Ok(vec![]);
         }
-        let (where_sql, mut args) = Self::filter_sql(filter, "n");
-        args.push(e.name().to_string());
-        let mi = args.len();
-        // sqlite-vec computes the distance; the bare `c.text` is the closest passage.
-        let sql = format!(
-            "SELECT {}, c.text, MIN(vec_distance_cosine(c.vector, ?{q})) AS d \
-             FROM chunks c JOIN nodes n ON n.id = c.node_id \
-             WHERE c.model = ?{mi} AND c.vector IS NOT NULL AND {where_sql} \
-             GROUP BY n.id ORDER BY d LIMIT {limit}",
-            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", "),
-            q = mi + 1
-        );
-        let conn = self.conn();
-        let mut stmt = conn.prepare(&sql)?;
-        let mut values: Vec<rusqlite::types::Value> = args.into_iter().map(rusqlite::types::Value::Text).collect();
-        values.push(rusqlite::types::Value::Blob(embedding::to_blob(&qv)));
-        let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
-            let mut s = summary_from_row(row)?;
-            let passage: String = row.get(14)?;
-            let d: f64 = row.get(15)?;
-            s.snippet = Some(embedding::excerpt(&passage, 240));
-            s.score = Some(((1.0 - d) * 1000.0).round() / 1000.0);
-            Ok(s)
-        })?;
+        let allowed: Option<HashSet<String>> = if Self::has_filter(filter) {
+            let (where_sql, args) = Self::filter_sql(filter, "n");
+            let conn = self.read();
+            let mut stmt = conn.prepare_cached(&format!("SELECT n.id FROM nodes n WHERE {where_sql}"))?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get::<_, String>(0))?;
+            Some(rows.collect::<Result<_, _>>()?)
+        } else {
+            None
+        };
+        self.ensure_vectors(e.name())?;
+        let candidates = {
+            let cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(c) = cache.as_ref() else { return Ok(vec![]) };
+            let max_nodes = (limit * 8).max(64);
+            c.candidates(&vecindex::signature(&qv), allowed.as_ref(), 2, max_nodes)
+        };
+        if candidates.is_empty() {
+            return Ok(vec![]);
+        }
+        // Exact re-ranking of the candidate passages.
+        let mut best: HashMap<String, (f32, String)> = HashMap::new();
+        {
+            let conn = self.read();
+            let placeholders = (0..candidates.len()).map(|i| format!("?{}", i + 2)).collect::<Vec<_>>().join(",");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT node_id, text, vector FROM chunks WHERE model = ?1 AND rowid IN ({placeholders}) AND vector IS NOT NULL"
+            ))?;
+            let mut values: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(e.name().into())];
+            values.extend(candidates.iter().map(|r| rusqlite::types::Value::Integer(*r)));
+            let mut rows = stmt.query(rusqlite::params_from_iter(values.iter()))?;
+            while let Some(r) = rows.next()? {
+                let node: String = r.get(0)?;
+                let v = embedding::from_blob(r.get_ref(2)?.as_blob()?);
+                let sim = embedding::cosine(&qv, &v);
+                if best.get(&node).is_none_or(|(s, _)| sim > *s) {
+                    best.insert(node, (sim, r.get(1)?));
+                }
+            }
+        }
+        let min = e.min_score();
+        let mut ranked: Vec<(String, f32, String)> =
+            best.into_iter().filter(|(_, (s, _))| *s > min).map(|(id, (s, t))| (id, s, t)).collect();
+        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+        ranked.truncate(limit);
+        let mut out = Vec::with_capacity(ranked.len());
+        for (id, sim, text) in ranked {
+            if let Some(mut s) = self.get_summary(&id)? {
+                s.snippet = Some(embedding::excerpt(&text, 240));
+                s.score = Some(((sim as f64) * 1000.0).round() / 1000.0);
+                out.push(s);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The previous brute-force semantic search over every passage. Kept
+    /// only to measure the recall of [`Index::search`] against it.
+    #[doc(hidden)]
+    pub fn semantic_exact(&self, query: &str, limit: usize) -> CoreResult<Vec<String>> {
+        let e = self.embedder();
+        let qv = e.embed_query(query);
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT node_id, MIN(vec_distance_cosine(vector, ?1)) AS d FROM chunks WHERE model = ?2 AND vector IS NOT NULL \
+             GROUP BY node_id ORDER BY d LIMIT ?3",
+        )?;
         let min = e.min_score() as f64;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|s| s.score.unwrap_or(0.0) > min).collect())
+        let rows = stmt.query_map(params![embedding::to_blob(&qv), e.name(), limit as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|(_, d)| 1.0 - d > min).map(|(id, _)| id).collect())
     }
 
     /// Full-text, semantic or hybrid (reciprocal rank fusion) search.
@@ -820,8 +1687,8 @@ impl Index {
     }
 
     fn link_refs(&self, sql: &str, id: &str) -> CoreResult<Vec<LinkRef>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(sql)?;
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(sql)?;
         let rows = stmt.query_map([id], |r| {
             Ok(LinkRef {
                 source_id: r.get(0)?,
@@ -861,35 +1728,36 @@ impl Index {
     pub fn unlinked_mentions(&self, id: &str) -> CoreResult<Vec<NodeSummary>> {
         let Some(node) = self.get_summary(id)? else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", node.title.replace('"', ""));
-        let conn = self.conn();
+        let conn = self.read_with(Some(QUERY_BUDGET));
         let sql = format!(
-            "SELECT {} FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.id \
+            "SELECT {} FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid \
              WHERE nodes_fts MATCH ?1 AND n.id != ?2 \
              AND NOT EXISTS (SELECT 1 FROM links l WHERE l.source_id = n.id AND l.target_id = ?2) LIMIT 50",
-            SUMMARY_COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
+            summary_cols("n")
         );
-        let mut stmt = conn.prepare(&sql)?;
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![format!("body : {phrase}"), id], summary_from_row)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        match rows.collect::<Result<_, _>>() {
+            Ok(v) => Ok(v),
+            // A title that occurs in thousands of notes: show none rather than block the note switch.
+            Err(e) if is_interrupt(&e) => Ok(vec![]),
+            Err(e) => Err(e.into()),
+        }
     }
 
     pub fn block(&self, node_id: &str, block_id: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .conn()
-            .query_row(
-                "SELECT text FROM blocks WHERE node_id = ?1 AND block_id = ?2",
-                [node_id, block_id],
-                |r| r.get(0),
-            )
+            .read()
+            .prepare_cached("SELECT text FROM blocks WHERE node_id = ?1 AND block_id = ?2")?
+            .query_row([node_id, block_id], |r| r.get(0))
             .optional()?)
     }
 
     pub fn canvas(&self, id: &str) -> CoreResult<Option<(Canvas, Topology)>> {
         let row: Option<(String, String)> = self
-            .conn()
-            .query_row("SELECT canvas, topology FROM canvases WHERE node_id = ?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            .read()
+            .prepare_cached("SELECT canvas, topology FROM canvases WHERE node_id = ?1")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         match row {
             Some((c, t)) => Ok(Some((serde_json::from_str(&c)?, serde_json::from_str(&t)?))),
@@ -899,8 +1767,8 @@ impl Index {
 
     /// Canvas ids that embed a live card for `node_id` (to refresh their topology).
     pub fn canvases_referencing(&self, node_id: &str) -> CoreResult<Vec<String>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT n.path FROM links l JOIN nodes n ON n.id = l.source_id \
              WHERE l.kind = 'canvas_card' AND l.target_id = ?1",
         )?;
@@ -909,16 +1777,18 @@ impl Index {
     }
 
     pub fn title_of(&self, id: &str) -> Option<String> {
-        self.conn()
-            .query_row("SELECT title FROM nodes WHERE id = ?1", [id], |r| r.get(0))
+        self.read()
+            .prepare_cached("SELECT title FROM nodes WHERE id = ?1")
+            .ok()?
+            .query_row([id], |r| r.get(0))
             .optional()
             .ok()
             .flatten()
     }
 
     pub fn clients(&self) -> CoreResult<Vec<ClientInfo>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
             "SELECT n.client, COUNT(*), \
                SUM(CASE WHEN n.node_type IN ('task','story','epic') AND lower(COALESCE(n.status,'')) NOT IN ('done','closed','cancelled','canceled') THEN 1 ELSE 0 END), \
                (SELECT json_extract(c.frontmatter, '$.tier') FROM nodes c WHERE c.node_type = 'client' AND (lower(c.title) = lower(n.client) OR lower(c.client) = lower(n.client)) LIMIT 1) \
@@ -940,8 +1810,8 @@ impl Index {
     }
 
     pub fn stats(&self) -> CoreResult<IndexStats> {
-        let conn = self.conn();
-        let count = |sql: &str| -> CoreResult<u32> { Ok(conn.query_row(sql, [], |r| r.get(0))?) };
+        let conn = self.read();
+        let count = |sql: &str| -> CoreResult<u32> { Ok(conn.prepare_cached(sql)?.query_row([], |r| r.get(0))?) };
         Ok(IndexStats {
             nodes: count("SELECT COUNT(*) FROM nodes")?,
             notes: count("SELECT COUNT(*) FROM nodes WHERE kind = 'markdown' AND node_type NOT IN ('task','story','epic')")?,
@@ -955,8 +1825,8 @@ impl Index {
 
     /// All link edges between existing nodes (for the knowledge graph).
     pub fn graph_edges(&self) -> CoreResult<Vec<(String, String, String)>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT source_id, target_id, kind FROM links WHERE target_id IS NOT NULL AND target_id != source_id",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -966,8 +1836,8 @@ impl Index {
     /// Raw query for blockers: open nodes that block `id` via `relation:blocks`
     /// (A blocks B) or via B's own `relation:blocked_by`.
     pub fn open_blockers(&self, id: &str) -> CoreResult<Vec<String>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
             "SELECT b.title FROM links l JOIN nodes b ON b.id = l.source_id \
                WHERE l.kind = 'relation:blocks' AND l.target_id = ?1 \
                AND lower(COALESCE(b.status,'')) NOT IN ('done','closed','cancelled','canceled') \
@@ -982,18 +1852,16 @@ impl Index {
 
     /// Number of open tasks that this node blocks.
     pub fn blocking_count(&self, id: &str) -> CoreResult<u32> {
-        Ok(self.conn().query_row(
+        Ok(self.read().prepare_cached(
             "SELECT COUNT(*) FROM links l JOIN nodes t ON t.id = l.target_id \
              WHERE l.kind = 'relation:blocks' AND l.source_id = ?1 \
              AND lower(COALESCE(t.status,'')) NOT IN ('done','closed','cancelled','canceled')",
-            [id],
-            |r| r.get(0),
-        )?)
+        )?.query_row([id], |r| r.get(0))?)
     }
 
     /// `(source title, target)` of links that point at nothing.
     pub fn unresolved(&self) -> CoreResult<Vec<(String, String)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT n.title, l.target FROM links l JOIN nodes n ON n.id = l.source_id WHERE l.target_id IS NULL ORDER BY n.title",
         )?;
@@ -1002,10 +1870,11 @@ impl Index {
     }
 
     pub fn clear(&self) -> CoreResult<()> {
-        self.conn().execute_batch(
-            "DELETE FROM nodes; DELETE FROM nodes_fts; DELETE FROM links; DELETE FROM blocks; \
-             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM chunks;",
+        self.write().execute_batch(
+            "DELETE FROM nodes; DELETE FROM bodies; DELETE FROM nodes_fts; DELETE FROM links; DELETE FROM blocks; \
+             DELETE FROM checkboxes; DELETE FROM canvases; DELETE FROM annotation_layers; DELETE FROM chunks; DELETE FROM chunk_sig;",
         )?;
+        *self.vectors.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(())
     }
 }
@@ -1015,7 +1884,6 @@ impl From<rusqlite::types::FromSqlError> for CoreError {
         CoreError::Invalid(e.to_string())
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

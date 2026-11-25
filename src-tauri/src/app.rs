@@ -122,7 +122,7 @@ fn activate_vault(app: &AppHandle, path: PathBuf) -> CmdResult<Arc<Vault>> {
     Ok(vault)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn get_app_info(state: State<'_, SlateState>) -> CmdResult<AppInfo> {
     let vault = state.vault();
     let cfg = state.config.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -140,7 +140,7 @@ fn get_app_info(state: State<'_, SlateState>) -> CmdResult<AppInfo> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn open_vault(app: AppHandle, path: String) -> CmdResult<AppInfo> {
     let p = PathBuf::from(&path);
     if !p.is_dir() {
@@ -150,7 +150,7 @@ fn open_vault(app: AppHandle, path: String) -> CmdResult<AppInfo> {
     get_app_info(app.state())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn open_demo_vault(app: AppHandle) -> CmdResult<AppInfo> {
     let path = config::default_demo_vault();
     demo::write_demo_vault(&path)?;
@@ -158,17 +158,31 @@ fn open_demo_vault(app: AppHandle) -> CmdResult<AppInfo> {
     get_app_info(app.state())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn rescan_vault(state: State<'_, SlateState>) -> CmdResult<crate::core::vault::ScanReport> {
-    state.vault().full_scan()
+    // --- performance --- the manual rescan also re-reads files whose mtime and size look unchanged
+    state.vault().full_scan_verified()
 }
 
-#[tauri::command]
+// --- performance ---
+/// Progress of the running (or last) full scan.
+#[tauri::command(async)] // --- performance --- off the main thread
+fn scan_state(state: State<'_, SlateState>) -> CmdResult<crate::core::index::ScanState> {
+    Ok(state.vault().index.scan_state())
+}
+
+/// Notes related by meaning (semantic search), loaded after the note itself.
+#[tauri::command(async)] // --- performance --- off the main thread
+fn related_nodes(state: State<'_, SlateState>, reference: String, limit: Option<usize>) -> CmdResult<Vec<NodeSummary>> {
+    state.vault().related_to(&reference, limit.unwrap_or(6).clamp(1, 50))
+}
+
+#[tauri::command(async)] // --- performance --- off the main thread
 fn list_nodes(state: State<'_, SlateState>, filter: Option<NodeFilter>) -> CmdResult<Vec<NodeSummary>> {
     state.vault().index.list(&filter.unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn search_nodes(
     state: State<'_, SlateState>,
     query: String,
@@ -185,7 +199,7 @@ pub struct NodeDocument {
     pub raw: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDocument> {
     let vault = state.vault();
     let context = vault.node_context(&reference)?;
@@ -199,7 +213,7 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
 
 /// Save raw Markdown (frontmatter + body) to a node's file. The text is
 /// validated first so a typo in YAML never corrupts the index.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String) -> CmdResult<String> {
     let vault = state.vault();
     let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
@@ -208,7 +222,7 @@ fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String) -> Cmd
     Ok(vault.index_file(&abs)?.unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn create_note(state: State<'_, SlateState>, title: String, folder: Option<String>, node_type: Option<String>) -> CmdResult<NodeSummary> {
     let vault = state.vault();
     let kind: NodeType = node_type.as_deref().unwrap_or("note").parse().unwrap_or_default();
@@ -216,23 +230,23 @@ fn create_note(state: State<'_, SlateState>, title: String, folder: Option<Strin
     vault.index.get_summary(&id)?.ok_or(CoreError::NotFound(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn upsert_task(state: State<'_, SlateState>, input: TaskInput) -> CmdResult<NodeSummary> {
     state.vault().upsert_task(input)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn list_clients(state: State<'_, SlateState>) -> CmdResult<Vec<ClientInfo>> {
     state.vault().index.clients()
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn client_priorities(state: State<'_, SlateState>, client: Option<String>) -> CmdResult<Vec<ClientPriorities>> {
     priority::client_priorities(&state.vault(), client.as_deref(), 50, None)
 }
 
 /// Time blocks for one day (`YYYY-MM-DD`, default: today).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn time_blocks(state: State<'_, SlateState>, date: Option<String>) -> CmdResult<Vec<TimeBlock>> {
     let day = match date {
         Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").map_err(|e| CoreError::Invalid(format!("date `{d}`: {e}")))?,
@@ -242,29 +256,29 @@ fn time_blocks(state: State<'_, SlateState>, date: Option<String>) -> CmdResult<
 }
 
 /// Move a node's file to the vault trash (used by Undo). Returns the trash path.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn trash_node(state: State<'_, SlateState>, path: String) -> CmdResult<String> {
     state.vault().trash_file(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn restore_node(state: State<'_, SlateState>, trash_path: String, path: String) -> CmdResult<Option<String>> {
     state.vault().restore_file(&trash_path, &path)
 }
 
 /// A board as written on disk, with its topology (interactive canvas).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn get_board(state: State<'_, SlateState>, reference: String) -> CmdResult<BoardDoc> {
     state.vault().board(&reference)
 }
 
 /// Save a board (validated); returns it with a fresh topology.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas) -> CmdResult<BoardDoc> {
     state.vault().save_board(&path, &canvas)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn create_board(state: State<'_, SlateState>, title: String, folder: Option<String>, client: Option<String>) -> CmdResult<BoardDoc> {
     let folder = folder.unwrap_or_else(|| match &client {
         Some(c) => format!("clients/{}", crate::core::vault::slugify(c)),
@@ -274,40 +288,40 @@ fn create_board(state: State<'_, SlateState>, title: String, folder: Option<Stri
 }
 
 /// Doc → Canvas: the board mirroring a note (created on first use).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn doc_board(state: State<'_, SlateState>, note: String) -> CmdResult<BoardDoc> {
     state.vault().doc_board(&note)
 }
 
 /// Canvas → Doc: move a card into the linked note.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn card_to_doc(state: State<'_, SlateState>, path: String, node_id: String) -> CmdResult<BoardDoc> {
     state.vault().card_to_doc(&path, &node_id)
 }
 
 /// Tasks, stories and epics with hierarchy, dependencies, priority and a
 /// critical-path schedule (Work views).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn work_items(state: State<'_, SlateState>, client: Option<String>) -> CmdResult<Vec<WorkItem>> {
     state.vault().work_items(client.as_deref(), None)
 }
 
 /// Parse a quick-capture sentence without writing anything.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn parse_capture(state: State<'_, SlateState>, text: String, scope: Option<String>) -> CmdResult<Capture> {
     state.vault().parse_capture(&text, scope.as_deref(), chrono::Local::now().naive_local())
 }
 
 /// Parse a quick-capture sentence and create the task.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn capture_task(state: State<'_, SlateState>, text: String, scope: Option<String>) -> CmdResult<NodeSummary> {
     Ok(state.vault().capture_task(&text, scope.as_deref(), chrono::Local::now().naive_local())?.1)
 }
 
 /// State of the local semantic model and of the passage index.
-#[tauri::command]
-fn semantic_status(state: State<'_, SlateState>) -> SemanticStatus {
-    crate::semantic::status(&state.vault())
+#[tauri::command(async)] // --- performance --- off the main thread
+fn semantic_status(state: State<'_, SlateState>) -> CmdResult<SemanticStatus> {
+    Ok(crate::semantic::status(&state.vault()))
 }
 
 /// Download (once) and switch on the local semantic model.
@@ -322,14 +336,14 @@ async fn install_semantic_model(app: AppHandle) -> CmdResult<SemanticStatus> {
 }
 
 /// Copy an image or PDF from disk into the vault's `assets/` (canvas image tool, drag and drop).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn import_asset(state: State<'_, SlateState>, path: String) -> CmdResult<String> {
     let bytes = std::fs::read(&path)?;
     state.vault().add_asset(&path, &bytes)
 }
 
 /// Store pasted image bytes (base64) in the vault's `assets/`.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_asset_bytes(state: State<'_, SlateState>, name: String, data: String) -> CmdResult<String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -339,93 +353,94 @@ fn save_asset_bytes(state: State<'_, SlateState>, name: String, data: String) ->
 }
 
 /// A database view with computed rows (Knowledge database view).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn query_database(state: State<'_, SlateState>, database: String, view: Option<String>) -> CmdResult<DatabaseResult> {
     state.vault().query_database(&database, view.as_deref(), &[], None)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_database_def(state: State<'_, SlateState>, database: String, def: DatabaseDef) -> CmdResult<NodeSummary> {
     state.vault().save_database_def(&database, &def)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn set_row_values(state: State<'_, SlateState>, database: String, row: String, values: serde_json::Map<String, serde_json::Value>) -> CmdResult<NodeSummary> {
     state.vault().set_row_values(&database, &row, &values)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn add_row(state: State<'_, SlateState>, database: String, title: String, values: Option<serde_json::Map<String, serde_json::Value>>) -> CmdResult<NodeSummary> {
     state.vault().add_row(&database, &title, &values.unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn create_database(state: State<'_, SlateState>, title: String, folder: Option<String>, client: Option<String>) -> CmdResult<NodeSummary> {
     let folder = folder.unwrap_or_else(|| client.as_deref().map_or("databases".into(), |c| format!("clients/{}", crate::core::vault::slugify(c))));
     state.vault().create_database(&title, &folder, client.as_deref())
 }
 
 /// Change frontmatter fields of a page (properties panel); `null` removes one.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn update_fields(state: State<'_, SlateState>, reference: String, fields: serde_json::Map<String, serde_json::Value>) -> CmdResult<Option<NodeSummary>> {
     let input = crate::core::agent::NoteInput { r#ref: Some(reference), fields: Some(fields), ..Default::default() };
     Ok(state.vault().write_note(&input)?.0.node)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn list_templates(state: State<'_, SlateState>) -> CmdResult<Vec<NodeSummary>> {
     state.vault().list_templates()
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn create_from_template(state: State<'_, SlateState>, template: String, title: String, client: Option<String>) -> CmdResult<NodeSummary> {
     state.vault().create_from_template(&template, &title, client.as_deref(), None, chrono::Local::now().naive_local())
 }
 
 /// Changes agents made, newest first (Agents screen).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn agent_activity(state: State<'_, SlateState>, limit: Option<usize>) -> CmdResult<Vec<ActionView>> {
     Ok(state.vault().agent_actions(limit.unwrap_or(50).clamp(1, 500)))
 }
 
 /// Revert an agent change (refused when the files changed since, unless forced).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn undo_agent_action(state: State<'_, SlateState>, id: String, force: Option<bool>) -> CmdResult<ActionView> {
     state.vault().undo_agent_action(&id, force.unwrap_or(false))
 }
 
 /// Turn the first plain mention of `target` in `source` into a link (unlinked mentions).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn link_mention(state: State<'_, SlateState>, source: String, target: String) -> CmdResult<Option<NodeSummary>> {
     let input = LinkInput { source, target, relation: "mention".into(), remove: false, dry_run: false };
     Ok(state.vault().link_nodes(&input)?.0.node)
 }
 
 /// Headings and block ids of a note (editor autocomplete for `[[Note#`).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn note_outline(state: State<'_, SlateState>, reference: String) -> CmdResult<Outline> {
     state.vault().outline(&reference)
 }
 
 /// Live content of one `![[…]]` embed.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn resolve_embed(state: State<'_, SlateState>, inner: String) -> CmdResult<Transclusion> {
     state.vault().resolve_embed(&inner)
 }
 
-#[tauri::command]
-fn knowledge_graph(state: State<'_, SlateState>, client: Option<String>) -> CmdResult<KnowledgeGraph> {
-    state.vault().knowledge_graph(client.as_deref())
+#[tauri::command(async)] // --- performance --- off the main thread
+fn knowledge_graph(state: State<'_, SlateState>, client: Option<String>, max_nodes: Option<usize>) -> CmdResult<KnowledgeGraph> {
+    // --- performance --- `max_nodes` samples the best-connected nodes (`sampled: true`)
+    state.vault().knowledge_graph_sampled(client.as_deref(), max_nodes)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn get_annotations(state: State<'_, SlateState>, asset: String) -> CmdResult<AnnotationLayer> {
     state.vault().annotation_layer(&asset)
 }
 
 /// Write the annotation layer of a PDF or image and refresh the
 /// `## Extracted Highlights & Annotations` block of the notes embedding it.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
     let vault = state.vault();
     let saved = vault.save_annotations(layer)?;
@@ -443,7 +458,7 @@ fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: Annotat
     Ok(saved)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn import_vault(state: State<'_, SlateState>, source: String, format: String, dest: Option<String>) -> CmdResult<ImportReport> {
     let vault = state.vault();
     let src = PathBuf::from(source);
@@ -501,7 +516,7 @@ pub struct GithubStatus {
     pub interval_minutes: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn github_status(state: State<'_, SlateState>) -> CmdResult<GithubStatus> {
     let cfg = state.vault().github_config()?;
     Ok(GithubStatus { has_token: github_token().is_some(), repos: cfg.repos, last_sync: cfg.last_sync, interval_minutes: GITHUB_SYNC_MINUTES })
@@ -527,7 +542,7 @@ async fn github_set_token(token: String) -> CmdResult<Option<String>> {
     Ok(Some(login))
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn github_save_repos(state: State<'_, SlateState>, repos: Vec<RepoMapping>) -> CmdResult<()> {
     let vault = state.vault();
     let mut cfg = vault.github_config()?;
@@ -584,7 +599,7 @@ fn sync_device_name() -> String {
         .unwrap_or_else(|| "This Mac".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn sync_status(state: State<'_, SlateState>) -> CmdResult<crate::core::sync::SyncStatus> {
     let mut st = state.vault().sync_status();
     st.running = SYNC_RUNNING.load(std::sync::atomic::Ordering::SeqCst);
@@ -639,12 +654,12 @@ fn sync_conflicts(state: State<'_, SlateState>) -> Vec<crate::core::sync::Confli
 }
 
 /// Both versions of a conflict ("Open both").
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn sync_conflict_versions(state: State<'_, SlateState>, id: String) -> CmdResult<crate::core::sync::ConflictVersions> {
     state.vault().sync_conflict_versions(&id)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn sync_resolve(app: AppHandle, state: State<'_, SlateState>, id: String, choice: crate::core::sync::Choice) -> CmdResult<crate::core::sync::ConflictView> {
     let (view, _) = state.vault().resolve_sync_conflict(&id, choice)?;
     let _ = app.emit("sync-status", ());
@@ -653,14 +668,14 @@ fn sync_resolve(app: AppHandle, state: State<'_, SlateState>, id: String, choice
 
 /// Pause sync (keeps everything) or, with `forget`, also remove the key
 /// and password from the Keychain. Neither touches vault files or the store.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn sync_disable(app: AppHandle, state: State<'_, SlateState>, forget: Option<bool>) -> CmdResult<()> {
     state.vault().disable_sync(&crate::core::sync::secrets::Keychain, forget.unwrap_or(false))?;
     let _ = app.emit("sync-status", ());
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn sync_resume(app: AppHandle, state: State<'_, SlateState>) -> CmdResult<()> {
     let vault = state.vault();
     if let Some(mut cfg) = vault.sync_config()? {
@@ -778,7 +793,7 @@ fn get_display_name(state: State<'_, SlateState>) -> String {
     state.config.lock().map(|c| c.display_name()).unwrap_or_else(|_| config::os_user_name())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn set_display_name(state: State<'_, SlateState>, name: String) -> CmdResult<String> {
     let mut cfg = state.config.lock().map_err(|_| CoreError::Invalid("config lock".into()))?;
     cfg.display_name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
@@ -787,7 +802,7 @@ fn set_display_name(state: State<'_, SlateState>, name: String) -> CmdResult<Str
 }
 
 /// Write an export (PNG / SVG / Markdown / JSON) to a path chosen in the save dialog.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn write_export_file(path: String, data: String, base64: bool) -> CmdResult<()> {
     use base64::Engine as _;
     let bytes = if base64 {
@@ -823,12 +838,12 @@ pub struct ChecklistEdit {
     pub before: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn checklist_items(state: State<'_, SlateState>, reference: String) -> CmdResult<Vec<crate::core::checklist::ChecklistItem>> {
     state.vault().checklist(&reference)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn checklist_edit(state: State<'_, SlateState>, reference: String, op: crate::core::checklist::ChecklistOp) -> CmdResult<ChecklistEdit> {
     let vault = state.vault();
     let (_, node) = vault.read_node(&reference)?;
@@ -841,17 +856,17 @@ fn parse_repeat(rule: String, due: Option<String>) -> crate::core::recurrence::R
     crate::core::recurrence::preview(&rule, due.as_deref(), chrono::Local::now().date_naive())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn list_automations(state: State<'_, SlateState>) -> CmdResult<crate::core::automation::AutomationFile> {
     state.vault().automations()
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn save_automation(state: State<'_, SlateState>, rule: crate::core::automation::Rule) -> CmdResult<crate::core::automation::Rule> {
     state.vault().upsert_automation(rule)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn delete_automation(state: State<'_, SlateState>, id: String) -> CmdResult<crate::core::automation::Rule> {
     state.vault().delete_automation(&id)
 }
@@ -876,29 +891,29 @@ async fn github_create_issue(app: AppHandle, reference: String, repo: Option<Str
 
 // --- pages (Notion/OneNote) ---
 /// The database a page is a row of, with schema and computed values (row page properties).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn database_row(state: State<'_, SlateState>, note: String) -> CmdResult<Option<crate::core::database::RowContext>> {
     state.vault().database_row(&note)
 }
 
 /// Move a page into another notebook section (folder); path links are rewritten.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn move_note(state: State<'_, SlateState>, reference: String, folder: String) -> CmdResult<crate::core::pages::MoveResult> {
     state.vault().move_note(&reference, &folder)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn get_folds(state: State<'_, SlateState>, note: String) -> CmdResult<Vec<String>> {
     state.vault().folds(&note)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn set_folds(state: State<'_, SlateState>, note: String, keys: Vec<String>) -> CmdResult<()> {
     state.vault().set_folds(&note, &keys)
 }
 
 /// A template's body with placeholders filled, for `/template` in an open page.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn template_body(state: State<'_, SlateState>, template: String, title: String, client: Option<String>) -> CmdResult<String> {
     state.vault().template_body(&template, &title, client.as_deref(), None, chrono::Local::now().naive_local())
 }
@@ -946,6 +961,9 @@ pub fn run() {
             open_vault,
             open_demo_vault,
             rescan_vault,
+            // --- performance ---
+            scan_state,
+            related_nodes,
             list_nodes,
             search_nodes,
             get_node,
@@ -1064,7 +1082,7 @@ async fn import_run(app: AppHandle, format: String, source: String, dest: Option
 }
 
 /// Undo an import: its files move to the trash.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 fn import_undo(state: State<'_, SlateState>, paths: Vec<String>) -> CmdResult<usize> {
     import::undo_import(&state.vault(), &paths)
 }

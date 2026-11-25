@@ -6160,6 +6160,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-vision",
  "once_cell",
+ "parking_lot",
  "pdf-writer",
  "pulldown-cmark",
  "regex",

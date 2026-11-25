@@ -160,7 +160,7 @@ impl McpServer {
                     }
                 }
             }
-            "resources/list" => self.resources_list(id),
+            "resources/list" => self.resources_list(id, params),
             "resources/templates/list" => result(
                 id,
                 json!({ "resourceTemplates": [
@@ -186,18 +186,27 @@ impl McpServer {
         }
     }
 
-    fn resources_list(&self, id: Value) -> Value {
+    fn resources_list(&self, id: Value, params: &Value) -> Value {
+        // --- performance --- pages of 2,000 with `nextCursor` instead of a silent cap
+        const PAGE: usize = 2000;
+        let offset: usize = params.get("cursor").and_then(Value::as_str).and_then(|c| c.parse().ok()).unwrap_or(0);
         let nodes = self
             .vault()
             .index
-            .list(&NodeFilter { limit: Some(2000), ..Default::default() })
+            .list(&NodeFilter { limit: Some(PAGE + 1), offset: Some(offset), ..Default::default() })
             .unwrap_or_default();
-        let mut resources = vec![json!({
-            "uri": "slate://schema",
-            "name": "schema",
-            "title": "Vault conventions (frontmatter, body syntax, canvas, writing)",
-            "mimeType": "application/json"
-        })];
+        let more = nodes.len() > PAGE;
+        let mut resources = if offset == 0 {
+            vec![json!({
+                "uri": "slate://schema",
+                "name": "schema",
+                "title": "Vault conventions (frontmatter, body syntax, canvas, writing)",
+                "mimeType": "application/json"
+            })]
+        } else {
+            vec![]
+        };
+        let nodes = nodes.into_iter().take(PAGE);
         for n in nodes {
             match n.kind.as_str() {
                 "markdown" => resources.push(json!({
@@ -215,6 +224,9 @@ impl McpServer {
                 })),
                 _ => {}
             }
+        }
+        if more {
+            return result(id, json!({ "resources": resources, "nextCursor": (offset + PAGE).to_string() }));
         }
         result(id, json!({ "resources": resources }))
     }

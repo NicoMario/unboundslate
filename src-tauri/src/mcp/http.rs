@@ -211,6 +211,8 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "version": env!("CARGO_PKG_VERSION"),
         "read_only": state.server.read_only(),
         "auth": state.token.is_some(),
+        // --- performance --- the server answers while the initial scan runs
+        "indexing": state.server.vault().index.scan_state(),
     }))
 }
 
@@ -230,6 +232,7 @@ struct ListQuery {
     limit: Option<usize>,
     q: Option<String>,
     mode: Option<SearchMode>,
+    offset: Option<usize>,
 }
 
 impl ListQuery {
@@ -242,6 +245,8 @@ impl ListQuery {
             tag: self.tag.clone(),
             kind: self.kind.clone(),
             limit: self.limit,
+            // --- performance --- paging
+            offset: self.offset,
         }
     }
 }

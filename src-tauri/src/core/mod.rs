@@ -29,6 +29,8 @@ pub mod priority;
 pub mod schedule;
 pub mod templates;
 pub mod vault;
+// --- performance ---
+pub mod vecindex;
 pub mod watcher;
 pub mod work;
 // --- pages (Notion/OneNote) ---

@@ -338,7 +338,7 @@ impl Vault {
         let prefix = issue_prefix(repo);
         Ok(self
             .index
-            .list(&NodeFilter { kind: Some("markdown".into()), limit: Some(10_000), ..Default::default() })?
+            .list_all(&NodeFilter { kind: Some("markdown".into()), ..Default::default() })? // --- performance --- no row cap
             .into_iter()
             .filter_map(|n| {
                 let url = n.github_issue_url.clone()?;

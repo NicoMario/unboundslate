@@ -596,7 +596,7 @@ impl Vault {
     pub fn event_note_by_gcal_id(&self, gcal_id: &str) -> CoreResult<Option<NodeSummary>> {
         Ok(self
             .index
-            .list(&crate::core::index::NodeFilter { node_type: Some("event".into()), limit: Some(100_000), ..Default::default() })?
+            .list_all(&crate::core::index::NodeFilter { node_type: Some("event".into()), ..Default::default() })? // --- performance --- no row cap
             .into_iter()
             .find(|n| n.gcal_event_id.as_deref() == Some(gcal_id)))
     }

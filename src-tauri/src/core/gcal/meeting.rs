@@ -110,7 +110,7 @@ impl Vault {
         if let Some(g) = &gid {
             let existing = self
                 .index
-                .list(&NodeFilter { node_type: Some("meeting".into()), limit: Some(100_000), ..Default::default() })?
+                .list_all(&NodeFilter { node_type: Some("meeting".into()), ..Default::default() })? // --- performance --- no row cap
                 .into_iter()
                 .find(|n| n.gcal_event_id.as_deref() == Some(g.as_str()));
             if let Some(n) = existing {

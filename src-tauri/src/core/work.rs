@@ -16,7 +16,7 @@ use chrono::{Duration, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use super::error::CoreResult;
-use super::index::{NodeFilter, NodeSummary};
+use super::index::NodeSummary;
 use super::node::DueDate;
 use super::priority::{days_until, effective_score, ScoreBreakdown};
 use super::vault::Vault;
@@ -244,7 +244,8 @@ impl Vault {
         let today = today.unwrap_or_else(|| Local::now().date_naive());
         let nodes: Vec<NodeSummary> = self
             .index
-            .list(&NodeFilter { client: client.map(str::to_string), limit: Some(10_000), ..Default::default() })?
+            // --- performance --- typed query, no row cap (was 10,000 nodes of any type)
+            .list_types(client, &[WORK_TYPES, &["milestone"]].concat())?
             .into_iter()
             .filter(|n| n.kind == "markdown" && (WORK_TYPES.contains(&n.node_type.as_str()) || n.node_type == "milestone"))
             .collect();

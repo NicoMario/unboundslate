@@ -76,7 +76,7 @@ pub fn blocks_for(vault: &Vault, date: NaiveDate) -> CoreResult<Vec<TimeBlock>> 
 
 /// Entries of the per-day `blocks:` lists that start on `date`.
 pub fn legacy_blocks_for(vault: &Vault, date: NaiveDate) -> CoreResult<Vec<TimeBlock>> {
-    let events = vault.index.list(&NodeFilter { node_type: Some("event".into()), limit: Some(10_000), ..Default::default() })?;
+    let events = vault.index.list_all(&NodeFilter { node_type: Some("event".into()), ..Default::default() })?; // --- performance --- no row cap
     let mut out = Vec::new();
     for ev in events {
         let Some(fm) = vault.index.frontmatter_json(&ev.id)? else { continue };

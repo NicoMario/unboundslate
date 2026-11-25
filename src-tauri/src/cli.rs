@@ -100,18 +100,26 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
         }
     };
     vault.set_recognizer(crate::core::ocr::system());
-    match vault.full_scan() {
-        Ok(r) => tracing::info!(
-            "vault {} indexed: {} new/changed, {} unchanged, {} removed, {} errors",
-            vault.root().display(),
-            r.indexed,
-            r.unchanged,
-            r.removed,
-            r.errors.len()
-        ),
-        Err(e) => tracing::error!("initial scan failed: {e}"),
-    }
-    crate::semantic::attach_if_installed(vault.clone());
+    // --- performance --- the server answers right away; the initial scan runs
+    // in the background (progress: get_vault_overview.indexing, /api/health).
+    let scan_vault = vault.clone();
+    std::thread::spawn(move || {
+        let t0 = std::time::Instant::now();
+        match scan_vault.full_scan() {
+            Ok(r) => tracing::info!(
+                "vault {} indexed in {} ms: {} new/changed, {} unchanged, {} removed, {} errors",
+                scan_vault.root().display(),
+                t0.elapsed().as_millis(),
+                r.indexed,
+                r.unchanged,
+                r.removed,
+                r.errors.len()
+            ),
+            Err(e) => tracing::error!("initial scan failed: {e}"),
+        }
+        // The neural model embeds what the scan stored, after the scan.
+        crate::semantic::attach_if_installed(scan_vault);
+    });
     let _watcher = if opts.no_watch {
         None
     } else {

@@ -282,7 +282,7 @@ impl Vault {
         let clients: Vec<String> = self.index.clients()?.into_iter().map(|c| c.name).filter(|c| c != "(no client)").collect();
         let mut cap = parse(text, &clients, scope, now);
         if !cap.title.is_empty() {
-            let open: Vec<NodeSummary> = self.index.list(&NodeFilter { limit: Some(10_000), ..Default::default() })?;
+            let open: Vec<NodeSummary> = self.index.list_all(&NodeFilter { ..Default::default() })?; // --- performance --- no row cap
             let dup = open.iter().find(|n| {
                 matches!(n.node_type.as_str(), "task" | "story" | "epic")
                     && n.title.eq_ignore_ascii_case(&cap.title)

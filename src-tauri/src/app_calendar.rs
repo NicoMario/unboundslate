@@ -137,7 +137,7 @@ fn status_of(vault: &Vault) -> CmdResult<CalendarStatus> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_status(state: State<'_, SlateState>) -> CmdResult<CalendarStatus> {
     status_of(&state.vault())
 }
@@ -157,7 +157,7 @@ pub struct CalendarSettings {
     pub selected: Option<HashMap<String, Vec<String>>>,
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_save_settings(state: State<'_, SlateState>, settings: CalendarSettings) -> CmdResult<CalendarStatus> {
     let vault = state.vault();
     let mut cfg = vault.calendar_config()?;
@@ -251,7 +251,7 @@ pub async fn calendar_connect(app: AppHandle) -> CmdResult<CalendarStatus> {
 }
 
 /// Forget an account: remove its Keychain entry and stop syncing it (notes stay).
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_disconnect(state: State<'_, SlateState>, email: String) -> CmdResult<CalendarStatus> {
     let vault = state.vault();
     if let Ok(e) = entry(&email) {
@@ -344,13 +344,13 @@ fn day(s: &str) -> CmdResult<chrono::NaiveDate> {
     chrono::NaiveDate::parse_from_str(s.get(..10).unwrap_or(s), "%Y-%m-%d").map_err(|e| CoreError::Invalid(format!("date `{s}`: {e}")))
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_events(state: State<'_, SlateState>, from: String, to: String) -> CmdResult<Vec<CalEvent>> {
     state.vault().calendar_events(day(&from)?, day(&to)?)
 }
 
 /// Drag a task into the calendar: a time block of its estimate.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_create_block(app: AppHandle, state: State<'_, SlateState>, task: String, start: String, minutes: Option<u32>) -> CmdResult<String> {
     let vault = state.vault();
     let cfg = vault.calendar_config()?;
@@ -360,7 +360,7 @@ pub fn calendar_create_block(app: AppHandle, state: State<'_, SlateState>, task:
     Ok(path)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_move_event(app: AppHandle, state: State<'_, SlateState>, id: String, start: String, end: String) -> CmdResult<NodeSummary> {
     let vault = state.vault();
     let n = vault.move_event(&id, &start, &end)?;
@@ -368,7 +368,7 @@ pub fn calendar_move_event(app: AppHandle, state: State<'_, SlateState>, id: Str
     Ok(n)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_delete_event(app: AppHandle, state: State<'_, SlateState>, id: String) -> CmdResult<String> {
     let vault = state.vault();
     let trash = vault.delete_event(&id)?;
@@ -376,7 +376,7 @@ pub fn calendar_delete_event(app: AppHandle, state: State<'_, SlateState>, id: S
     Ok(trash)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_propose(state: State<'_, SlateState>, from: String, days: Option<u32>, client: Option<String>) -> CmdResult<Plan> {
     state.vault().propose_schedule(day(&from)?, days.unwrap_or(1), client.as_deref(), now())
 }
@@ -390,7 +390,7 @@ pub struct AppliedPlan {
 }
 
 /// Run a reviewed plan: write its blocks as one undoable action.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_apply_plan(app: AppHandle, state: State<'_, SlateState>, blocks: Vec<BlockInput>) -> CmdResult<AppliedPlan> {
     let vault = state.vault();
     let (paths, action) = crate::core::gcal::tools::apply_plan(&vault, &blocks, Some("Smart schedule"))?;
@@ -399,7 +399,7 @@ pub fn calendar_apply_plan(app: AppHandle, state: State<'_, SlateState>, blocks:
 }
 
 /// Undo a plan (or any logged calendar action) and delete its events on Google.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_undo(app: AppHandle, state: State<'_, SlateState>, id: String) -> CmdResult<()> {
     let vault = state.vault();
     vault.undo_agent_action(&id, true)?;
@@ -407,13 +407,13 @@ pub fn calendar_undo(app: AppHandle, state: State<'_, SlateState>, id: String) -
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_free_slots(state: State<'_, SlateState>, from: String, days: Option<u32>) -> CmdResult<Vec<crate::core::gcal::scheduler::Slot>> {
     state.vault().free_slots_between(day(&from)?, days.unwrap_or(1), now())
 }
 
 /// Open (or create) the meeting note of an event.
-#[tauri::command]
+#[tauri::command(async)] // --- performance --- off the main thread
 pub fn calendar_meeting_note(state: State<'_, SlateState>, event: String) -> CmdResult<NodeSummary> {
     Ok(state.vault().meeting_note_for(&event)?.0)
 }

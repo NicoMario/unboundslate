@@ -438,7 +438,7 @@ impl Vault {
 
     /// Queue `due_passed` once per task and due date.
     fn queue_due_passed(&self, now: NaiveDateTime, state: &mut StateFile) {
-        let Ok(nodes) = self.index.list(&NodeFilter { kind: Some("markdown".into()), limit: Some(10_000), ..Default::default() }) else { return };
+        let Ok(nodes) = self.index.list_all(&NodeFilter { kind: Some("markdown".into()), ..Default::default() }) else { return }; // --- performance --- no row cap
         for n in nodes {
             if !WORK_TYPES.contains(&n.node_type.as_str()) || is_done(n.status.as_deref()) {
                 continue;

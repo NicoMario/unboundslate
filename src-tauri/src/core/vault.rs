@@ -12,7 +12,7 @@ use walkdir::WalkDir;
 use super::annotations::{self, AnnotationLayer, ExtractedHighlight};
 use super::canvas::{self, Topology};
 use super::error::{CoreError, CoreResult};
-use super::index::{content_hash, Index, LinkRef, NodeFilter, NodeSummary};
+use super::index::{content_hash, FileState, Index, LinkRef, NodeFilter, NodeSummary};
 use super::markdown;
 use super::node::{DueDate, Frontmatter, Node, NodeType, Relation};
 
@@ -72,6 +72,8 @@ pub enum VaultEvent {
     Indexed { path: String, id: String, node_type: String },
     Removed { path: String },
     ScanComplete { indexed: usize, removed: usize, errors: usize },
+    // --- performance --- emitted about twice a second while a full scan runs
+    ScanProgress { done: usize, total: usize, indexed: usize },
     Error { path: String, message: String },
     /// An agent changed the vault (or one of its changes was undone).
     AgentActivity { id: String, summary: String, undone: bool },
@@ -349,7 +351,22 @@ impl Vault {
     }
 
     /// Walk the whole vault, index changed files and drop deleted ones.
+    /// Files whose modification time and size match the index are skipped
+    /// without reading them (see [`Vault::full_scan_verified`]).
     pub fn full_scan(&self) -> CoreResult<ScanReport> {
+        self.scan(false)
+    }
+
+    // --- performance ---
+    /// Like [`Vault::full_scan`], but reads and hashes every file even when
+    /// its modification time and size are unchanged (manual "Rescan").
+    pub fn full_scan_verified(&self) -> CoreResult<ScanReport> {
+        self.scan(true)
+    }
+
+    /// The scan runs in write batches (other writers get in between, readers
+    /// never wait), defers link resolution to the end and reports progress.
+    fn scan(&self, verify: bool) -> CoreResult<ScanReport> {
         let mut report = ScanReport::default();
         let mut seen = std::collections::HashSet::new();
         let walker = WalkDir::new(&self.root).follow_links(false).into_iter().filter_entry(|e| {
@@ -370,29 +387,56 @@ impl Vault {
             };
             (order, p.clone())
         });
-        for (_, path) in files {
-            let rel = self.rel_path(&path)?;
-            let key = if classify(&path) == FileKind::AnnotationLayer {
-                rel.trim_end_matches(annotations::SIDECAR_SUFFIX).to_string()
-            } else {
-                rel.clone()
-            };
-            seen.insert(key);
-            match self.index_file_inner(&path, false) {
-                Ok(Some(_)) => report.indexed += 1,
-                Ok(None) => report.unchanged += 1,
-                Err(e) => {
-                    tracing::warn!("failed to index {rel}: {e}");
-                    report.errors.push((rel, e.to_string()));
+        let states = self.index.file_states()?;
+        self.index.scan_started(files.len());
+        self.index.begin_bulk();
+        let mut last_event = std::time::Instant::now();
+        let result = (|| -> CoreResult<()> {
+            let mut batch = self.index.begin_batch()?;
+            for (kind, path) in files {
+                let rel = self.rel_path(&path)?;
+                let key = if kind == FileKind::AnnotationLayer {
+                    rel.trim_end_matches(annotations::SIDECAR_SUFFIX).to_string()
+                } else {
+                    rel.clone()
+                };
+                let known = if verify { None } else { states.get(&key) };
+                seen.insert(key);
+                let changed = match self.index_file_inner(&path, false, Some(known)) {
+                    Ok(Some(_)) => {
+                        report.indexed += 1;
+                        true
+                    }
+                    Ok(None) => {
+                        report.unchanged += 1;
+                        false
+                    }
+                    Err(e) => {
+                        tracing::warn!("failed to index {rel}: {e}");
+                        report.errors.push((rel, e.to_string()));
+                        false
+                    }
+                };
+                self.index.scan_step(changed);
+                batch.tick()?;
+                if last_event.elapsed() >= std::time::Duration::from_millis(500) {
+                    last_event = std::time::Instant::now();
+                    let st = self.index.scan_state();
+                    self.emit(VaultEvent::ScanProgress { done: st.done, total: st.total, indexed: st.indexed });
                 }
             }
-        }
-        for stale in self.index.all_paths()? {
-            if !seen.contains(&stale) {
-                self.index.remove_path(&stale)?;
-                report.removed += 1;
+            for stale in self.index.all_paths()? {
+                if !seen.contains(&stale) {
+                    self.index.remove_path(&stale)?;
+                    report.removed += 1;
+                }
             }
-        }
+            batch.finish()
+        })();
+        let resolved = self.index.end_bulk();
+        self.index.scan_finished();
+        result?;
+        resolved?;
         self.emit(VaultEvent::ScanComplete {
             indexed: report.indexed,
             removed: report.removed,
@@ -403,7 +447,7 @@ impl Vault {
 
     /// Index a single file after a change. Returns the stored id when the file was (re)indexed.
     pub fn index_file(&self, abs: &Path) -> CoreResult<Option<String>> {
-        match self.index_file_inner(abs, true) {
+        match self.index_file_inner(abs, true, None) {
             Ok(r) => Ok(r),
             Err(e) => {
                 let path = self.rel_path(abs).unwrap_or_else(|_| abs.display().to_string());
@@ -413,7 +457,9 @@ impl Vault {
         }
     }
 
-    fn index_file_inner(&self, abs: &Path, emit: bool) -> CoreResult<Option<String>> {
+    /// `known`: during a full scan, the state the index has for this file
+    /// (`Some(None)` = not indexed yet); `None` = look it up.
+    fn index_file_inner(&self, abs: &Path, emit: bool, known: Option<Option<&FileState>>) -> CoreResult<Option<String>> {
         if self.is_ignored(abs) {
             return Ok(None);
         }
@@ -426,11 +472,18 @@ impl Vault {
             self.remove_file(abs)?;
             return Ok(None);
         }
+        // --- performance --- stored hash without a query during a scan
+        let stored_hash = |idx: &Index| -> CoreResult<Option<String>> {
+            match known {
+                Some(k) => Ok(k.map(|s| s.hash.clone())),
+                None => idx.hash_for_path(&rel),
+            }
+        };
         if kind == FileKind::Asset {
             let meta = std::fs::metadata(abs)?;
             let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
             let hash = format!("asset-{}-{mtime}", meta.len());
-            if self.index.hash_for_path(&rel)?.as_deref() == Some(hash.as_str()) {
+            if stored_hash(&self.index)?.as_deref() == Some(hash.as_str()) {
                 return Ok(None);
             }
             let node_type = asset_type(abs).unwrap_or("asset");
@@ -449,9 +502,25 @@ impl Vault {
             }
             return Ok(Some(id));
         }
+        // --- performance --- warm start: an unchanged modification time and
+        // size means an unchanged file; it is not read or hashed.
+        let stamp = std::fs::metadata(abs).ok().map(|m| {
+            let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64);
+            (mtime, m.len() as i64)
+        });
+        if kind != FileKind::AnnotationLayer {
+            if let (Some(Some(k)), Some((mtime, size))) = (known, stamp) {
+                if k.mtime == Some(mtime) && k.size == Some(size) {
+                    return Ok(None);
+                }
+            }
+        }
         let text = std::fs::read_to_string(abs)?;
         let hash = content_hash(&text);
-        if kind != FileKind::AnnotationLayer && self.index.hash_for_path(&rel)?.as_deref() == Some(hash.as_str()) {
+        if kind != FileKind::AnnotationLayer && stored_hash(&self.index)?.as_deref() == Some(hash.as_str()) {
+            if let Some((mtime, size)) = stamp {
+                self.index.set_file_state(&rel, mtime, size)?;
+            }
             return Ok(None);
         }
         let (id, node_type) = match kind {
@@ -490,6 +559,9 @@ impl Vault {
             }
             FileKind::Asset | FileKind::Other => return Ok(None),
         };
+        if let (Some((mtime, size)), true) = (stamp, kind != FileKind::AnnotationLayer) {
+            self.index.set_file_state(&rel, mtime, size)?;
+        }
         if emit {
             self.emit(VaultEvent::Indexed { path: rel, id: id.clone(), node_type });
         }
@@ -821,7 +893,14 @@ impl Vault {
             .collect()
     }
 
+    /// Everything about one node except the semantic "related" notes (those
+    /// are a separate, slower query: [`Vault::related_to`]).
     pub fn node_context(&self, reference: &str) -> CoreResult<NodeContext> {
+        self.node_context_with(reference, false)
+    }
+
+    // --- performance --- `related` only on request (it is a semantic search).
+    pub fn node_context_with(&self, reference: &str, include_related: bool) -> CoreResult<NodeContext> {
         let node = self
             .index
             .resolve(reference)?
@@ -839,11 +918,19 @@ impl Vault {
             transclusions: if node.kind == "markdown" { self.transclusions(&body) } else { vec![] },
             unlinked_mentions: self.index.unlinked_mentions(&node.id)?,
             open_blockers: self.index.open_blockers(&node.id)?,
-            related: self.related(&node, &body, 6),
+            related: if include_related { self.related(&node, &body, 6) } else { vec![] },
             canvas_topology,
             body,
             node,
         })
+    }
+
+    // --- performance ---
+    /// Related notes of a node given by reference (lazy part of the note view).
+    pub fn related_to(&self, reference: &str, limit: usize) -> CoreResult<Vec<NodeSummary>> {
+        let node = self.index.resolve(reference)?.ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
+        let body = self.index.body(&node.id)?.unwrap_or_default();
+        Ok(self.related(&node, &body, limit))
     }
 
     /// Notes whose meaning is closest to this one, without the ones it links
@@ -883,7 +970,7 @@ impl Vault {
     }
 
     pub fn list_canvases(&self) -> CoreResult<Vec<NodeSummary>> {
-        self.index.list(&NodeFilter { kind: Some("canvas".into()), ..Default::default() })
+        self.index.list_all(&NodeFilter { kind: Some("canvas".into()), ..Default::default() })
     }
 
     pub fn annotation_layer(&self, asset_rel: &str) -> CoreResult<AnnotationLayer> {
@@ -938,7 +1025,8 @@ impl Vault {
         let mut updated = Vec::new();
         let embedders: Vec<NodeSummary> = self
             .index
-            .list(&NodeFilter { kind: Some("markdown".into()), limit: Some(10_000), ..Default::default() })?
+            // --- performance --- no row cap
+            .list_all(&NodeFilter { kind: Some("markdown".into()), ..Default::default() })?
             .into_iter()
             .filter(|n| {
                 self.index

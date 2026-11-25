@@ -1,0 +1,208 @@
+//! In-memory ternary signatures of every passage vector (performance).
+//!
+//! Semantic search used to compute the cosine distance of the query to every
+//! passage in SQLite and sort all of them (1.3 s at 25k notes, spilling the
+//! sorter to disk). Now each passage vector is reduced to two bitmaps (the
+//! dimensions where it is positive and where it is negative). A query scores
+//! every passage with a few popcounts per 64 dimensions, keeps the best
+//! passages of the best notes, and only those are re-ranked with the exact
+//! vectors from SQLite. The bitmaps take 2 bits per dimension (96 bytes per
+//! 384-d passage), about 25 MB at 25,000 notes.
+
+use std::collections::HashMap;
+
+/// Number of 64-bit words of one bitmap for `dims` dimensions.
+pub fn words_for(dims: usize) -> usize {
+    dims.div_ceil(64)
+}
+
+/// Ternary signature of a vector: `words` words of "positive" bits followed by
+/// `words` words of "negative" bits. Zero components set neither bit.
+pub fn signature(v: &[f32]) -> Vec<u64> {
+    let words = words_for(v.len());
+    let mut sig = vec![0u64; words * 2];
+    for (d, x) in v.iter().enumerate() {
+        if *x > 0.0 {
+            sig[d / 64] |= 1 << (d % 64);
+        } else if *x < 0.0 {
+            sig[words + d / 64] |= 1 << (d % 64);
+        }
+    }
+    sig
+}
+
+pub fn sig_to_blob(sig: &[u64]) -> Vec<u8> {
+    sig.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+pub fn sig_from_blob(b: &[u8]) -> Vec<u64> {
+    b.chunks_exact(8).map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])).collect()
+}
+
+/// Approximate similarity of two signatures: agreeing signs minus disagreeing signs.
+#[inline]
+fn score(q: &[u64], s: &[u64], words: usize) -> i32 {
+    let (qp, qn) = q.split_at(words);
+    let (sp, sn) = s.split_at(words);
+    let mut agree = 0u32;
+    let mut disagree = 0u32;
+    for w in 0..words {
+        agree += (qp[w] & sp[w]).count_ones() + (qn[w] & sn[w]).count_ones();
+        disagree += (qp[w] & sn[w]).count_ones() + (qn[w] & sp[w]).count_ones();
+    }
+    agree as i32 - disagree as i32
+}
+
+/// Signatures of all passages embedded with one model.
+pub struct VecCache {
+    pub model: String,
+    words: usize,
+    bits: Vec<u64>,
+    rowid: Vec<i64>,
+    node: Vec<u32>,
+    alive: Vec<bool>,
+    node_ids: Vec<String>,
+    node_idx: HashMap<String, u32>,
+    node_slots: Vec<Vec<u32>>,
+    dead: usize,
+}
+
+impl VecCache {
+    pub fn new(model: &str, words: usize) -> Self {
+        Self {
+            model: model.to_string(),
+            words,
+            bits: Vec::new(),
+            rowid: Vec::new(),
+            node: Vec::new(),
+            alive: Vec::new(),
+            node_ids: Vec::new(),
+            node_idx: HashMap::new(),
+            node_slots: Vec::new(),
+            dead: 0,
+        }
+    }
+
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    pub fn len(&self) -> usize {
+        self.rowid.len() - self.dead
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Most of the slots are deleted: rebuild from the database instead.
+    pub fn needs_compaction(&self) -> bool {
+        self.dead > 50_000 && self.dead * 2 > self.rowid.len()
+    }
+
+    fn node_index(&mut self, id: &str) -> u32 {
+        if let Some(i) = self.node_idx.get(id) {
+            return *i;
+        }
+        let i = self.node_ids.len() as u32;
+        self.node_ids.push(id.to_string());
+        self.node_idx.insert(id.to_string(), i);
+        self.node_slots.push(Vec::new());
+        i
+    }
+
+    pub fn remove_node(&mut self, id: &str) {
+        let Some(&n) = self.node_idx.get(id) else { return };
+        for s in std::mem::take(&mut self.node_slots[n as usize]) {
+            if self.alive[s as usize] {
+                self.alive[s as usize] = false;
+                self.dead += 1;
+            }
+        }
+    }
+
+    /// Add the passage `rowid` of `node_id`, or replace its signature.
+    pub fn upsert(&mut self, node_id: &str, rowid: i64, sig: &[u64]) {
+        if sig.len() != self.words * 2 {
+            return;
+        }
+        let n = self.node_index(node_id);
+        let w2 = self.words * 2;
+        if let Some(&s) = self.node_slots[n as usize].iter().find(|s| self.rowid[**s as usize] == rowid) {
+            self.bits[s as usize * w2..(s as usize + 1) * w2].copy_from_slice(sig);
+            return;
+        }
+        let s = self.rowid.len() as u32;
+        self.bits.extend_from_slice(sig);
+        self.rowid.push(rowid);
+        self.node.push(n);
+        self.alive.push(true);
+        self.node_slots[n as usize].push(s);
+    }
+
+    /// Passages (chunk rowids) worth re-ranking exactly: the `per_node` best
+    /// passages of the `max_nodes` notes whose best passage scores highest.
+    /// `allowed` restricts the search to some node ids (filters).
+    pub fn candidates(&self, q: &[u64], allowed: Option<&std::collections::HashSet<String>>, per_node: usize, max_nodes: usize) -> Vec<i64> {
+        if q.len() != self.words * 2 || self.rowid.is_empty() {
+            return Vec::new();
+        }
+        let mask: Option<Vec<bool>> = allowed.map(|a| self.node_ids.iter().map(|id| a.contains(id)).collect());
+        let per_node = per_node.clamp(1, 4);
+        // Best `per_node` (score, slot) per node.
+        let mut best: Vec<[(i32, u32); 4]> = vec![[(i32::MIN, 0); 4]; self.node_ids.len()];
+        let w2 = self.words * 2;
+        for s in 0..self.rowid.len() {
+            if !self.alive[s] {
+                continue;
+            }
+            let n = self.node[s] as usize;
+            if let Some(m) = &mask {
+                if !m[n] {
+                    continue;
+                }
+            }
+            let sc = score(q, &self.bits[s * w2..(s + 1) * w2], self.words);
+            let b = &mut best[n];
+            if sc > b[per_node - 1].0 {
+                let mut i = per_node - 1;
+                while i > 0 && b[i - 1].0 < sc {
+                    b[i] = b[i - 1];
+                    i -= 1;
+                }
+                b[i] = (sc, s as u32);
+            }
+        }
+        let mut nodes: Vec<usize> = (0..best.len()).filter(|n| best[*n][0].0 > i32::MIN).collect();
+        if nodes.len() > max_nodes {
+            nodes.select_nth_unstable_by(max_nodes - 1, |a, b| best[*b][0].0.cmp(&best[*a][0].0));
+            nodes.truncate(max_nodes);
+        }
+        nodes
+            .iter()
+            .flat_map(|n| best[*n][..per_node].iter().filter(|(sc, _)| *sc > i32::MIN).map(|(_, s)| self.rowid[*s as usize]))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signatures_rank_similar_vectors_first() {
+        let a = [0.5f32, -0.5, 0.0, 0.7];
+        let b = [0.4f32, -0.6, 0.1, 0.6];
+        let c = [-0.5f32, 0.5, 0.0, -0.7];
+        let mut cache = VecCache::new("m", 1);
+        cache.upsert("a", 1, &signature(&b));
+        cache.upsert("c", 2, &signature(&c));
+        let got = cache.candidates(&signature(&a), None, 1, 1);
+        assert_eq!(got, vec![1]);
+        cache.remove_node("a");
+        assert_eq!(cache.candidates(&signature(&a), None, 1, 5), vec![2]);
+        assert_eq!(sig_from_blob(&sig_to_blob(&signature(&a))), signature(&a));
+        let only_c: std::collections::HashSet<String> = ["c".to_string()].into();
+        assert_eq!(cache.candidates(&signature(&a), Some(&only_c), 2, 5), vec![2]);
+    }
+}

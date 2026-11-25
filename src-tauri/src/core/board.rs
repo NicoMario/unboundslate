@@ -149,7 +149,7 @@ impl Vault {
             // A note and its board often share a name: prefer the board
             // with that title, else the one next to the note (`x.md` → `x.canvas.json`).
             let r = reference.trim().to_lowercase();
-            let boards = self.index.list(&NodeFilter { kind: Some("canvas".into()), limit: Some(10_000), ..Default::default() })?;
+            let boards = self.index.list_all(&NodeFilter { kind: Some("canvas".into()), ..Default::default() })?; // --- performance --- no row cap
             node = boards
                 .into_iter()
                 .find(|b| b.title.to_lowercase() == r || node.path.trim_end_matches(".md") == b.path.trim_end_matches(CANVAS_EXT))
@@ -314,7 +314,7 @@ impl Vault {
     /// Boards that mirror a note (`doc` key), for the Doc ↔ Canvas toggle.
     pub fn boards_for_doc(&self, note_path: &str) -> CoreResult<Vec<String>> {
         let mut out = Vec::new();
-        for n in self.index.list(&NodeFilter { kind: Some("canvas".into()), limit: Some(10_000), ..Default::default() })? {
+        for n in self.index.list_all(&NodeFilter { kind: Some("canvas".into()), ..Default::default() })? { // --- performance --- no row cap
             if let Some((c, _)) = self.index.canvas(&n.id)? {
                 if c.extra.get("doc").and_then(|v| v.as_str()) == Some(note_path) {
                     out.push(n.path);

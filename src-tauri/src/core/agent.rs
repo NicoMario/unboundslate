@@ -1168,7 +1168,7 @@ impl Vault {
     }
 
     fn schema_base(&self) -> CoreResult<Value> {
-        let all = self.index.list(&NodeFilter { limit: Some(10_000), ..Default::default() })?;
+        let all = self.index.list_all(&NodeFilter { ..Default::default() })?; // --- performance --- no row cap
         let mut types: BTreeMap<String, usize> = BTreeMap::new();
         let mut statuses: BTreeMap<String, usize> = BTreeMap::new();
         let mut tags: BTreeMap<String, usize> = BTreeMap::new();
@@ -1457,7 +1457,8 @@ mod tests {
     #[test]
     fn related_notes_skip_self_and_links() {
         let (_d, v) = demo_vault();
-        let ctx = v.node_context("Deploy EU cluster").unwrap();
+        // --- performance --- related notes are only computed on request
+        let ctx = v.node_context_with("Deploy EU cluster", true).unwrap();
         assert!(!ctx.related.is_empty());
         let linked: Vec<String> = ctx.outgoing.iter().filter_map(|l| l.target_id.clone()).chain(ctx.backlinks.iter().map(|l| l.source_id.clone())).collect();
         assert!(ctx.related.iter().all(|r| r.id != ctx.node.id && !linked.contains(&r.id)), "{:?}", ctx.related);

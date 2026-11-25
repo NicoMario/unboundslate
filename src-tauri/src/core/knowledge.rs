@@ -48,6 +48,15 @@ pub struct GraphEdge {
 pub struct KnowledgeGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    // --- performance --- explicit sampling instead of a silent cap
+    /// Nodes and edges in scope before sampling.
+    #[serde(default)]
+    pub total_nodes: usize,
+    #[serde(default)]
+    pub total_edges: usize,
+    /// `true` when only the best-connected `max_nodes` nodes are returned.
+    #[serde(default)]
+    pub sampled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -108,7 +117,14 @@ impl Vault {
     /// All nodes and the link / embed / relation edges between them.
     /// `client` limits the graph to one client's nodes plus the nodes they link to.
     pub fn knowledge_graph(&self, client: Option<&str>) -> CoreResult<KnowledgeGraph> {
-        let all = self.index.list(&NodeFilter { limit: Some(10_000), ..Default::default() })?;
+        self.knowledge_graph_sampled(client, None)
+    }
+
+    // --- performance ---
+    /// The graph, or with `max_nodes` only that many of the best-connected
+    /// nodes and the edges between them (`sampled` says so).
+    pub fn knowledge_graph_sampled(&self, client: Option<&str>, max_nodes: Option<usize>) -> CoreResult<KnowledgeGraph> {
+        let all = self.index.list_all(&NodeFilter { ..Default::default() })?; // --- performance --- no row cap
         let mut edges: Vec<GraphEdge> = self
             .index
             .graph_edges()?
@@ -153,7 +169,17 @@ impl Vault {
                 node: n.clone(),
             })
             .collect();
-        Ok(KnowledgeGraph { nodes, edges })
+        let mut nodes: Vec<GraphNode> = nodes;
+        let (total_nodes, total_edges) = (nodes.len(), edges.len());
+        let mut sampled = false;
+        if let Some(max) = max_nodes.filter(|m| *m < nodes.len()) {
+            nodes.sort_by(|a, b| b.degree.cmp(&a.degree).then_with(|| a.node.id.cmp(&b.node.id)));
+            nodes.truncate(max);
+            let ids: HashSet<&str> = nodes.iter().map(|n| n.node.id.as_str()).collect();
+            edges.retain(|e| ids.contains(e.from.as_str()) && ids.contains(e.to.as_str()));
+            sampled = true;
+        }
+        Ok(KnowledgeGraph { nodes, edges, total_nodes, total_edges, sampled })
     }
 
     /// Validate and write an annotation layer from the PDF viewer, then

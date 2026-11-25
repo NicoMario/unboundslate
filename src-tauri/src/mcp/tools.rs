@@ -73,9 +73,10 @@ pub fn definitions() -> Value {
         {
             "name": "get_node_context",
             "title": "Read a node with its context",
-            "description": "Full context of one node: typed frontmatter, Markdown body, resolved ![[transclusions]], outgoing links, backlinks, unlinked mentions, related notes by meaning (semantic, not yet linked), open blockers, and for canvases the semantic topology. Accepts an id, a vault path, a file name or a title.",
+            "description": "Full context of one node: typed frontmatter, Markdown body, resolved ![[transclusions]], outgoing links, backlinks, unlinked mentions, open blockers, and for canvases the semantic topology. With include_related also notes related by meaning (semantic, not yet linked). Accepts an id, a vault path, a file name or a title.",
             "inputSchema": {"type": "object", "properties": {
-                "ref": {"type": "string", "description": "Node id, vault-relative path, file stem or title"}
+                "ref": {"type": "string", "description": "Node id, vault-relative path, file stem or title"},
+                "include_related": {"type": "boolean", "default": false, "description": "Also return `related`: up to 6 notes about the same thing that are not linked yet (a semantic search, slower)"}
             }, "required": ["ref"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -450,6 +451,9 @@ struct SearchArgs {
 struct RefArgs {
     #[serde(alias = "id", alias = "path")]
     r#ref: String,
+    // --- performance ---
+    #[serde(default, alias = "related")]
+    include_related: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -551,13 +555,15 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
                 tag: a.tag,
                 kind: None,
                 limit: Some(a.limit.unwrap_or(10).clamp(1, 100)),
+                offset: None,
             };
             let hits = vault.index.search(&a.query, &filter, a.mode.unwrap_or_default())?;
             Ok(json!({ "query": a.query, "count": hits.len(), "results": hits }))
         }
         "get_node_context" => {
             let a: RefArgs = args(arguments)?;
-            Ok(serde_json::to_value(vault.node_context(&a.r#ref)?).map_err(|e| ToolError::Failed(e.to_string()))?)
+            // --- performance --- the semantic `related` list only on request
+            Ok(serde_json::to_value(vault.node_context_with(&a.r#ref, a.include_related.unwrap_or(false))?).map_err(|e| ToolError::Failed(e.to_string()))?)
         }
         "get_canvas_topology" => {
             let a: CanvasArgs = args(arguments)?;
@@ -647,6 +653,8 @@ pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent
         }
         "get_vault_overview" => Ok(json!({
             "vault": vault.root().display().to_string(),
+            // --- performance --- initial scan progress (the server answers while it runs)
+            "indexing": vault.index.scan_state(),
             "stats": vault.index.stats()?,
             "clients": vault.index.clients()?,
             "embedding_model": vault.index.embedder_name(),

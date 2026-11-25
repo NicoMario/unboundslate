@@ -45,13 +45,13 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 ### 🧠 Agent-Native Knowledge Base & PDF Highlight Extraction *(Obsidian + OneNote)*
 - ✅ **Typed Markdown nodes:** CommonMark with strictly typed YAML frontmatter (`id`, `title`, `type`, `client`, `project`, `status`, `priority_score`, `due_date`, `duration_minutes`, `gcal_event_id`, `github_issue_url`, `tags`, `relations`, `block_ids`). Unknown keys survive every round trip.
 - ✅ **Bi-directional links:** `[[WikiLinks]]`, `![[Note#^block-id]]` and `![[Note#Heading]]` transclusions, backlinks, typed relations (`blocks`, `blocked_by`, `parent`) and unlinked mentions.
-- ✅ **Search:** SQLite FTS5 full-text search plus a local word-hashing index, fused into hybrid ranking. 🛠️ Real semantic search (neural embeddings + `sqlite-vec`).
-- ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and margin notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed. 🛠️ OCR of handwriting.
+- ✅ **Search:** SQLite FTS5 full-text plus semantic search over passages with a local multilingual model (EmbeddingGemma 300M, opt-in download, then offline) in `sqlite-vec`, fused into hybrid ranking ([docs/ai-readiness.md](docs/ai-readiness.md)).
+- ✅ **PDF highlight extraction:** non-destructive annotation layers next to the PDF; highlighted passages and margin notes become a structured `## Extracted Highlights & Annotations` Markdown block. PDF text is indexed. Handwriting on PDFs and text in images are read on the Mac with Apple Vision.
 - ✅ **Importers:** Obsidian vaults (notes, JSON Canvas boards, attachments) and OneNote exports (HTML pages with notebook/section hierarchy).
 - ✅ **Hybrid block editor:** WYSIWYG on plain Markdown (TipTap) with `/` blocks, `[[` autocomplete (incl. `[[Note#heading` and `^block` ids), live `![[transclusions]]`, callouts, KaTeX math and syntax highlighting. Files round-trip byte for byte ([docs/knowledge.md](docs/knowledge.md)).
 - ✅ **PDF viewer with highlighter, pen and notes:** pdf.js with a non-destructive layer; every mark updates the `## Extracted Highlights & Annotations` block agents read.
 - ✅ **Knowledge graph:** local and global, filters, path search between two notes.
-- 🛠️ OCR for handwriting, outliner folding, live queries, graph time-lapse.
+- 🛠️ Outliner folding, live queries, templates, graph time-lapse, OCR outside macOS.
 
 ### 🎨 Dual-Mode Infinite Canvas & LLM-Readable Whiteboards *(Mural Par-Excellence)*
 - ✅ **Open canvas format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) (Obsidian) and adds sticky notes, architecture shapes, live node cards and votes.
@@ -90,7 +90,7 @@ my-vault/
 └── .unboundslate/index.sqlite                # Derived index (rebuildable, git-ignored)
 ```
 
-- **Built-in MCP server.** Connect Claude Code, Cursor, Windsurf, Claude Desktop or n8n. Tools: `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `upsert_task`, `quick_capture`, `get_work_plan`, `list_client_priorities`, `get_vault_overview`. Resources: `slate://node/{id}`, `slate://canvas/{id}/mermaid`.
+- **Built-in MCP server.** Connect Claude Code, Cursor, Windsurf, Claude Desktop or n8n. Read: `get_vault_overview`, `get_schema`, `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `get_work_plan`, `list_client_priorities`, `get_agent_activity`. Write (logged, undoable, `dry_run`): `write_note`, `upsert_task`, `quick_capture`, `link_nodes`, `edit_canvas`, `annotate_pdf`, `undo_agent_change`. Resources: `slate://schema`, `slate://node/{id}`, `slate://canvas/{id}/mermaid`.
 - **Three transports, one engine:** stdio, Streamable HTTP (`POST /mcp`) and legacy HTTP+SSE (`GET /sse`), plus a REST API (`/api/...`) and a live change stream (`/api/events`).
 - **Rust core + SQLite/FTS5.** The filesystem is always the single source of truth. A watcher re-indexes external edits within ~250 ms.
 
@@ -141,12 +141,12 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 | Capability | Legacy Stack | UnboundSlate |
 | :--- | :--- | :--- |
 | **Networked Notes & Graph** | Obsidian | ◐ Editor, links, transclusion, graph · 🛠️ semantic search, outliner, live queries, templates, sync |
-| **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen & extraction · 🛠️ OCR, images, audio, notebooks, iPad |
+| **PDF Highlights, Handwriting & Audio** | OneNote | ◐ Highlighter, pen, OCR & extraction · 🛠️ image annotation, audio, notebooks, iPad |
 | **Databases & Wiki** | Notion / Confluence | 🛠️ Typed columns, formulas, comments, history, permissions |
 | **Infinite Whiteboard & Workshops** | Mural / Miro | ◐ Interactive canvas, Doc ↔ Canvas, auto-Mermaid · 🛠️ real-time collaboration, reactions |
 | **Multi-Client Kanban, Gantt & GitHub** | Jira / Trello | ◐ Five views, critical path, issue sync · 🛠️ PRs, recurrence, automations, custom columns, importers |
 | **2-Way Google Calendar & Time-Blocking** | Google Calendar | 🛠️ Planned |
-| **AI Agent Readiness** | Fragmented APIs | ◐ Local MCP server, canvas topology, PDF highlights · 🛠️ agent writes with undo, semantic search, OCR |
+| **AI Agent Readiness** | Fragmented APIs | ✅ Local MCP server: read and write everything, audit log with undo, schema, semantic search, OCR |
 
 ◐ = core built, gaps listed in [docs/parity.md](docs/parity.md).
 
@@ -162,7 +162,7 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] Hybrid block editor (TipTap) with slash commands, wikilink autocomplete, transclusion, callouts, LaTeX ([docs/knowledge.md](docs/knowledge.md))
   - [x] PDF viewer (pdf.js) with highlighter, pen and notes writing the annotation layer and the extracted-highlights block
   - [x] Knowledge graph (local/global, filters, path search)
-  - [ ] OCR for handwriting, real embeddings (`sqlite-vec` + local model)
+  - [x] OCR for handwriting, real embeddings (`sqlite-vec` + local model), done in Phase 5
 - [x] **Phase 3 – Multi-Client Tasks & GitHub Sync** ([docs/work.md](docs/work.md))
   - [x] Work model in Rust: hierarchy, dependencies, `start_date`, critical-path schedule (`work_items`, MCP `get_work_plan`)
   - [x] Outline, Board (swimlanes, WIP limits), Gantt (critical path, drag to reschedule), Table (filters, saved views), priority Matrix; Today as My Day
@@ -174,7 +174,11 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
   - [x] Doc ↔ Canvas (`doc_board`, `card_to_doc`), live section and block cards
   - [x] Present, timer, voting, private mode
   - [ ] Real-time collaboration (CRDT), Follow-me mode
-- [ ] **Phase 5 – AI readiness:** agent write tools with audit log and undo, machine-readable schema, real semantic search (`sqlite-vec` + local model), OCR for handwriting ([docs/parity.md](docs/parity.md))
+- [x] **Phase 5 – AI readiness** ([docs/ai-readiness.md](docs/ai-readiness.md))
+  - [x] Agent write tools (`write_note`, `link_nodes`, `edit_canvas`, `annotate_pdf`) with dry runs, an audit log and undo (Agents screen, ⌘Z)
+  - [x] `get_schema` / `slate://schema`
+  - [x] Semantic search: passages, `sqlite-vec`, EmbeddingGemma 300M on device
+  - [x] OCR of handwriting and images with Apple Vision; one-click linking of unlinked mentions
 - [ ] **Phase 6 – Closing the Epic 1–3 gaps:** database view (typed columns, formulas, rollups), outliner folding, live queries, templates, recurrence, triggers, pull requests, importers (Trello, Jira, Miro, ICS)
 - [ ] **Phase 7 – Two-Way Google Calendar & Smart Time-Blocking:** multi-account OAuth2 sync, drag-and-drop time-blocking, schedule suggestions, meeting notes
 - [ ] **Phase 8 – Multi-device sync:** CRDT, end-to-end encryption, WebDAV / S3 / Git backends, real-time boards

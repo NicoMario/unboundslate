@@ -20,7 +20,7 @@ flowchart LR
         parse["markdown.rs / node.rs<br/>parse + serialize"]
         canvas["canvas.rs<br/>topology + Mermaid"]
         assets["assets.rs<br/>PDF text (lopdf)"]
-        idx[("index.rs<br/>SQLite: FTS5, links,<br/>blocks, embeddings")]
+        idx[("index.rs<br/>SQLite: FTS5, links,<br/>blocks, passage chunks (sqlite-vec)")]
         vault["vault.rs<br/>scan, write, context"]
         watch["watcher.rs<br/>notify, 250 ms debounce"]
         prio["priority.rs"]
@@ -81,7 +81,7 @@ Phase 2 added `core/knowledge.rs` (note outline, live embed resolution, knowledg
 
 Link resolution, in order: node id → vault path (with or without `.md` / `.canvas.json`) → file name → file stem → title (all case-insensitive). The same rules apply to `[[links]]`, relation targets and `resolve()` calls from agents.
 
-Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×) and a 384-dimension feature-hashing embedding (unigrams + bigrams, light stemming). Hybrid mode fuses both rankings with reciprocal rank fusion.
+Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×) and semantic search over passages (`chunks` table, cosine distance in sqlite-vec). The embedder is EmbeddingGemma 300M on device once installed, else a 384-dimension feature-hashing embedding. Hybrid mode fuses both rankings with reciprocal rank fusion. Since Phase 5 agents also write through logged, undoable tools; see [ai-readiness.md](ai-readiness.md).
 
 Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 0.10·leverage − 15 if blocked`. The tier comes from the `tier` key (A/B/C) on the client's `type: client` node.
 
@@ -93,7 +93,7 @@ Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 
 
 ## Watch out for
 
-- **Semantic search is lexical-semantic.** The hashing embedding needs no model download and works offline, but it does not understand synonyms the way a neural model does. `sqlite-vec` and a local ONNX embedding model are the planned upgrade behind the `Embedder` trait.
+- **Semantic search needs the model.** Without the opt-in model download the hashing embedding is used, which matches words, not meaning (Phase 5, [ai-readiness.md](ai-readiness.md)).
 - **OneNote:** `.one` files are proprietary, so the importer reads exported HTML pages (Graph API page content or export tools) and Markdown exports. A direct Graph API import needs OAuth and is not built yet.
 - **OCR is not built yet.** Ink annotations carry an `ocr_text` field that the Phase 2 OCR pipeline will fill; the demo data sets it by hand.
 - **Security:** the HTTP server binds to 127.0.0.1 only, requires a bearer token, rejects non-local `Origin` headers (DNS rebinding) and offers `--read-only`. Anyone with the token can write tasks into the vault.

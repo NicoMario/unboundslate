@@ -779,7 +779,17 @@ impl Vault {
             .collect();
         match matches.as_slice() {
             [i] => Ok(*i),
-            [] => Err(CoreError::NotFound(format!("canvas node `{target}`"))),
+            [] => {
+                let names: Vec<String> = c
+                    .nodes
+                    .iter()
+                    .filter_map(|n| n.label.clone().or_else(|| n.text.clone()))
+                    .map(|t| t.lines().next().unwrap_or("").to_string())
+                    .filter(|t| !t.is_empty())
+                    .take(15)
+                    .collect();
+                Err(CoreError::NotFound(format!("canvas node `{target}`; nodes by name: {}", names.join(" · "))))
+            }
             _ => Err(CoreError::Invalid(format!("`{target}` matches {} nodes; use the node id", matches.len()))),
         }
     }
@@ -1067,6 +1077,8 @@ impl Vault {
             text: Some(quote.clone()),
             note: input.note.clone().filter(|n| !n.trim().is_empty()),
             ocr_text: None,
+            ocr_of: vec![],
+            ocr_hash: None,
             author: input.author.clone().or_else(|| agent.map(str::to_string)),
             created_at: Some(now_stamp()),
         });

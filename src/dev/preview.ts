@@ -50,6 +50,15 @@ function blocksFor(date: string) {
   return out.sort((a, b) => a.start.localeCompare(b.start));
 }
 
+// Agent activity and the semantic model (Agents screen).
+const agentLog: Any[] = [
+  { id: "act-3", at: "2026-11-25T09:32:10", tool: "annotate_pdf", agent: "claude-code", summary: "Highlighted “Inventory updates are polled every 5 minutes from the ERP.” on page 2 of acme-rfp.pdf", files: [{ path: "assets/acme-rfp.pdf.annotations.json", change: "modified", changed_since: false }, { path: "clients/acme-corp/rfp-review.md", change: "modified", changed_since: false }], undone_at: null, undoable: true },
+  { id: "act-2", at: "2026-11-25T09:30:44", tool: "edit_canvas", agent: "claude-code", summary: "Edited board “Architecture Workshop”: 3 added, 2 connected", files: [{ path: "clients/acme-corp/architecture-workshop.canvas.json", change: "modified", changed_since: true }], undone_at: null, undoable: false },
+  { id: "act-1", at: "2026-11-25T09:28:02", tool: "write_note", agent: "cursor", summary: "Created note “SSO decision”", files: [{ path: "clients/acme-corp/sso-decision.md", change: "created", changed_since: false }], undone_at: null, undoable: true },
+  { id: "act-0", at: "2026-11-24T17:05:19", tool: "upsert_task", agent: "n8n", summary: "Updated task “Deploy EU cluster”", files: [{ path: "clients/acme-corp/tasks/deploy-eu-cluster.md", change: "modified", changed_since: false }], undone_at: "2026-11-24T17:20:00", undoable: false },
+];
+const semantic: Any = { available: true, installed: params.get("semantic") === "on", active: params.get("semantic") === "on", busy: false, model: "embeddinggemma-300m-q", download_mb: 330, embedded: 640, total: 640, error: null };
+
 // Vault files: only the sample PDF exists in the preview.
 (globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : `/${path}`);
 
@@ -216,11 +225,34 @@ mockIPC((cmd, args) => {
       return resolveEmbed(String(a.inner));
     case "knowledge_graph":
       return graph(a.client ?? null);
-    case "get_annotations":
-      return fx.annotations?.[a.asset] ?? { version: 1, asset: a.asset, annotations: [] };
+    case "get_annotations": {
+      const layer = fx.annotations?.[a.asset] ?? { version: 1, asset: a.asset, annotations: [] };
+      // An agent highlight that carries its passage only (the viewer places it).
+      if (a.asset.endsWith("acme-rfp.pdf") && !layer.annotations.some((x: Any) => x.id === "hl-agent") && params.get("agenthl") !== "off") {
+        layer.annotations.push({ id: "hl-agent", kind: "highlight", page: 2, color: "#38BDF8", text: "Inventory updates are polled every 5 minutes from the ERP.", note: "Too slow for live stock levels", author: "claude-code", created_at: "2026-11-25T09:32:10" });
+      }
+      return layer;
+    }
     case "save_annotations":
       fx.annotations[a.layer.asset] = a.layer;
       return { layer: a.layer, markdown: "", updated_notes: ["acme-rfp-review"] };
+    case "agent_activity":
+      return agentLog;
+    case "undo_agent_action": {
+      const act = agentLog.find((x) => x.id === a.id);
+      if (!act) throw `agent action \`${a.id}\` not found`;
+      if (!act.undoable && !a.force) throw "changed since the agent wrote them";
+      act.undone_at = "2026-11-25T09:41:00";
+      act.undoable = false;
+      return act;
+    }
+    case "link_mention":
+      return resolve(a.source) ?? null;
+    case "semantic_status":
+      return semantic;
+    case "install_semantic_model":
+      Object.assign(semantic, { installed: true, active: true, embedded: 412, total: 640 });
+      return semantic;
     case "trash_node":
       return ".unboundslate/trash/preview";
     case "save_node_raw": {

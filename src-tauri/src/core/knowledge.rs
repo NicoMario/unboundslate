@@ -177,7 +177,19 @@ impl Vault {
         }
         layer.version = layer.version.max(1);
         layer.annotations.sort_by(|a, b| a.page.cmp(&b.page).then_with(|| first_y(a).total_cmp(&first_y(b))));
+        let _guard = self.annotation_lock.lock().unwrap_or_else(|p| p.into_inner());
+        // Keep recognized handwriting the viewer did not know about yet.
+        if let Ok(current) = self.annotation_layer(&layer.asset) {
+            for a in layer.annotations.iter_mut().filter(|a| a.ocr_hash.is_none() && a.ocr_text.is_none()) {
+                if let Some(c) = current.annotations.iter().find(|c| c.id == a.id && c.path == a.path && c.ocr_hash.is_some()) {
+                    a.ocr_text = c.ocr_text.clone();
+                    a.ocr_of = c.ocr_of.clone();
+                    a.ocr_hash = c.ocr_hash.clone();
+                }
+            }
+        }
         self.save_annotation_layer(&layer)?;
+        drop(_guard);
         let updated_notes = self.sync_highlight_blocks(&layer.asset)?;
         let markdown = annotations::to_markdown(&annotations::extract(&layer));
         Ok(SavedAnnotations { layer, markdown, updated_notes })
@@ -246,6 +258,8 @@ mod tests {
             text: Some("Inventory updates are polled every 5 minutes from the ERP.".into()),
             note: None,
             ocr_text: None,
+            ocr_of: vec![],
+            ocr_hash: None,
             author: None,
             created_at: None,
         });

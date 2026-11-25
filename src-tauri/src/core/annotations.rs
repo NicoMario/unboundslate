@@ -53,9 +53,16 @@ pub struct Annotation {
     /// Typed comment or callout text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Recognized handwriting for ink / margin notes.
+    /// Recognized handwriting for ink / margin notes. For ink, strokes that
+    /// belong together are recognized as one note: the first stroke carries
+    /// the text and lists the others in `ocr_of`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ocr_of: Vec<String>,
+    /// Hash of the strokes the text was recognized from (to redo it when they change).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_hash: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,6 +227,8 @@ mod tests {
                     text: None,
                     note: None,
                     ocr_text: Some("ask about SSO".into()),
+                    ocr_of: vec![],
+                    ocr_hash: None,
                     author: None,
                     created_at: None,
                 },
@@ -233,6 +242,8 @@ mod tests {
                     text: Some("The system must sync within 3 seconds.".into()),
                     note: Some("Hard requirement".into()),
                     ocr_text: None,
+                    ocr_of: vec![],
+                    ocr_hash: None,
                     author: Some("Alex".into()),
                     created_at: None,
                 },
@@ -246,6 +257,8 @@ mod tests {
                     text: None,
                     note: None,
                     ocr_text: None,
+                    ocr_of: vec![],
+                    ocr_hash: None,
                     author: None,
                     created_at: None,
                 },

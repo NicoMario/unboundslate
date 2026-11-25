@@ -142,9 +142,16 @@ pub fn insert_into_section(body: &str, heading: Option<&str>, paragraph: &str) -
 impl Vault {
     /// A board as written on disk, with its topology.
     pub fn board(&self, reference: &str) -> CoreResult<BoardDoc> {
-        let node = self.index.resolve(reference)?.ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
+        let mut node = self.index.resolve(reference)?.ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
         if node.kind != "canvas" {
-            return Err(CoreError::Invalid(format!("`{}` is not a canvas", node.title)));
+            // A note and its board often share a name: prefer the board
+            // with that title, else the one next to the note (`x.md` → `x.canvas.json`).
+            let r = reference.trim().to_lowercase();
+            let boards = self.index.list(&NodeFilter { kind: Some("canvas".into()), limit: Some(10_000), ..Default::default() })?;
+            node = boards
+                .into_iter()
+                .find(|b| b.title.to_lowercase() == r || node.path.trim_end_matches(".md") == b.path.trim_end_matches(CANVAS_EXT))
+                .ok_or_else(|| CoreError::Invalid(format!("`{}` is not a canvas", node.title)))?;
         }
         let text = std::fs::read_to_string(self.abs_path(&node.path)?)?;
         let canvas = canvas::parse_canvas(&text)?;

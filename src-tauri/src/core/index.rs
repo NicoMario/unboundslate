@@ -501,8 +501,7 @@ impl Index {
                 params![id, cb.line as i64, cb.text, cb.done],
             )?;
         }
-        let tagged = if tags.is_empty() { plain.clone() } else { format!("{}\n{plain}", tags.join(" ")) };
-        self.insert_chunks(&tx, &id, &fm.title, &tagged)?;
+        self.insert_chunks(&tx, &id, &fm.title, &plain)?;
         Self::resolve_links(&tx)?;
         tx.commit()?;
         Ok(id)

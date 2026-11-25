@@ -21,7 +21,7 @@ OPTIONS:
     --port <PORT>      HTTP port (default 4317)
     --token <TOKEN>    Bearer token for HTTP (default: $UNBOUNDSLATE_TOKEN, then the app's token)
     --no-auth          Disable the HTTP bearer token (local development only)
-    --read-only        Hide and refuse write tools (upsert_task)
+    --read-only        Hide and refuse every write tool (write_note, edit_canvas, ...)
     --no-watch         Do not watch the vault for external changes
     --demo             Write the demo workspace into the vault folder first
     -h, --help         Show this help
@@ -99,6 +99,7 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
             return 1;
         }
     };
+    vault.set_recognizer(crate::core::ocr::system());
     match vault.full_scan() {
         Ok(r) => tracing::info!(
             "vault {} indexed: {} new/changed, {} unchanged, {} removed, {} errors",

@@ -151,6 +151,10 @@ pub struct Vault {
     journal: std::sync::Mutex<Vec<Journal>>,
     /// Serializes rewrites of the agent log.
     pub(crate) log_lock: std::sync::Mutex<()>,
+    /// Reads handwriting and images (Vision on macOS); off unless set.
+    recognizer: std::sync::RwLock<Option<Arc<dyn super::ocr::TextRecognizer>>>,
+    /// Serializes writes of annotation layers (viewer saves vs. background OCR).
+    pub(crate) annotation_lock: std::sync::Mutex<()>,
 }
 
 struct Journal {
@@ -214,7 +218,7 @@ impl Vault {
         }
         let index = Index::open(&meta.join("index.sqlite"))?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default() }))
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default() }))
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -223,7 +227,7 @@ impl Vault {
         std::fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default() }))
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default() }))
     }
 
     pub fn root(&self) -> &Path {
@@ -236,6 +240,65 @@ impl Vault {
 
     fn emit(&self, event: VaultEvent) {
         let _ = self.events.send(event);
+    }
+
+    /// Turn on text recognition for handwriting and images.
+    pub fn set_recognizer(&self, rec: Option<Arc<dyn super::ocr::TextRecognizer>>) {
+        *self.recognizer.write().unwrap_or_else(|p| p.into_inner()) = rec;
+    }
+
+    fn recognizer(&self) -> Option<Arc<dyn super::ocr::TextRecognizer>> {
+        self.recognizer.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Read the handwriting on one asset's layer (new or changed strokes
+    /// only) and refresh the highlight blocks. Returns whether text changed.
+    pub fn recognize_handwriting(&self, asset_rel: &str) -> CoreResult<bool> {
+        let Some(rec) = self.recognizer() else { return Ok(false) };
+        let mut read = self.annotation_layer(asset_rel)?;
+        if !super::ocr::recognize_layer(&mut read, rec.as_ref()) {
+            return Ok(false);
+        }
+        // Recognition took a while: merge the results into the layer as it is
+        // now, so strokes drawn meanwhile are kept (and read next time).
+        let _guard = self.annotation_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut layer = self.annotation_layer(asset_rel)?;
+        let mut changed = false;
+        for a in layer.annotations.iter_mut() {
+            if let Some(r) = read.annotations.iter().find(|r| r.id == a.id && r.path == a.path) {
+                if (&a.ocr_text, &a.ocr_of, &a.ocr_hash) != (&r.ocr_text, &r.ocr_of, &r.ocr_hash) {
+                    a.ocr_text = r.ocr_text.clone();
+                    a.ocr_of = r.ocr_of.clone();
+                    a.ocr_hash = r.ocr_hash.clone();
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return Ok(false);
+        }
+        self.save_annotation_layer(&layer)?;
+        self.sync_highlight_blocks(asset_rel)?;
+        Ok(true)
+    }
+
+    /// [`Vault::recognize_handwriting`] for every annotated asset. Returns how many changed.
+    pub fn recognize_all_handwriting(&self) -> usize {
+        if self.recognizer().is_none() {
+            return 0;
+        }
+        let layers = self.index.annotation_layers(None).unwrap_or_default();
+        layers
+            .iter()
+            .filter(|l| l.annotations.iter().any(|a| a.kind == annotations::AnnotationKind::Ink))
+            .filter(|l| match self.recognize_handwriting(&l.asset) {
+                Ok(changed) => changed,
+                Err(e) => {
+                    tracing::warn!("handwriting on {}: {e}", l.asset);
+                    false
+                }
+            })
+            .count()
     }
 
     pub(crate) fn emit_event(&self, event: VaultEvent) {
@@ -357,7 +420,15 @@ impl Vault {
                 return Ok(None);
             }
             let node_type = asset_type(abs).unwrap_or("asset");
-            let text = super::assets::extract_text(abs, node_type);
+            let mut text = super::assets::extract_text(abs, node_type);
+            if node_type == "image" && !rel.ends_with(".svg") && meta.len() < 40_000_000 {
+                if let Some(rec) = self.recognizer() {
+                    match std::fs::read(abs).map_err(|e| e.to_string()).and_then(|b| rec.recognize(&b)) {
+                        Ok(lines) => text = lines.join("\n"),
+                        Err(e) => tracing::warn!("text in {rel}: {e}"),
+                    }
+                }
+            }
             let id = self.index.upsert_asset(&rel, node_type, &text, &hash)?;
             if emit {
                 self.emit(VaultEvent::Indexed { path: rel, id: id.clone(), node_type: node_type.into() });

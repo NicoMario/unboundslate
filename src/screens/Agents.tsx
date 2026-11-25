@@ -1,6 +1,6 @@
 // Agents: how to connect Claude Code, Cursor, n8n and scripts to this vault.
 import { useEffect, useState } from "react";
-import { api, errorMessage, type GithubStatus, type RepoMapping, type SyncReport } from "../lib/api";
+import { api, errorMessage, onVaultEvent, inTauri, type AgentAction, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry, TextAction } from "../components/ui";
 
@@ -34,16 +34,23 @@ function CopyRow({ label, value, secret }: { label: string; value: string; secre
   );
 }
 
-const TOOLS: [string, string][] = [
-  ["search_nodes", "Full-text and semantic search with client, type, status and tag filters"],
-  ["get_node_context", "Frontmatter, body, transclusions, links, backlinks, blockers"],
-  ["get_canvas_topology", "A whiteboard as clusters, labelled edges and Mermaid"],
-  ["get_pdf_highlights", "Highlighted passages and handwritten notes per page"],
-  ["upsert_task", "Create or update task nodes (writes Markdown)"],
-  ["quick_capture", "One sentence → a task: dates, durations, @client, p1–p3, #tags"],
-  ["get_work_plan", "Hierarchy, dependencies and the critical-path schedule"],
-  ["list_client_priorities", "Weighted cross-client priority ranking"],
-  ["get_vault_overview", "Counts, clients and vault location"],
+const TOOLS: [string, string, boolean][] = [
+  ["get_vault_overview", "Counts, clients, vault location and the search model", false],
+  ["get_schema", "Frontmatter fields and values in use, body syntax, canvas elements, how writing and undo work", false],
+  ["search_nodes", "Full-text and semantic search with client, type, status and tag filters; the matching passage as snippet", false],
+  ["get_node_context", "Frontmatter, body, transclusions, links, backlinks, unlinked mentions, blockers", false],
+  ["get_canvas_topology", "A whiteboard as clusters, labelled edges and Mermaid", false],
+  ["get_pdf_highlights", "Highlighted passages, notes and recognized handwriting per page", false],
+  ["get_work_plan", "Hierarchy, dependencies and the critical-path schedule", false],
+  ["list_client_priorities", "Weighted cross-client priority ranking", false],
+  ["get_agent_activity", "What agents changed, and whether it can still be undone", false],
+  ["write_note", "Create or edit notes: fields, body, a section", true],
+  ["upsert_task", "Create or update tasks", true],
+  ["quick_capture", "One sentence → a task: dates, durations, @client, p1–p3, #tags", true],
+  ["link_nodes", "Relations, links, and linking unlinked mentions", true],
+  ["edit_canvas", "Add, connect, update and remove whiteboard elements", true],
+  ["annotate_pdf", "Highlight a passage of a PDF, with a comment", true],
+  ["undo_agent_change", "Revert one logged change", true],
 ];
 
 export function Agents() {
@@ -104,14 +111,19 @@ export function Agents() {
           <CopyRow label="Vault" value={info.vault_path} />
         </div>
 
+        <Activity />
+
+        <Semantic />
+
         <GitHub />
 
         <div className="flex flex-col">
-          <span className="pb-2 text-steel">Tools</span>
-          {TOOLS.map(([name, desc]) => (
-            <div key={name} className="grid grid-cols-[220px_minmax(0,1fr)] gap-6 border-t border-line py-3">
+          <span className="pb-2 text-steel">Tools · writes are logged above and can be undone</span>
+          {TOOLS.map(([name, desc, writes]) => (
+            <div key={name} className="grid grid-cols-[220px_minmax(0,1fr)_60px] gap-6 border-t border-line py-3">
               <span className="font-mono text-[12px] text-bone">{name}</span>
               <span className="text-steel">{desc}</span>
+              <span className={`text-right text-[12px] ${writes ? "text-amber" : "text-dim"}`}>{writes ? "writes" : "reads"}</span>
             </div>
           ))}
         </div>
@@ -121,6 +133,162 @@ export function Agents() {
 }
 
 // ---------------------------------------------------------------------------
+
+function when(at: string): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const [d, t] = at.split("T");
+  if (d === today) return t.slice(0, 5);
+  const date = new Date(`${d}T12:00`);
+  return `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${t.slice(0, 5)}`;
+}
+
+/** The audit log of agent writes, with Undo (the person stays in control). */
+function Activity() {
+  const { setError, notify, refresh } = useSlate();
+  const [actions, setActions] = useState<AgentAction[] | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const load = () =>
+    api
+      .agentActivity(50)
+      .then(setActions)
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    void load();
+    if (!inTauri) return;
+    const off = onVaultEvent((ev) => {
+      if (ev.kind === "agent_activity") void load();
+    });
+    return () => void off.then((f) => f());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!actions) return null;
+
+  const undo = async (a: AgentAction, force: boolean) => {
+    try {
+      await api.undoAgentAction(a.id, force);
+      notify(`Undone: ${a.summary}`);
+      setConfirm(null);
+      await Promise.all([load(), refresh()]);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <h2 className="m-0 text-[28px] font-light tracking-[-0.03em]">What agents changed</h2>
+        <p className="m-0 max-w-[720px] leading-relaxed text-steel">
+          Every note, task, board or highlight an agent writes is logged with the content it replaced. Undo puts the files back;
+          ⌘Z undoes the latest change while the app is open. If you edited a file afterwards, undo asks before it overwrites that.
+        </p>
+      </div>
+      <div className="flex flex-col border-b border-line">
+        {actions.length === 0 && <span className="border-t border-line py-4 text-steel">No agent has changed this vault yet.</span>}
+        {actions.map((a) => {
+          const edited = !a.undone_at && !a.undoable;
+          return (
+            <div key={a.id} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-baseline gap-6 border-t border-line py-3">
+              <span className="font-mono text-[12px] text-steel">{when(a.at)}</span>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className={a.undone_at ? "text-dim line-through" : "text-bone"}>{a.summary}</span>
+                <span className="truncate text-[12px] text-steel">
+                  {a.agent ?? "Agent"} · <span className="font-mono">{a.tool}</span> · {a.files.map((f) => `${f.change} ${f.path.split("/").pop()}`).join(", ")}
+                  {edited && <span className="text-amber"> · edited since</span>}
+                </span>
+              </span>
+              <span className="flex gap-5">
+                {a.undone_at ? (
+                  <span className="text-[13px] text-dim">Undone</span>
+                ) : a.undoable ? (
+                  <TextAction onClick={() => void undo(a, false)}>Undo</TextAction>
+                ) : confirm === a.id ? (
+                  <>
+                    <TextAction onClick={() => void undo(a, true)}>Overwrite my edits</TextAction>
+                    <TextAction muted onClick={() => setConfirm(null)}>
+                      Keep
+                    </TextAction>
+                  </>
+                ) : (
+                  <TextAction muted onClick={() => setConfirm(a.id)}>
+                    Undo anyway
+                  </TextAction>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The local semantic model: install once, then search understands meaning. */
+function Semantic() {
+  const { setError, notify } = useSlate();
+  const [st, setSt] = useState<SemanticStatus | null>(null);
+  const [installing, setInstalling] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const tick = () =>
+      api
+        .semanticStatus()
+        .then((s) => live && setSt(s))
+        .catch(() => {});
+    void tick();
+    const t = window.setInterval(tick, 3000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, []);
+  if (!st) return null;
+  const install = async () => {
+    setInstalling(true);
+    try {
+      setSt(await api.installSemanticModel());
+      notify("Semantic search is on. Passages are embedded in the background.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setInstalling(false);
+    }
+  };
+  const pct = st.total ? Math.floor((st.embedded / st.total) * 100) : 0;
+  const busy = installing || st.busy;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-end justify-between gap-8">
+        <div className="flex flex-col gap-2">
+          <span className="flex items-center gap-2.5 text-steel">
+            <Dot tone={st.active ? (pct === 100 ? "verified" : "signal") : "steel"} />
+            {st.active
+              ? pct === 100
+                ? `Semantic search on · ${st.total.toLocaleString("en")} passages`
+                : `Embedding passages · ${st.embedded.toLocaleString("en")} of ${st.total.toLocaleString("en")}`
+              : busy
+                ? "Downloading and loading the model"
+                : st.installed
+                  ? "Model installed, loading"
+                  : "Word matching only"}
+          </span>
+          <h2 className="m-0 text-[28px] font-light tracking-[-0.03em]">Semantic search</h2>
+          <p className="m-0 max-w-[720px] leading-relaxed text-steel">
+            {st.available
+              ? `With the local model, search and agents find notes by meaning and across languages: "Bestellungen aus dem Onlineshop" finds "Shopify order sync". The model (EmbeddingGemma 300M, about ${st.download_mb} MB, Gemma Terms of Use) is downloaded once from Hugging Face and then runs on this Mac; your notes never leave it.`
+              : "This build has no semantic model; search matches words."}
+          </p>
+        </div>
+        {st.available && !st.active && (
+          <TextAction onClick={() => void install()} disabled={busy}>
+            {busy ? "Installing" : st.installed ? "Load model" : `Install model · ${st.download_mb} MB`}
+          </TextAction>
+        )}
+      </div>
+      {st.error && <span className="text-[13px] text-amber">{st.error}</span>}
+    </div>
+  );
+}
 
 function summary(r: SyncReport): string {
   const parts = [

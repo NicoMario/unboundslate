@@ -244,6 +244,9 @@ export interface Annotation {
   text?: string;
   note?: string;
   ocr_text?: string;
+  /** Other strokes recognized together with this one. */
+  ocr_of?: string[];
+  ocr_hash?: string;
   author?: string;
   created_at?: string;
 }
@@ -393,7 +396,38 @@ export type VaultEvent =
   | { kind: "indexed"; path: string; id: string; node_type: string }
   | { kind: "removed"; path: string }
   | { kind: "scan_complete"; indexed: number; removed: number; errors: number }
-  | { kind: "error"; path: string; message: string };
+  | { kind: "error"; path: string; message: string }
+  | { kind: "agent_activity"; id: string; summary: string; undone: boolean };
+
+export interface AgentFile {
+  path: string;
+  change: "created" | "modified" | "removed";
+  changed_since: boolean;
+}
+
+/** One logged agent change (`.unboundslate/agent-log.jsonl`). */
+export interface AgentAction {
+  id: string;
+  at: string;
+  tool: string;
+  agent: string | null;
+  summary: string;
+  files: AgentFile[];
+  undone_at: string | null;
+  undoable: boolean;
+}
+
+export interface SemanticStatus {
+  available: boolean;
+  installed: boolean;
+  active: boolean;
+  busy: boolean;
+  model: string;
+  download_mb: number;
+  embedded: number;
+  total: number;
+  error: string | null;
+}
 
 export const inTauri = isTauri();
 
@@ -435,6 +469,11 @@ export const api = {
   saveAnnotations: (layer: AnnotationLayer) => invoke<SavedAnnotations>("save_annotations", { layer }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>
     invoke<ImportReport>("import_vault", { source, format, dest }),
+  agentActivity: (limit?: number) => invoke<AgentAction[]>("agent_activity", { limit: limit ?? null }),
+  undoAgentAction: (id: string, force?: boolean) => invoke<AgentAction>("undo_agent_action", { id, force: force ?? null }),
+  linkMention: (source: string, target: string) => invoke<NodeSummary | null>("link_mention", { source, target }),
+  semanticStatus: () => invoke<SemanticStatus>("semantic_status"),
+  installSemanticModel: () => invoke<SemanticStatus>("install_semantic_model"),
 };
 
 /**
@@ -449,6 +488,11 @@ export function assetUrl(vaultPath: string, relPath: string): string {
 
 export function onVaultEvent(handler: (event: VaultEvent) => void): Promise<UnlistenFn> {
   return listen<VaultEvent>("vault-event", (e) => handler(e.payload));
+}
+
+/** Handwriting on `asset` was recognized in the background. */
+export function onHandwriting(handler: (asset: string) => void): Promise<UnlistenFn> {
+  return listen<string>("handwriting", (e) => handler(e.payload));
 }
 
 export function onMcpStatus(handler: () => void): Promise<UnlistenFn> {

@@ -301,10 +301,10 @@ function Document() {
 }
 
 function Links() {
-  const { doc, openDoc } = useSlate();
+  const { doc, openDoc, setError, pushUndo } = useSlate();
   if (!doc) return <aside className="border-l border-line" />;
   const c = doc.context;
-  const sections: { title: string; rows: { key: string; label: string; ref: string; meta: string }[] }[] = [
+  const sections: { title: string; rows: { key: string; label: string; ref: string; meta: string; linkable?: boolean }[] }[] = [
     {
       title: "Backlinks",
       rows: c.backlinks.map((l, i) => ({ key: `b${i}`, label: l.source_title, ref: l.source_id, meta: l.kind === "embed" ? "embeds this" : "" })),
@@ -320,7 +320,7 @@ function Links() {
     },
     {
       title: "Unlinked mentions",
-      rows: c.unlinked_mentions.map((n) => ({ key: `u${n.id}`, label: n.title, ref: n.id, meta: n.node_type })),
+      rows: c.unlinked_mentions.map((n) => ({ key: `u${n.id}`, label: n.title, ref: n.id, meta: n.node_type, linkable: n.kind === "markdown" })),
     },
   ];
   return (
@@ -331,7 +331,33 @@ function Links() {
             {s.title} <span className="font-mono text-[12px]">{s.rows.length}</span>
           </span>
           {s.rows.length ? (
-            s.rows.map((r, i) => (
+            s.rows.map((r, i) =>
+              r.linkable ? (
+                <div key={r.key} className={`flex items-baseline justify-between gap-3 border-t border-line py-2.5 ${i === s.rows.length - 1 ? "border-b" : ""}`}>
+                  <button onClick={() => void openDoc(r.ref)} className="truncate text-left hover:text-signal">
+                    {cleanTitle(r.label)}
+                  </button>
+                  <TextAction
+                    className="shrink-0"
+                    aria-label={`Link the mention in ${r.label}`}
+                    onClick={() =>
+                      void (async () => {
+                        try {
+                          const before = await api.getNode(r.ref);
+                          await api.linkMention(r.ref, doc.context.node.id);
+                          const raw = before.raw;
+                          if (raw !== null) pushUndo({ label: `Link in ${r.label}`, undo: async () => void (await api.saveNodeRaw(before.context.node.path, raw)) }, `Linked the mention in ${cleanTitle(r.label)}`);
+                          await openDoc(doc.context.node.id);
+                        } catch (e) {
+                          setError(errorMessage(e));
+                        }
+                      })()
+                    }
+                  >
+                    Link
+                  </TextAction>
+                </div>
+              ) : (
               <button
                 key={r.key}
                 onClick={() => void openDoc(r.ref)}
@@ -340,7 +366,8 @@ function Links() {
                 <span className="truncate">{cleanTitle(r.label)}</span>
                 {r.meta && <span className={`shrink-0 ${r.meta === "unresolved" ? "text-amber" : "text-steel"}`}>{r.meta}</span>}
               </button>
-            ))
+              ),
+            )
           ) : (
             <span className="border-t border-line py-2.5 text-steel">None</span>
           )}

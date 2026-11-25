@@ -54,6 +54,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["apple-native"] }
 sqlite-vec = "0.1.9"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
 
 [features]
@@ -69,6 +70,12 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# Text recognition (handwriting, screenshots) with the Vision framework.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSString", "NSError", "NSAutoreleasePool"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes", "objc2-core-foundation"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "2"

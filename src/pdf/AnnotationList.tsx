@@ -23,7 +23,9 @@ interface Props {
 
 export function AnnotationList({ doc, layer, selected, onSelect, onChange, onOpen }: Props) {
   const embedders = doc.context.backlinks.filter((l) => l.kind === "embed");
-  const items = [...(layer?.annotations ?? [])].sort((a, b) => a.page - b.page || (a.rects?.[0]?.y ?? 0) - (b.rects?.[0]?.y ?? 0));
+  // Strokes recognized together are listed once, under their first stroke.
+  const grouped = new Set((layer?.annotations ?? []).flatMap((a) => a.ocr_of ?? []));
+  const items = [...(layer?.annotations ?? [])].filter((a) => !grouped.has(a.id)).sort((a, b) => a.page - b.page || (a.rects?.[0]?.y ?? 0) - (b.rects?.[0]?.y ?? 0));
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -44,7 +46,8 @@ export function AnnotationList({ doc, layer, selected, onSelect, onChange, onOpe
   };
   const remove = (a: Annotation) => {
     if (!layer) return;
-    onChange({ ...layer, annotations: layer.annotations.filter((x) => x.id !== a.id) }, `Removed ${KIND_LABEL[a.kind].toLowerCase()}`);
+    const gone = new Set([a.id, ...(a.ocr_of ?? [])]);
+    onChange({ ...layer, annotations: layer.annotations.filter((x) => !gone.has(x.id)) }, `Removed ${KIND_LABEL[a.kind].toLowerCase()}`);
     onSelect(null);
   };
 
@@ -129,10 +132,22 @@ function Row({
         <span className="min-w-0 flex-1">
           {a.text ? (
             <span className={`block text-soft ${selected ? "" : "line-clamp-3"}`}>“{a.text}”</span>
+          ) : a.kind === "ink" && a.ocr_text ? (
+            <span className="block text-soft">{a.ocr_text}</span>
           ) : (
-            <span className="block text-steel">{KIND_LABEL[a.kind]}</span>
+            <span className="block text-steel">
+              {a.kind === "ink" && a.ocr_hash ? "Handwriting, not readable" : KIND_LABEL[a.kind]}
+              {a.ocr_of?.length ? ` · ${a.ocr_of.length + 1} strokes` : ""}
+            </span>
           )}
-          {!selected && (a.note || a.ocr_text) && <span className="mt-1 block truncate text-steel">{a.note || a.ocr_text}</span>}
+          {(a.author || (a.kind === "highlight" && !a.rects?.length)) && (
+            <span className="mt-1 block text-[12px] text-steel">
+              {a.author ? `by ${a.author}` : ""}
+              {a.author && a.kind === "highlight" && !a.rects?.length ? " · " : ""}
+              {a.kind === "highlight" && !a.rects?.length ? "placed when its page is shown" : ""}
+            </span>
+          )}
+          {!selected && (a.note || (a.ocr_text && a.kind !== "ink")) && <span className="mt-1 block truncate text-steel">{a.note || a.ocr_text}</span>}
         </span>
       </button>
       {selected && (
@@ -153,7 +168,7 @@ function Row({
             placeholder={a.kind === "ink" ? "What does it say? Agents read this as the note." : "Add a note"}
             className="selectable w-full resize-none border border-rule bg-void px-2.5 py-2 text-[13px] text-bone outline-none focus:border-signal"
           />
-          {a.ocr_text && <span className="text-[12px] text-steel">OCR: {a.ocr_text}</span>}
+          {a.ocr_text && <span className="text-[12px] text-steel">Recognized on this Mac: {a.ocr_text}</span>}
           <div className="flex justify-end">
             <TextAction muted onClick={onRemove} className="text-[13px]">
               Remove

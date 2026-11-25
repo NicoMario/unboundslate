@@ -12,7 +12,7 @@ Until Phase 4 the README marked whole areas as shipped ("Obsidian ✅ Built-in",
 
 ```mermaid
 flowchart LR
-    s1["1 · Honest backlog<br/>(this file, README)"] --> s2["2 · AI readiness<br/>agent writes + undo, real embeddings,<br/>schema, OCR"]
+    s1["1 · Honest backlog ✅<br/>(this file, README)"] --> s2["2 · AI readiness ✅<br/>agent writes + undo, real embeddings,<br/>schema, OCR"]
     s2 --> s3["3 · Close Epic 1–3 gaps<br/>database view, outliner, queries,<br/>templates, recurrence, triggers, PRs, importers"]
     s3 --> s4["4 · Epic 4<br/>Google Calendar"]
     s4 --> s5["5 · Multi-device sync<br/>CRDT, E2E, backends"]
@@ -28,7 +28,7 @@ flowchart LR
 | 1.2 | One object, many views, all update together | ◐ | Board, outline, Gantt, table, canvas cards and GitHub update from the file; the calendar time block does not (Epic 4) |
 | 1.3 | MCP server stdio + SSE, REST, CLI | ✅ | `src/mcp`, `cli.rs` |
 | 1.3 | Agent tools for reading | ✅ | `search_nodes`, `get_node_context`, `get_canvas_topology`, `get_pdf_highlights`, `list_client_priorities`, `get_work_plan`, `get_vault_overview` |
-| 1.3 | Agents can change everything they can read | ✗ | Only `upsert_task` and `quick_capture` write. Missing: notes, relations, canvas, annotations; an audit log and undo for agent writes; a machine-readable schema |
+| 1.3 | Agents can change everything they can read | ✅ | `write_note`, `link_nodes`, `edit_canvas`, `annotate_pdf`, `get_schema`, audit log with undo ([ai-readiness.md](ai-readiness.md)) |
 | 1.4 | CRDT multi-device sync | ✗ | |
 | 1.4 | Sync backends: E2E cloud, WebDAV, S3, Git, self-hosted | ✗ | |
 
@@ -42,17 +42,17 @@ flowchart LR
 | E1.1 | Foldable outliner lists | ✗ | |
 | E1.1 | Live database queries with a visual filter UI (Dataview) | ✗ | |
 | E1.2 | Wiki links with autocomplete | ✅ | |
-| E1.2 | Unlinked mentions | ◐ | Listed; one-click linking is missing |
+| E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes) |
 | E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
 | E1.2 | Graph time-lapse | ✗ | |
 | E1.2 | Full-text search < 50 ms at 50 000 files | ◐ | FTS5 built; never measured at that size |
-| E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✗ | The hashing embedding matches words, not meaning |
+| E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✅ | EmbeddingGemma 300M on device, passages in sqlite-vec; 6/8 meaning-only queries in the top 3 on the demo vault |
 | E1.3 | Highlighter, pen, note on PDFs, separate layer | ✅ | |
-| E1.3 | Annotation of images and screenshots | ◐ | Data model and agent output support images; the viewer opens PDFs only |
+| E1.3 | Annotation of images and screenshots | ◐ | Text in images is recognized and indexed; the viewer still annotates PDFs only |
 | E1.3 | Drag & drop of PDFs and images into a note | ✗ | |
 | E1.3 | Text callouts on the page | ◐ | Notes are anchored to a point; free text boxes are missing |
 | E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
-| E1.3 | OCR of handwriting into that section | ✗ | `ocr_text` field exists, nothing fills it |
+| E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux, scanned PDFs without text layer not read |
 | E1.3 | Notebook → section group → section → page → subpage | ◐ | The OneNote importer keeps the hierarchy as folders; there is no notebook navigation |
 | E1.3 | Free text containers anywhere on a page | ✗ | |
 | E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |

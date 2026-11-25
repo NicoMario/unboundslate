@@ -44,7 +44,7 @@ interface Props {
   selected: string | null;
   onSelect: (id: string | null) => void;
   /** Persist a new layer; `label` names the change for Undo. */
-  onChange: (next: AnnotationLayer, label: string, select?: string) => void;
+  onChange: (next: AnnotationLayer, label: string, select?: string, undoable?: boolean) => void;
 }
 
 export function PdfViewer({ asset, layer, selected, onSelect, onChange }: Props) {
@@ -190,6 +190,17 @@ export function PdfViewer({ asset, layer, selected, onSelect, onChange }: Props)
     [layer, onChange],
   );
 
+  // Agent highlights arrive with their passage only; pages report where it is.
+  const placeFound = useCallback(
+    (found: { id: string; rects: Rect[] }[]) => {
+      if (!layer) return;
+      const byId = new Map(found.map((f) => [f.id, f.rects]));
+      const next = { ...layer, annotations: layer.annotations.map((a) => (byId.has(a.id) && !a.rects?.length ? { ...a, rects: byId.get(a.id) } : a)) };
+      onChange(next, "Placed highlights", undefined, false);
+    },
+    [layer, onChange],
+  );
+
   const addNote = useCallback(
     (page: number, x: number, y: number) => {
       if (!layer) return;
@@ -276,12 +287,40 @@ export function PdfViewer({ asset, layer, selected, onSelect, onChange }: Props)
                 onSelect={onSelect}
                 onInk={addInk}
                 onNote={addNote}
+                onPlace={placeFound}
               />
             ))}
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * A DOM range over the passage in a page's text layer. Whitespace and case
+ * are ignored, because pdf.js splits lines into spans without spaces.
+ */
+export function findPassage(container: Node, passage: string): Range | null {
+  const chars: { node: Text; offset: number }[] = [];
+  let flat = "";
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    const t = n.data;
+    for (let i = 0; i < t.length; i++) {
+      if (/\s/.test(t[i])) continue;
+      chars.push({ node: n, offset: i });
+      flat += t[i].toLowerCase();
+    }
+  }
+  const needle = passage.replace(/\s+/g, "").toLowerCase();
+  const at = needle ? flat.indexOf(needle) : -1;
+  if (at < 0) return null;
+  const start = chars[at];
+  const end = chars[at + needle.length - 1];
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset + 1);
+  return range;
 }
 
 /** The part of a selection that lies inside one page's text layer. */
@@ -311,15 +350,22 @@ interface PageProps {
   onSelect: (id: string | null) => void;
   onInk: (page: number, points: [number, number][]) => void;
   onNote: (page: number, x: number, y: number) => void;
+  /** Rectangles found for highlights that only carry their passage (made by agents). */
+  onPlace: (found: { id: string; rects: Rect[] }[]) => void;
 }
 
-function Page({ doc, number, size, scale, tool, annotations, selected, onSelect, onInk, onNote }: PageProps) {
+function Page({ doc, number, size, scale, tool, annotations, selected, onSelect, onInk, onNote, onPlace }: PageProps) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(number <= 2);
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
   const strokeRef = useRef<[number, number][] | null>(null);
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const onPlaceRef = useRef(onPlace);
+  onPlaceRef.current = onPlace;
+  const unplacedKey = annotations.filter((a) => a.kind === "highlight" && !a.rects?.length).map((a) => a.id).join();
 
   // Render lazily when the page scrolls near the viewport.
   useEffect(() => {
@@ -349,13 +395,26 @@ function Page({ doc, number, size, scale, tool, annotations, selected, onSelect,
       text.current.replaceChildren();
       textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text.current, viewport });
       await Promise.all([renderTask.promise.catch(() => {}), textLayer.render().catch(() => {})]);
+      if (cancelled || !text.current || !root.current) return;
+      const unplaced = annotationsRef.current.filter((a) => a.kind === "highlight" && !a.rects?.length && a.text);
+      if (!unplaced.length) return;
+      const box = root.current.getBoundingClientRect();
+      const found = unplaced.flatMap((a) => {
+        const range = findPassage(text.current!, a.text!);
+        if (!range) return [];
+        const rects = [...range.getClientRects()]
+          .filter((r) => r.width >= 1)
+          .map((r) => ({ x: (r.left - box.left) / scale, y: (r.top - box.top) / scale, width: r.width / scale, height: r.height / scale }));
+        return rects.length ? [{ id: a.id, rects: mergeLineRects(rects) }] : [];
+      });
+      if (found.length) onPlaceRef.current(found);
     })();
     return () => {
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [doc, number, scale, visible]);
+  }, [doc, number, scale, visible, unplacedKey]);
 
   const toPoint = (e: ReactPointerEvent | PointerEvent): [number, number] => {
     const box = root.current!.getBoundingClientRect();

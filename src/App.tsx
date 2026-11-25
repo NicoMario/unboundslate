@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { inTauri, onMcpStatus, onVaultEvent } from "./lib/api";
+import { api, inTauri, onMcpStatus, onVaultEvent, type VaultEvent } from "./lib/api";
 import { useSlate } from "./lib/store";
 import { Mark, TopBar } from "./components/TopBar";
 import { CommandLine, CommandOverlay } from "./components/Command";
@@ -30,7 +30,14 @@ export default function App() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => void refresh(), 150);
     };
-    const unlisten = Promise.all([onVaultEvent(schedule), onMcpStatus(schedule)]);
+    // An agent changed the vault: say so and make it undoable with ⌘Z.
+    const onEvent = (ev: VaultEvent) => {
+      schedule();
+      if (ev.kind === "agent_activity" && !ev.undone) {
+        useSlate.getState().pushUndo({ label: ev.summary, undo: async () => void (await api.undoAgentAction(ev.id)) }, `Agent: ${ev.summary}`);
+      }
+    };
+    const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule)]);
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
       const mod = e.metaKey || e.ctrlKey;

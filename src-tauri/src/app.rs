@@ -100,11 +100,13 @@ fn activate_vault(app: &AppHandle, path: PathBuf) -> CmdResult<Arc<Vault>> {
             Err(_) => break,
         }
     });
+    vault.set_recognizer(crate::core::ocr::system());
     let scan_vault = vault.clone();
     std::thread::spawn(move || {
         if let Err(e) = scan_vault.full_scan() {
             tracing::error!("scan failed: {e}");
         }
+        scan_vault.recognize_all_handwriting();
     });
     crate::semantic::attach_if_installed(vault.clone());
     let watcher = VaultWatcher::start(vault.clone()).map_err(|e| tracing::warn!("watcher: {e}")).ok();
@@ -358,8 +360,21 @@ fn get_annotations(state: State<'_, SlateState>, asset: String) -> CmdResult<Ann
 /// Write the annotation layer of a PDF or image and refresh the
 /// `## Extracted Highlights & Annotations` block of the notes embedding it.
 #[tauri::command]
-fn save_annotations(state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
-    state.vault().save_annotations(layer)
+fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
+    let vault = state.vault();
+    let saved = vault.save_annotations(layer)?;
+    if saved.layer.annotations.iter().any(|a| a.kind == crate::core::annotations::AnnotationKind::Ink && a.ocr_hash.is_none()) {
+        // Read new handwriting in the background; the viewer reloads on `handwriting`.
+        let asset = saved.layer.asset.clone();
+        std::thread::spawn(move || match vault.recognize_handwriting(&asset) {
+            Ok(true) => {
+                let _ = app.emit("handwriting", &asset);
+            }
+            Ok(false) => {}
+            Err(e) => tracing::warn!("handwriting on {asset}: {e}"),
+        });
+    }
+    Ok(saved)
 }
 
 #[tauri::command]

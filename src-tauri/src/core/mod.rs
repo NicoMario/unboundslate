@@ -18,6 +18,7 @@ pub mod index;
 pub mod knowledge;
 pub mod markdown;
 pub mod node;
+pub mod ocr;
 pub mod priority;
 pub mod schedule;
 pub mod vault;

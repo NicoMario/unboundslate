@@ -57,6 +57,13 @@ sqlite-vec = "0.1.9"
 base64 = "0.22"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
+# --- sync ---
+# End-to-end encrypted multi-device sync (core/sync): XChaCha20-Poly1305,
+# Argon2id key derivation, HMAC for S3 SigV4 request signing.
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+hmac = "0.12"
+# --- end sync ---
 
 [features]
 default = ["semantic"]

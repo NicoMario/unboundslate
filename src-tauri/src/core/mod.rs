@@ -28,6 +28,8 @@ pub mod templates;
 pub mod vault;
 pub mod watcher;
 pub mod work;
+// --- sync ---
+pub mod sync;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

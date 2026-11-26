@@ -87,7 +87,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     const footer = n.author || n.tags?.length || n.votes || voting;
     const innerW = n.width - pad * 2;
     const innerH = n.height - pad * 2 - (footer ? 20 : 0);
-    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 7.5));
+    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 9));
     const sticky = textStyle(n, fitted);
     return (
       <div

@@ -298,6 +298,7 @@ pub fn to_markdown(canvas: &Canvas, topo: &Topology) -> String {
     }
 
     out.push_str(&super::canvas_mural::markdown_sections(topo));
+    out.push_str(&super::canvas_facilitation::markdown_sections(topo)); // --- C1-facilitation ---
 
     let mut voted: Vec<&TopologyNode> = topo.nodes.iter().filter(|n| n.votes.unwrap_or(0) > 0).collect();
     if !voted.is_empty() {

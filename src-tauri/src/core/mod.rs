@@ -11,6 +11,8 @@ pub mod canvas;
 pub mod canvas_md;
 // --- canvas (Mural) ---
 pub mod canvas_mural;
+// --- C1-facilitation ---
+pub mod canvas_facilitation;
 pub mod board_export;
 pub mod capture;
 pub mod database;

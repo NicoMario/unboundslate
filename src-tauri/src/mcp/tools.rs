@@ -44,6 +44,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     "resolve_conflict",
     // --- calendar ---
     "schedule_task",
+    // --- agent tooling ---
+    "undo_agent_session",
 ];
 
 /// Tool catalogue (`tools/list`).
@@ -415,6 +417,8 @@ pub fn definitions() -> Value {
     if let Some(list) = defs.as_array_mut() {
         list.extend(crate::core::gcal::tools::definitions());
     }
+    // --- agent tooling --- new read tools, budgets and LLM-oriented descriptions
+    super::agent_tools::extend_definitions(&mut defs);
     defs
 }
 
@@ -534,9 +538,110 @@ fn logged(mut value: Value, action: Option<crate::core::agent::ActionView>) -> R
     Ok(value)
 }
 
+// --- agent tooling ---
+/// Who is calling: read-only servers, the agent's name for the log and an
+/// optional write scope (scoped MCP tokens, `--scope`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CallContext<'a> {
+    pub read_only: bool,
+    pub agent: Option<&'a str>,
+    pub scope: Option<&'a crate::core::review::Scope>,
+}
+
 /// Execute a tool and return its structured result. `agent` names the
 /// caller (MCP clientInfo) in the audit log.
 pub fn call(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent: Option<&str>) -> Result<Value, ToolError> {
+    call_ctx(vault, name, arguments, &CallContext { read_only, agent, scope: None })
+}
+
+/// [`call`] with a scope, plus the agent layer: response budgets
+/// (`max_tokens`, `detail`), reference resolution with candidates, helpful
+/// errors, the new read tools and scope checks on dry runs.
+pub fn call_ctx(vault: &Vault, name: &str, arguments: &Value, ctx: &CallContext<'_>) -> Result<Value, ToolError> {
+    use crate::core::review;
+    let mut args = if arguments.is_null() { json!({}) } else { arguments.clone() };
+    let budget = super::budget::take(&mut args);
+    let is_write = WRITE_TOOLS.contains(&name);
+    if ctx.read_only && is_write {
+        return Err(ToolError::Failed(format!("`{name}` is disabled: the server runs in read-only mode")));
+    }
+    if ctx.agent.is_some() {
+        review::touch_session(vault.root(), ctx.agent);
+    }
+    if let (Some(scope), "undo_agent_change") = (ctx.scope, name) {
+        let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+        if let Some(a) = vault.agent_actions(1000).into_iter().find(|a| a.id == id) {
+            if let Some(f) = a.files.iter().find(|f| !scope.allows(&f.path)) {
+                return Err(ToolError::from(review::scope_error(&f.path, scope)));
+            }
+        }
+    }
+    // Boards read as Markdown unless the agent asks for the graph (compact mode).
+    if name == "get_canvas_topology" && !budget.full && args.get("format").is_none() && args.get("ref").is_some() {
+        args["format"] = json!("markdown");
+    }
+    // Write tools whose schema has no dry_run still preview: run, record, put back.
+    let preview = is_write && args.get("dry_run").and_then(Value::as_bool) == Some(true) && !super::agent_tools::has_native_dry_run(name);
+    let run = |args: &mut Value| {
+        if let Some(r) = super::agent_tools::call(vault, name, args, ctx.agent, budget) {
+            return r;
+        }
+        super::agent_tools::fix_refs(vault, name, args)?;
+        // A template filled into a chosen folder (the original tool has no `folder`).
+        if name == "create_from_template" && args.get("folder").and_then(Value::as_str).is_some_and(|f| !f.trim().is_empty()) {
+            if let Some(r) = super::agent_tools::template_fallback(vault, args, ctx.agent) {
+                return r;
+            }
+            if let Some(o) = args.as_object_mut() {
+                o.remove("folder");
+            }
+        }
+        match call_inner(vault, name, args, ctx.read_only, ctx.agent) {
+            Err(ToolError::Failed(m)) | Err(ToolError::InvalidArguments(m)) if name == "create_from_template" && (m.contains("not found") || m.contains("is not a template")) => {
+                super::agent_tools::template_fallback(vault, args, ctx.agent).unwrap_or(Err(ToolError::Failed(m)))
+            }
+            other => other,
+        }
+    };
+    let result = review::with_scope(ctx.scope, || {
+        if preview {
+            let (r, diffs) = review::preview(|| run(&mut args));
+            r.map(|mut v| {
+                if let Some(o) = v.as_object_mut() {
+                    o.insert("dry_run".into(), json!(true));
+                    o.insert("would_change".into(), json!(diffs.iter().map(|d| json!({"path": d.path, "change": d.change, "diff": d.diff})).collect::<Vec<_>>()));
+                    o.insert("note".into(), json!("Preview: the change was applied, recorded and put back; nothing is written or logged."));
+                    o.remove("logged");
+                }
+                v
+            })
+        } else {
+            run(&mut args)
+        }
+    });
+    match result {
+        Ok(mut v) => {
+            // A board edit answers with the board in Markdown; the graph and Mermaid with detail: "full".
+            if name == "edit_canvas" && !budget.full {
+                if let Some(topo) = v.get_mut("topology") {
+                    let md = topo.get("markdown").cloned().unwrap_or(Value::Null);
+                    let counts = json!({"items": topo.get("nodes").and_then(Value::as_array).map(|a| a.len()), "connections": topo.get("edges").and_then(Value::as_array).map(|a| a.len())});
+                    *topo = json!({"markdown": md, "counts": counts});
+                }
+            }
+            if let (Some(scope), true) = (ctx.scope, is_write) {
+                if let Some(path) = v.get("path").and_then(Value::as_str).filter(|p| !scope.allows(p)) {
+                    return Err(ToolError::from(review::scope_error(path, scope)));
+                }
+            }
+            Ok(super::budget::finish(v, budget))
+        }
+        Err(ToolError::Failed(m)) => Err(ToolError::Failed(super::agent_tools::explain_error(vault, &args, m))),
+        Err(e) => Err(e),
+    }
+}
+
+fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent: Option<&str>) -> Result<Value, ToolError> {
     if read_only && WRITE_TOOLS.contains(&name) {
         return Err(ToolError::Failed(format!("`{name}` is disabled: the server runs in read-only mode")));
     }

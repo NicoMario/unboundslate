@@ -403,6 +403,50 @@ fn undo_agent_action(state: State<'_, SlateState>, id: String, force: Option<boo
     state.vault().undo_agent_action(&id, force.unwrap_or(false))
 }
 
+// --- agent tooling --- review inbox, scoped tokens, agent settings
+/// Agent changes for the review inbox, filtered (agent, tool, path, state).
+#[tauri::command]
+fn review_actions(state: State<'_, SlateState>, filter: Option<crate::core::review::ReviewFilter>) -> CmdResult<Vec<ActionView>> {
+    Ok(state.vault().review_actions(&filter.unwrap_or_default()))
+}
+
+/// Before and after of every file of one change.
+#[tauri::command]
+fn agent_action_diff(state: State<'_, SlateState>, id: String) -> CmdResult<Vec<crate::core::review::FileDiff>> {
+    state.vault().agent_action_diff(&id)
+}
+
+/// Accept changes (or take the acceptance back).
+#[tauri::command]
+fn mark_reviewed(state: State<'_, SlateState>, ids: Vec<String>, reviewed: Option<bool>) -> CmdResult<Vec<ActionView>> {
+    state.vault().mark_reviewed(&ids, reviewed.unwrap_or(true))
+}
+
+#[tauri::command]
+fn agent_settings() -> CmdResult<mcp::scopes::AgentsConfig> {
+    Ok(mcp::scopes::load())
+}
+
+#[tauri::command]
+fn save_agent_settings(obsidian_canvas_writes: bool, external_capture: crate::core::review::CaptureMode) -> CmdResult<mcp::scopes::AgentsConfig> {
+    let mut cfg = mcp::scopes::load();
+    cfg.obsidian_canvas_writes = obsidian_canvas_writes;
+    cfg.external_capture = external_capture;
+    mcp::scopes::save(&cfg)?;
+    Ok(cfg)
+}
+
+/// A token for one agent that may only write the given folders/globs.
+#[tauri::command]
+fn create_agent_token(name: String, write: Vec<String>, read_only: Option<bool>) -> CmdResult<mcp::scopes::ScopedToken> {
+    mcp::scopes::create(&name, write, read_only.unwrap_or(false)).map_err(|e| CoreError::Invalid(e.to_string()))
+}
+
+#[tauri::command]
+fn delete_agent_token(token: String) -> CmdResult<bool> {
+    Ok(mcp::scopes::delete(&token)?)
+}
+
 /// Turn the first plain mention of `target` in `source` into a link (unlinked mentions).
 #[tauri::command]
 fn link_mention(state: State<'_, SlateState>, source: String, target: String) -> CmdResult<Option<NodeSummary>> {
@@ -940,6 +984,7 @@ pub fn run() {
                 github_lock: Mutex::new(()),
             });
             activate_vault(app.handle(), path)?;
+            mcp::scopes::apply(&mcp::scopes::load()); // --- agent tooling ---
             start_mcp(app.handle());
             #[cfg(desktop)]
             register_capture_shortcut(app.handle())?;
@@ -987,6 +1032,14 @@ pub fn run() {
             import_vault,
             agent_activity,
             undo_agent_action,
+            // --- agent tooling ---
+            review_actions,
+            agent_action_diff,
+            mark_reviewed,
+            agent_settings,
+            save_agent_settings,
+            create_agent_token,
+            delete_agent_token,
             semantic_status,
             install_semantic_model,
             import_asset,

@@ -67,6 +67,9 @@ pub fn classify(path: &Path) -> FileKind {
         FileKind::AnnotationLayer
     } else if name.ends_with(".canvas.json") {
         FileKind::Canvas
+    } else if super::excalidraw::board_format(&name).is_some() {
+        // --- agent tooling --- Obsidian `.canvas` and Excalidraw drawings are boards too (read-only)
+        FileKind::Canvas
     } else if name.ends_with(".md") || name.ends_with(".markdown") {
         FileKind::Markdown
     } else if asset_type(path).is_some() {
@@ -516,7 +519,7 @@ impl Vault {
                 (id, node.frontmatter.node_type.as_str().to_string())
             }
             FileKind::Canvas => {
-                let canvas = canvas::parse_canvas(&text)?;
+                let canvas = super::excalidraw::parse_board(&rel, &text)?; // --- agent tooling ---
                 let resolve = |r: &str| self.index.resolve(r).ok().flatten().map(|s| s.title);
                 let topo = canvas::topology(&canvas, &resolve);
                 (self.index.upsert_canvas(&rel, &canvas, &topo, &hash)?, "canvas".to_string())
@@ -539,7 +542,7 @@ impl Vault {
     fn reindex_canvas_rel(&self, rel: &str) -> CoreResult<()> {
         let abs = self.abs_path(rel)?;
         let text = std::fs::read_to_string(&abs)?;
-        let canvas = canvas::parse_canvas(&text)?;
+        let canvas = super::excalidraw::parse_board(rel, &text)?; // --- agent tooling ---
         let resolve = |r: &str| self.index.resolve(r).ok().flatten().map(|s| s.title);
         let topo = canvas::topology(&canvas, &resolve);
         self.index.upsert_canvas(rel, &canvas, &topo, &content_hash(&text))?;

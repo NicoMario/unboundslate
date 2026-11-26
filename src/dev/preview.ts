@@ -60,11 +60,17 @@ function blocksFor(date: string) {
 
 // Agent activity and the semantic model (Agents screen).
 const agentLog: Any[] = [
+  { id: "act-4", at: "2026-11-25T09:40:12", tool: "external_edit", agent: "External edit during claude-code session", summary: "External edit: modified clients/acme-corp/architecture-workshop.md", files: [{ path: "clients/acme-corp/architecture-workshop.md", change: "modified", changed_since: false }], undone_at: null, undoable: true, external: true, approximate: false, reviewed_at: null },
   { id: "act-3", at: "2026-11-25T09:32:10", tool: "annotate_pdf", agent: "claude-code", summary: "Highlighted “Inventory updates are polled every 5 minutes from the ERP.” on page 2 of acme-rfp.pdf", files: [{ path: "assets/acme-rfp.pdf.annotations.json", change: "modified", changed_since: false }, { path: "clients/acme-corp/rfp-review.md", change: "modified", changed_since: false }], undone_at: null, undoable: true },
   { id: "act-2", at: "2026-11-25T09:30:44", tool: "edit_canvas", agent: "claude-code", summary: "Edited board “Architecture Workshop”: 3 added, 2 connected", files: [{ path: "clients/acme-corp/architecture-workshop.canvas.json", change: "modified", changed_since: true }], undone_at: null, undoable: false },
   { id: "act-1", at: "2026-11-25T09:28:02", tool: "write_note", agent: "cursor", summary: "Created note “SSO decision”", files: [{ path: "clients/acme-corp/sso-decision.md", change: "created", changed_since: false }], undone_at: null, undoable: true },
   { id: "act-0", at: "2026-11-24T17:05:19", tool: "upsert_task", agent: "n8n", summary: "Updated task “Deploy EU cluster”", files: [{ path: "clients/acme-corp/tasks/deploy-eu-cluster.md", change: "modified", changed_since: false }], undone_at: "2026-11-24T17:20:00", undoable: false },
 ];
+const agentSettings: Any = {
+  tokens: [{ name: "Acme agent", token: "us_previewacme", write: ["clients/acme-corp/**"], read_only: false, created: "2026-11-24T10:00:00" }],
+  obsidian_canvas_writes: false,
+  external_capture: "session",
+};
 const semantic: Any = { available: true, installed: params.get("semantic") === "on", active: params.get("semantic") === "on", busy: false, model: "embeddinggemma-300m-q", download_mb: 330, embedded: 640, total: 640, error: null };
 
 // Vault files: only the sample PDF exists in the preview.
@@ -286,6 +292,47 @@ mockIPC((cmd, args) => {
       return resolve(a.template ?? a.reference) ?? null;
     case "agent_activity":
       return agentLog;
+    // --- agent tooling --- review inbox
+    case "review_actions": {
+      const f = a.filter ?? {};
+      return agentLog.filter(
+        (x) =>
+          (!f.agent || String(x.agent ?? "").toLowerCase().includes(String(f.agent).toLowerCase())) &&
+          (!f.tool || x.tool === f.tool) &&
+          (!f.path || x.files.some((file: Any) => file.path.toLowerCase().includes(String(f.path).toLowerCase().replace(/\*+/g, "")))) &&
+          (!f.state || f.state === "all" || (f.state === "unreviewed" ? !x.undone_at && !x.reviewed_at : f.state === "reviewed" ? !!x.reviewed_at : !!x.undone_at)),
+      );
+    }
+    case "agent_action_diff": {
+      const act = agentLog.find((x) => x.id === a.id);
+      if (!act) throw `agent action \`${a.id}\` not found`;
+      return act.files.map((file: Any) => {
+        const before = file.change === "created" ? null : `# ${file.path.split("/").pop()}\n\nFrankfurt region, two zones.\nOwner: Dana\n`;
+        const after = file.change === "removed" ? null : `# ${file.path.split("/").pop()}\n\nFrankfurt region, three zones.\nOwner: Dana\nReviewed by the security team.\n`;
+        const diff = before === null ? after!.split("\n").filter(Boolean).map((l) => `+ ${l}`).join("\n") : "  # " + file.path.split("/").pop() + "\n  \n- Frankfurt region, two zones.\n+ Frankfurt region, three zones.\n  Owner: Dana\n+ Reviewed by the security team.\n";
+        return { path: file.path, change: file.change, before, after, diff, changed_since: file.changed_since, approximate: !!act.approximate };
+      });
+    }
+    case "mark_reviewed": {
+      for (const id of a.ids) {
+        const act = agentLog.find((x) => x.id === id);
+        if (act) act.reviewed_at = a.reviewed === false ? null : "2026-11-25T09:45:00";
+      }
+      return agentLog.filter((x) => a.ids.includes(x.id));
+    }
+    case "agent_settings":
+      return agentSettings;
+    case "save_agent_settings":
+      Object.assign(agentSettings, { obsidian_canvas_writes: a.obsidianCanvasWrites, external_capture: a.externalCapture });
+      return agentSettings;
+    case "create_agent_token": {
+      const t = { name: a.name || "Scoped agent", token: `us_preview${agentSettings.tokens.length}`, write: a.write, read_only: a.readOnly, created: "2026-11-25T09:50:00" };
+      agentSettings.tokens.push(t);
+      return t;
+    }
+    case "delete_agent_token":
+      agentSettings.tokens = agentSettings.tokens.filter((t: Any) => t.token !== a.token);
+      return true;
     case "undo_agent_action": {
       const act = agentLog.find((x) => x.id === a.id);
       if (!act) throw `agent action \`${a.id}\` not found`;

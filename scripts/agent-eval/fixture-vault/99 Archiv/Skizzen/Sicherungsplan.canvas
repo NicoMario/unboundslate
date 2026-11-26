@@ -1,0 +1,48 @@
+{
+ "nodes": [
+  {
+   "id": "g1",
+   "type": "group",
+   "label": "Backup",
+   "x": -40,
+   "y": -60,
+   "width": 700,
+   "height": 260
+  },
+  {
+   "id": "a",
+   "type": "text",
+   "text": "Tägliche Sicherung auf das NAS",
+   "x": 0,
+   "y": 0,
+   "width": 260,
+   "height": 80
+  },
+  {
+   "id": "b",
+   "type": "text",
+   "text": "Wöchentliche Kopie außer Haus",
+   "x": 340,
+   "y": 0,
+   "width": 260,
+   "height": 80
+  },
+  {
+   "id": "c",
+   "type": "file",
+   "file": "10 Unternehmen/Steuertermine.md",
+   "x": 0,
+   "y": 300,
+   "width": 260,
+   "height": 80
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "fromNode": "a",
+   "toNode": "b",
+   "label": "danach"
+  }
+ ]
+}

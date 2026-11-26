@@ -15,7 +15,7 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -57,30 +57,32 @@ fn is_local_origin(origin: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "tauri.localhost") || origin.starts_with("tauri://")
 }
 
-async fn guard(State(state): State<AppState>, headers: HeaderMap, request: Request, next: Next) -> Response {
+// --- agent tooling --- the scope of a request (scoped agent tokens)
+#[derive(Clone, Default)]
+struct Auth(Option<super::scopes::RequestAuth>);
+
+async fn guard(State(state): State<AppState>, headers: HeaderMap, mut request: Request, next: Next) -> Response {
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         if !is_local_origin(origin) {
             return (StatusCode::FORBIDDEN, "non-local origin").into_response();
         }
     }
-    if request.uri().path() != "/api/health" {
-        if let Some(expected) = &state.token {
-            let ok = headers
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("Bearer "))
-                .map(|t| constant_time_eq(t.trim().as_bytes(), expected.as_bytes()))
-                .unwrap_or(false);
-            if !ok {
-                return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], "missing or invalid bearer token")
-                    .into_response();
-            }
-        }
+    let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(str::trim);
+    let main = match (&state.token, bearer) {
+        (Some(expected), Some(t)) => constant_time_eq(t.as_bytes(), expected.as_bytes()),
+        (None, _) => true,
+        _ => false,
+    };
+    // A scoped token (agents.json) is valid too and limits what the request may write.
+    let scoped = if main && state.token.is_some() { None } else { bearer.and_then(super::scopes::lookup) };
+    if request.uri().path() != "/api/health" && !main && scoped.is_none() {
+        return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], "missing or invalid bearer token").into_response();
     }
+    request.extensions_mut().insert(Auth(scoped));
     next.run(request).await
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -123,10 +125,10 @@ async fn run_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
     tokio::task::spawn_blocking(f).await.expect("blocking task panicked")
 }
 
-async fn mcp_post(State(state): State<AppState>, body: String) -> Response {
+async fn mcp_post(State(state): State<AppState>, Extension(auth): Extension<Auth>, body: String) -> Response {
     let server = state.server.clone();
     let is_initialize = body.contains("\"initialize\"");
-    match run_blocking(move || server.handle_text(&body)).await {
+    match run_blocking(move || server.handle_text_as(&body, auth.0.as_ref())).await {
         Some(text) => {
             let mut resp = (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], text).into_response();
             if is_initialize {
@@ -170,13 +172,13 @@ struct SessionQuery {
     session_id: String,
 }
 
-async fn sse_message(State(state): State<AppState>, Query(q): Query<SessionQuery>, body: String) -> Response {
+async fn sse_message(State(state): State<AppState>, Extension(auth): Extension<Auth>, Query(q): Query<SessionQuery>, body: String) -> Response {
     let tx = state.sessions.lock().unwrap_or_else(|p| p.into_inner()).get(&q.session_id).cloned();
     let Some(tx) = tx else {
         return (StatusCode::NOT_FOUND, "unknown session").into_response();
     };
     let server = state.server.clone();
-    if let Some(text) = run_blocking(move || server.handle_text(&body)).await {
+    if let Some(text) = run_blocking(move || server.handle_text_as(&body, auth.0.as_ref())).await {
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
             if tx.send(v).is_err() {
                 state.sessions.lock().unwrap_or_else(|p| p.into_inner()).remove(&q.session_id);
@@ -313,14 +315,26 @@ async fn api_priorities(State(state): State<AppState>, Query(q): Query<PriorityQ
     call_tool(&state, "list_client_priorities", json!({"client": q.client, "limit_per_client": q.limit.unwrap_or(10)})).await
 }
 
-async fn api_upsert_task(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
-    call_tool(&state, "upsert_task", body).await
+async fn api_upsert_task(State(state): State<AppState>, Extension(auth): Extension<Auth>, Json(body): Json<Value>) -> Response {
+    call_tool_as(&state, "upsert_task".into(), body, auth).await
 }
 
-async fn api_tool(State(state): State<AppState>, Path(name): Path<String>, body: Option<Json<Value>>) -> Response {
+async fn api_tool(State(state): State<AppState>, Extension(auth): Extension<Auth>, Path(name): Path<String>, body: Option<Json<Value>>) -> Response {
     let args = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    call_tool_as(&state, name, args, auth).await
+}
+
+async fn call_tool_as(state: &AppState, name: String, args: Value, auth: Auth) -> Response {
     let server = state.server.clone();
-    tool_response(run_blocking(move || tools::call(&server.vault(), &name, &args, server.read_only(), Some("REST API"))).await)
+    tool_response(
+        run_blocking(move || {
+            let a = auth.0.as_ref();
+            let agent = a.and_then(|a| a.name.clone()).map(|n| format!("REST API ({n})")).unwrap_or_else(|| "REST API".into());
+            let ctx = tools::CallContext { read_only: server.read_only() || a.is_some_and(|a| a.read_only), agent: Some(&agent), scope: a.and_then(|a| a.scope.as_ref()) };
+            tools::call_ctx(&server.vault(), &name, &args, &ctx)
+        })
+        .await,
+    )
 }
 
 async fn api_events(State(state): State<AppState>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {

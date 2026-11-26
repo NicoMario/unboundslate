@@ -10,3 +10,4 @@ src-tauri/gen/schemas/
 .unboundslate/
 *.tsbuildinfo
 .claude/worktrees/
+__pycache__/

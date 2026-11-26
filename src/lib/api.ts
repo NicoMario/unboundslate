@@ -464,6 +464,47 @@ export interface AgentAction {
   files: AgentFile[];
   undone_at: string | null;
   undoable: boolean;
+  // --- agent tooling --- review inbox
+  /** When a person accepted the change. */
+  reviewed_at?: string | null;
+  /** A file edited outside the tools while an agent session was active. */
+  external?: boolean;
+  /** The content before was rebuilt from the index and not verified. */
+  approximate?: boolean;
+}
+
+/** Before and after of one file of a logged change. */
+export interface FileDiff {
+  path: string;
+  change: "created" | "modified" | "removed";
+  before: string | null;
+  after: string | null;
+  diff: string;
+  changed_since: boolean;
+  approximate: boolean;
+}
+
+export interface ReviewFilter {
+  agent?: string | null;
+  tool?: string | null;
+  path?: string | null;
+  state?: "unreviewed" | "reviewed" | "undone" | "all" | null;
+  limit?: number | null;
+}
+
+/** A token for one agent that may only write some folders. */
+export interface ScopedToken {
+  name: string;
+  token: string;
+  write: string[];
+  read_only: boolean;
+  created: string;
+}
+
+export interface AgentsConfig {
+  tokens: ScopedToken[];
+  obsidian_canvas_writes: boolean;
+  external_capture: "session" | "always" | "off";
 }
 
 export interface DbProperty {
@@ -737,6 +778,18 @@ export interface AutomationRun {
   action_id: string | null;
   error: string | null;
 }
+
+// --- agent tooling ---
+export const reviewApi = {
+  reviewActions: (filter: ReviewFilter) => invoke<AgentAction[]>("review_actions", { filter }),
+  agentActionDiff: (id: string) => invoke<FileDiff[]>("agent_action_diff", { id }),
+  markReviewed: (ids: string[], reviewed = true) => invoke<AgentAction[]>("mark_reviewed", { ids, reviewed }),
+  agentSettings: () => invoke<AgentsConfig>("agent_settings"),
+  saveAgentSettings: (obsidianCanvasWrites: boolean, externalCapture: AgentsConfig["external_capture"]) =>
+    invoke<AgentsConfig>("save_agent_settings", { obsidianCanvasWrites, externalCapture }),
+  createAgentToken: (name: string, write: string[], readOnly: boolean) => invoke<ScopedToken>("create_agent_token", { name, write, readOnly }),
+  deleteAgentToken: (token: string) => invoke<boolean>("delete_agent_token", { token }),
+};
 
 export const workApi = {
   checklistItems: (reference: string) => invoke<ChecklistItem[]>("checklist_items", { reference }),

@@ -120,7 +120,17 @@ fn handle_path(vault: &Vault, path: PathBuf) {
     if classify(&path) == FileKind::Other {
         return;
     }
-    let result = if path.exists() { vault.index_file(&path).map(|_| ()) } else { vault.remove_file(&path) };
+    // --- agent tooling --- edits outside the tools during an agent session go to the review inbox
+    let pre = vault.external_pre_change(&path);
+    let result = if path.exists() {
+        vault.index_file(&path).map(|r| r.is_some())
+    } else {
+        let known = pre.as_ref().is_some_and(|p| p.was_indexed());
+        vault.remove_file(&path).map(|_| known)
+    };
+    if let (Some(pre), Ok(changed)) = (pre, &result) {
+        vault.external_post_change(pre, *changed);
+    }
     if let Err(e) = result {
         tracing::warn!("re-index of {} failed: {e}", path.display());
     }

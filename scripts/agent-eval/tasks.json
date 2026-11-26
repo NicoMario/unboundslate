@@ -1,0 +1,1268 @@
+{
+ "description": "The 29 tasks of the November 2026 agent audit, on the synthetic fixture vault. `before` is the call sequence an agent needed with the tools before the agent-tooling work, `after` the one it needs now.",
+ "setup": {
+  "nfd_names": [
+   "00 Übersicht.md"
+  ],
+  "age_days": 30,
+  "touch": [
+   "01 Inbox/Akquise-Ideen (Entwurf).md",
+   "10 Unternehmen/Software-Abonnements.md"
+  ]
+ },
+ "tasks": [
+  {
+   "id": "1",
+   "title": "Welche Kunden haben offene Projekte und was ist der nächste Schritt?",
+   "before": [
+    {
+     "tool": "list_client_priorities",
+     "args": {}
+    },
+    {
+     "tool": "get_work_plan",
+     "args": {}
+    },
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Projekte nächster Schritt"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${3.results.0.id}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "context_pack",
+     "args": {
+      "client": "Nordlicht Wohnbau",
+      "max_tokens": 2500
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Testlauf der Ordnerumstellung"
+    ]
+   }
+  },
+  {
+   "id": "2",
+   "title": "Fasse die Methode 'Engpässe finden und gewichten' zusammen und verlinke verwandte Notizen",
+   "before": [
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "Engpässe finden und gewichten"
+     }
+    },
+    {
+     "tool": "link_nodes",
+     "args": {
+      "source": "Engpässe finden und gewichten",
+      "target": "Preismodelle und Startpakete",
+      "relation": "related",
+      "dry_run": true
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "Engpässe finden und gewichten",
+      "include": [
+       "body",
+       "backlinks",
+       "related"
+      ]
+     }
+    },
+    {
+     "tool": "link_nodes",
+     "args": {
+      "source": "Engpässe finden und gewichten",
+      "target": "10 Unternehmen/Methoden/Preismodelle und Startpakete.md",
+      "relation": "related",
+      "dry_run": true
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Häufigkeit mal Dauer"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "3",
+   "title": "Lege eine Meeting-Notiz für Nordlicht an, Agenda aus den offenen Punkten",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Nordlicht offene Punkte"
+     }
+    },
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Aufgaben",
+      "client": "Nordlicht Wohnbau"
+     }
+    },
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Aufgaben Maßnahmen Übersicht"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "20 Mandate/Nordlicht Wohnbau/06 Aufgaben/00 Übersicht.md"
+     }
+    },
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Musterordner",
+      "mode": "fulltext"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${5.results.0.id}"
+     }
+    },
+    {
+     "tool": "write_note",
+     "args": {
+      "title": "2026-11-27 – Abstimmung Ablage",
+      "folder": "20 Mandate/Nordlicht Wohnbau/05 Termine & Beschlüsse",
+      "type": "meeting",
+      "fields": {
+       "customer": "Nordlicht Wohnbau"
+      },
+      "body": "# Abstimmung Ablage\n\n## Agenda\n\n- Musterordner für Mietobjekte\n- Testlauf der Ordnerumstellung\n"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "open_items",
+     "args": {
+      "client": "Nordlicht Wohnbau"
+     }
+    },
+    {
+     "tool": "write_note",
+     "args": {
+      "title": "2026-11-27 – Abstimmung Ablage",
+      "folder": "20 Mandate/Nordlicht Wohnbau/05 Termine & Beschlüsse",
+      "type": "meeting",
+      "fields": {
+       "customer": "Nordlicht Wohnbau"
+      },
+      "body": "# Abstimmung Ablage\n\n## Agenda\n\n- Musterordner für Mietobjekte\n- Testlauf der Ordnerumstellung\n"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Musterordner für Mietobjekte fertigstellen",
+     "05 Termine & Beschlüsse/"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "4",
+   "title": "Find everything about pricing",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "find everything about pricing"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "find everything about pricing"
+     }
+    }
+   ],
+   "expect": {
+    "top": [
+     {
+      "step": 1,
+      "list": "results",
+      "key": "path",
+      "value": "10 Unternehmen/Methoden/Preismodelle und Startpakete.md",
+      "k": 3
+     }
+    ],
+    "not_top": [
+     {
+      "step": 1,
+      "list": "results",
+      "key": "path",
+      "prefix": "Recherche/Preis-Snapshots",
+      "k": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "5",
+   "title": "What changed recently?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "*"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "recent_changes",
+     "args": {
+      "since": "2d"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Akquise-Ideen (Entwurf).md",
+     "Software-Abonnements.md"
+    ],
+    "not_contains": [
+     "Gesprächsnotiz Messe"
+    ]
+   }
+  },
+  {
+   "id": "6",
+   "title": "Create a task board for project Belegerkennung",
+   "before": [
+    {
+     "tool": "edit_canvas",
+     "args": {
+      "title": "Board Belegerkennung",
+      "client": "Nordlicht Wohnbau",
+      "ops": [
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f1",
+        "label": "Backlog"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f2",
+        "label": "In Arbeit"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f3",
+        "label": "Erledigt"
+       },
+       {
+        "op": "add",
+        "id": "s1",
+        "text": "Scanner-Profile",
+        "frame": "f1"
+       },
+       {
+        "op": "add",
+        "id": "s2",
+        "text": "Ordnerumstellung",
+        "frame": "f2"
+       },
+       {
+        "op": "connect",
+        "from": "s1",
+        "to": "s2",
+        "label": "vor"
+       }
+      ],
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "edit_canvas",
+     "args": {
+      "title": "Board Belegerkennung",
+      "client": "Nordlicht Wohnbau",
+      "ops": [
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f1",
+        "label": "Backlog"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f2",
+        "label": "In Arbeit"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f3",
+        "label": "Erledigt"
+       },
+       {
+        "op": "add",
+        "id": "s1",
+        "text": "Scanner-Profile",
+        "frame": "f1"
+       },
+       {
+        "op": "add",
+        "id": "s2",
+        "text": "Ordnerumstellung",
+        "frame": "f2"
+       },
+       {
+        "op": "connect",
+        "from": "s1",
+        "to": "s2",
+        "label": "vor"
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "edit_canvas",
+     "args": {
+      "title": "Board Belegerkennung",
+      "client": "Nordlicht Wohnbau",
+      "ops": [
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f1",
+        "label": "Backlog"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f2",
+        "label": "In Arbeit"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f3",
+        "label": "Erledigt"
+       },
+       {
+        "op": "add",
+        "id": "s1",
+        "text": "Scanner-Profile",
+        "frame": "f1"
+       },
+       {
+        "op": "add",
+        "id": "s2",
+        "text": "Ordnerumstellung",
+        "frame": "f2"
+       },
+       {
+        "op": "connect",
+        "from": "s1",
+        "to": "s2",
+        "label": "vor"
+       }
+      ],
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "edit_canvas",
+     "args": {
+      "title": "Board Belegerkennung",
+      "client": "Nordlicht Wohnbau",
+      "ops": [
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f1",
+        "label": "Backlog"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f2",
+        "label": "In Arbeit"
+       },
+       {
+        "op": "add",
+        "type": "frame",
+        "id": "f3",
+        "label": "Erledigt"
+       },
+       {
+        "op": "add",
+        "id": "s1",
+        "text": "Scanner-Profile",
+        "frame": "f1"
+       },
+       {
+        "op": "add",
+        "id": "s2",
+        "text": "Ordnerumstellung",
+        "frame": "f2"
+       },
+       {
+        "op": "connect",
+        "from": "s1",
+        "to": "s2",
+        "label": "vor"
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "In Arbeit",
+     "Ordnerumstellung"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "7",
+   "title": "Read the Excalidraw drawing",
+   "before": [
+    {
+     "tool": "get_canvas_topology",
+     "args": {}
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "Workshop Posteingang.excalidraw"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "get_canvas_topology",
+     "args": {}
+    },
+    {
+     "tool": "get_canvas_topology",
+     "args": {
+      "ref": "20 Mandate/Nordlicht Wohnbau/Workshop Posteingang.excalidraw.md",
+      "format": "markdown"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Ablage im Objektordner",
+     "Objekt erkennbar?"
+    ]
+   }
+  },
+  {
+   "id": "8",
+   "title": "Show my leads database",
+   "before": [
+    {
+     "tool": "query_database",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "query_database",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "contains": [
+     "databases"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "9",
+   "title": "Neue Meeting-Notiz aus der Vorlage Meeting",
+   "before": [
+    {
+     "tool": "create_from_template",
+     "args": {}
+    },
+    {
+     "tool": "create_from_template",
+     "args": {
+      "template": "Meeting",
+      "title": "Abstimmung Scanner"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "create_from_template",
+     "args": {
+      "template": "Meeting",
+      "title": "Abstimmung Scanner",
+      "folder": "20 Mandate/Nordlicht Wohnbau/05 Termine & Beschlüsse"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Abstimmung Scanner"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "10",
+   "title": "Was steht diese Woche im Kalender?",
+   "before": [
+    {
+     "tool": "list_events",
+     "args": {
+      "days": 7
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "list_events",
+     "args": {
+      "days": 7
+     }
+    }
+   ],
+   "expect": {
+    "last_ok": true
+   }
+  },
+  {
+   "id": "11",
+   "title": "Wann habe ich morgen Zeit?",
+   "before": [
+    {
+     "tool": "get_free_slots",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "get_free_slots",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "last_ok": true
+   }
+  },
+  {
+   "id": "12",
+   "title": "Plane meine Aufgaben für die Woche",
+   "before": [
+    {
+     "tool": "propose_schedule",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "open_items",
+     "args": {
+      "due_before": "2026-12-31"
+     }
+    },
+    {
+     "tool": "propose_schedule",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Testlauf der Ordnerumstellung",
+     "Angebot Tourenplanung"
+    ]
+   }
+  },
+  {
+   "id": "13",
+   "title": "Block 90 min for the migration preview",
+   "before": [
+    {
+     "tool": "upsert_task",
+     "args": {
+      "title": "Testlauf Ordnerumstellung",
+      "client": "Nordlicht Wohnbau",
+      "duration_minutes": 90
+     }
+    },
+    {
+     "tool": "schedule_task",
+     "args": {
+      "task": "${1.task.path}",
+      "dry_run": true
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "upsert_task",
+     "args": {
+      "title": "Testlauf Ordnerumstellung",
+      "client": "Nordlicht Wohnbau",
+      "duration_minutes": 90
+     }
+    },
+    {
+     "tool": "schedule_task",
+     "args": {
+      "task": "${1.task.path}",
+      "dry_run": true
+     }
+    }
+   ],
+   "expect": {
+    "last_ok": true
+   }
+  },
+  {
+   "id": "14",
+   "title": "Welche Automationen laufen?",
+   "before": [
+    {
+     "tool": "list_automations",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "list_automations",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "last_ok": true
+   }
+  },
+  {
+   "id": "15",
+   "title": "Lege eine Automation an (Test), nur als Vorschau",
+   "before": [
+    {
+     "tool": "upsert_automation",
+     "args": {
+      "name": "Test (dry run)",
+      "trigger": {
+       "kind": "task_created"
+      },
+      "actions": [
+       {
+        "kind": "add_tag",
+        "value": "neu"
+       }
+      ],
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "list_automations",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "upsert_automation",
+     "args": {
+      "name": "Test (dry run)",
+      "trigger": {
+       "kind": "task_created"
+      },
+      "actions": [
+       {
+        "kind": "add_tag",
+        "value": "neu"
+       }
+      ],
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "list_automations",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "json": [
+     {
+      "step": 2,
+      "path": "rules.length",
+      "equals": 0
+     }
+    ],
+    "ok_steps": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "16",
+   "title": "Is sync healthy?",
+   "before": [
+    {
+     "tool": "sync_status",
+     "args": {}
+    },
+    {
+     "tool": "list_conflicts",
+     "args": {}
+    }
+   ],
+   "after": [
+    {
+     "tool": "sync_status",
+     "args": {}
+    },
+    {
+     "tool": "list_conflicts",
+     "args": {}
+    }
+   ],
+   "expect": {
+    "last_ok": true
+   }
+  },
+  {
+   "id": "17",
+   "title": "Preview importing this .ics",
+   "before": [
+    {
+     "tool": "import_preview",
+     "args": {
+      "source": "${vault}/99 Archiv/Import/termine.ics"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "import_preview",
+     "args": {
+      "source": "${vault}/99 Archiv/Import/termine.ics"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Quartalsplanung"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "18",
+   "title": "Welche Aufgaben sind bei Nordlicht offen?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Aufgaben",
+      "client": "Nordlicht Wohnbau"
+     }
+    },
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Aufgaben Maßnahmen",
+      "mode": "fulltext"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "20 Mandate/Nordlicht Wohnbau/06 Aufgaben/00 Übersicht.md"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${2.results.0.id}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "open_items",
+     "args": {
+      "client": "Nordlicht Wohnbau"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Musterordner für Mietobjekte",
+     "Zugriffsrechte je Objekt",
+     "Scanner-Profile anpassen"
+    ]
+   }
+  },
+  {
+   "id": "19",
+   "title": "Wann ist die UStVA fällig?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Wann ist die UStVA fällig?"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Wann ist die UStVA fällig?"
+     }
+    }
+   ],
+   "expect": {
+    "top": [
+     {
+      "step": 1,
+      "list": "results",
+      "key": "path",
+      "value": "10 Unternehmen/Steuertermine.md",
+      "k": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "20",
+   "title": "Was kosten unsere laufenden Abos?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "laufende Abos Kosten"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${1.results.0.path}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "laufende Abos Kosten"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${1.results.0.path}"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "41 €"
+    ]
+   }
+  },
+  {
+   "id": "21",
+   "title": "Which systems does Nordlicht use?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Systemlandschaft Nordlicht"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${1.results.0.path}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Systemlandschaft Nordlicht"
+     }
+    },
+    {
+     "tool": "get_node_context",
+     "args": {
+      "ref": "${1.results.0.path}"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "ImmoSuite"
+    ]
+   }
+  },
+  {
+   "id": "22",
+   "title": "Show all draft notes in the Inbox",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "*",
+      "status": "draft"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "list_nodes",
+     "args": {
+      "folder": "01 Inbox",
+      "status": "draft"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Akquise-Ideen",
+     "Paketpreise"
+    ],
+    "not_contains": [
+     "Gesprächsnotiz Messe"
+    ]
+   }
+  },
+  {
+   "id": "23",
+   "title": "Which products exist and what is their status?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Produkt",
+      "type": "product"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "list_nodes",
+     "args": {
+      "type": "product"
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Café-Kasse",
+     "Kompass"
+    ]
+   }
+  },
+  {
+   "id": "24",
+   "title": "List architecture decisions",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Architektur Entscheidung",
+      "type": "decision"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Architektur Entscheidung",
+      "type": "decision"
+     }
+    }
+   ],
+   "expect": {
+    "json": [
+     {
+      "step": 1,
+      "path": "count",
+      "equals": 0
+     }
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "25",
+   "title": "Which experiments validated demand for the café product?",
+   "before": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Which experiments validated demand for the café product?"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "search_nodes",
+     "args": {
+      "query": "Which experiments validated demand for the café product?"
+     }
+    }
+   ],
+   "expect": {
+    "top": [
+     {
+      "step": 1,
+      "list": "results",
+      "key": "path",
+      "value": "30 Produkte/Café-Kasse/Experimente/Experiment 1 – Nachfrage Landingpage.md",
+      "k": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "26",
+   "title": "Link the meeting to the customer cockpit",
+   "before": [
+    {
+     "tool": "link_nodes",
+     "args": {
+      "source": "2026-11-22 – Archivkonzept und Folgeaufgaben",
+      "target": "00 Kundenseite",
+      "dry_run": true
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "link_nodes",
+     "args": {
+      "source": "2026-11-22 – Archivkonzept und Folgeaufgaben",
+      "target": "00 Kundenseite",
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "link_nodes",
+     "args": {
+      "source": "2026-11-22 – Archivkonzept und Folgeaufgaben",
+      "target": "20 Mandate/Nordlicht Wohnbau/00 Kundenseite.md",
+      "dry_run": true
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Nordlicht Wohnbau/00 Kundenseite"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "27",
+   "title": "Move the method note to another section, then undo",
+   "before": [
+    {
+     "tool": "move_note",
+     "args": {
+      "ref": "Engpässe finden und gewichten",
+      "folder": "10 Unternehmen/Analyse",
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "move_note",
+     "args": {
+      "ref": "Engpässe finden und gewichten",
+      "folder": "10 Unternehmen/Analyse"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${2.logged.id}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "move_note",
+     "args": {
+      "ref": "Engpässe finden und gewichten",
+      "folder": "10 Unternehmen/Analyse",
+      "dry_run": true
+     }
+    },
+    {
+     "tool": "move_note",
+     "args": {
+      "ref": "Engpässe finden und gewichten",
+      "folder": "10 Unternehmen/Analyse"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${2.logged.id}"
+     }
+    }
+   ],
+   "expect": {
+    "last_ok": true,
+    "files_exist": [
+     "10 Unternehmen/Methoden/Engpässe finden und gewichten.md"
+    ],
+    "files_absent": [
+     "10 Unternehmen/Analyse/Engpässe finden und gewichten.md"
+    ]
+   }
+  },
+  {
+   "id": "28",
+   "title": "Quick capture: Mara: Testlauf Ordnerumstellung für Nordlicht bis Freitag (dry run)",
+   "before": [
+    {
+     "tool": "quick_capture",
+     "args": {
+      "text": "Mara: Testlauf Ordnerumstellung für Nordlicht bis Freitag",
+      "dry_run": true
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "quick_capture",
+     "args": {
+      "text": "Mara: Testlauf Ordnerumstellung für Nordlicht bis Freitag",
+      "dry_run": true
+     }
+    }
+   ],
+   "expect": {
+    "contains": [
+     "Testlauf Ordnerumstellung"
+    ],
+    "last_ok": true
+   }
+  },
+  {
+   "id": "29",
+   "title": "Edit the subscriptions note twice, then undo",
+   "before": [
+    {
+     "tool": "write_note",
+     "args": {
+      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "append": "Test 1"
+     }
+    },
+    {
+     "tool": "write_note",
+     "args": {
+      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "append": "Test 2"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${1.logged.id}"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${2.logged.id}"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${1.logged.id}"
+     }
+    }
+   ],
+   "after": [
+    {
+     "tool": "write_note",
+     "args": {
+      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "append": "Test 1"
+     }
+    },
+    {
+     "tool": "write_note",
+     "args": {
+      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "append": "Test 2"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${1.logged.id}"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${2.logged.id}"
+     }
+    },
+    {
+     "tool": "undo_agent_change",
+     "args": {
+      "id": "${1.logged.id}"
+     }
+    }
+   ],
+   "expect": {
+    "error_steps": [
+     3
+    ],
+    "ok_steps": [
+     4,
+     5
+    ],
+    "unchanged": [
+     "10 Unternehmen/Software-Abonnements.md"
+    ]
+   }
+  }
+ ]
+}

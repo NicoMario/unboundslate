@@ -249,12 +249,12 @@ fn register_sqlite_vec() {
     });
 }
 
-const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
+pub(crate) const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
      due_date, duration_minutes, gcal_event_id, github_issue_url, tags, display_title, display_dups";
 /// --- fidelity --- Number of columns in [`SUMMARY_COLS`]; extra selected columns follow.
-const SUMMARY_N: usize = 16;
+pub(crate) const SUMMARY_N: usize = 16; // --- agent tooling --- pub(crate) for mcp/agent_tools.rs
 
-fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
+pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     let tags: String = row.get(13)?;
     // --- fidelity --- display title and a folder hint for identical titles
     let path: String = row.get(1)?;
@@ -367,6 +367,14 @@ impl Index {
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    // --- agent tooling ---
+    /// Run a read-only query against the index (agent tools in `mcp/agent_tools.rs`
+    /// build their own listing, checkbox and OR-search SQL on top of this).
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> CoreResult<T> {
+        Ok(f(&self.conn())?)
+    }
+    // --- end agent tooling ---
 
     fn embedder(&self) -> Arc<dyn Embedder> {
         self.embedder.read().unwrap_or_else(|p| p.into_inner()).clone()

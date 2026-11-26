@@ -45,6 +45,9 @@ pub mod recurrence;
 pub mod sync;
 // --- calendar ---
 pub mod gcal;
+// --- agent tooling ---
+pub mod excalidraw;
+pub mod review;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

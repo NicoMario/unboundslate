@@ -1,8 +1,8 @@
 // Agents: how to connect Claude Code, Cursor, n8n and scripts to this vault.
 import { useEffect, useState } from "react";
-import { api, errorMessage, onVaultEvent, inTauri, type AgentAction, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
+import { api, reviewApi, errorMessage, onVaultEvent, inTauri, type AgentAction, type AgentsConfig, type FileDiff, type ScopedToken, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
 import { useSlate } from "../lib/store";
-import { Dot, PrimaryButton, Telemetry, TextAction } from "../components/ui";
+import { Dot, PrimaryButton, Tabs, Telemetry, TextAction } from "../components/ui";
 import { Sync } from "./Sync"; // --- sync ---
 import { ImportSection } from "./Import";
 
@@ -41,11 +41,16 @@ const TOOLS: [string, string, boolean][] = [
   ["get_schema", "Frontmatter fields and values in use, body syntax, canvas elements, how writing and undo work", false],
   ["search_nodes", "Full-text and semantic search with client, type, status and tag filters; the matching passage as snippet", false],
   ["get_node_context", "Frontmatter, body, transclusions, links, backlinks, unlinked mentions, blockers", false],
-  ["get_canvas_topology", "A whiteboard as clusters, labelled edges and Mermaid", false],
+  ["get_canvas_topology", "A whiteboard (also Obsidian .canvas and Excalidraw) as frames, labelled connections, Markdown and Mermaid", false],
   ["get_pdf_highlights", "Highlighted passages, notes and recognized handwriting per page", false],
   ["get_work_plan", "Hierarchy, dependencies and the critical-path schedule", false],
   ["list_client_priorities", "Weighted cross-client priority ranking", false],
-  ["get_agent_activity", "What agents changed, and whether it can still be undone", false],
+  // --- agent tooling ---
+  ["context_pack", "One call: a token-budgeted briefing of a client or project with sources", false],
+  ["list_nodes", "List by folder, type, status, client, field or date; no query needed", false],
+  ["recent_changes", "What changed since a time, and who: agent, outside edit, sync or a person", false],
+  ["open_items", "Open checkboxes across notes with owner, due date and section", false],
+  ["get_agent_activity", "What agents changed, filtered by agent, tool, folder or review state", false],
   ["write_note", "Create or edit notes: fields, body, a section", true],
   ["upsert_task", "Create or update tasks", true],
   ["quick_capture", "One sentence → a task: dates, durations, @client, p1–p3, #tags", true],
@@ -53,6 +58,7 @@ const TOOLS: [string, string, boolean][] = [
   ["edit_canvas", "Add, connect, update and remove whiteboard elements", true],
   ["annotate_pdf", "Highlight a passage of a PDF, with a comment", true],
   ["undo_agent_change", "Revert one logged change", true],
+  ["undo_agent_session", "Revert everything one agent changed (newest first)", true],
   ["sync_status", "Encrypted multi-device sync: backend, devices, queue, conflicts", false],
   ["list_conflicts", "Sync conflicts with both versions", false],
   ["resolve_conflict", "Keep mine, theirs or both", true],
@@ -117,7 +123,9 @@ export function Agents() {
           <CopyRow label="Vault" value={info.vault_path} />
         </div>
 
-        <Activity />
+        <ReviewInbox />
+
+        <AgentAccess mcpUrl={info.mcp.url ?? "http://127.0.0.1:4317/mcp"} />
 
         <Semantic />
 
@@ -152,27 +160,112 @@ function when(at: string): string {
   return `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${t.slice(0, 5)}`;
 }
 
-/** The audit log of agent writes, with Undo (the person stays in control). */
-function Activity() {
+// --- agent tooling --- review inbox for agent changes, scoped agents
+type ReviewState = "unreviewed" | "reviewed" | "undone" | "all";
+
+const STATES: { id: ReviewState; label: string }[] = [
+  { id: "unreviewed", label: "To review" },
+  { id: "reviewed", label: "Accepted" },
+  { id: "undone", label: "Undone" },
+  { id: "all", label: "All" },
+];
+
+function DiffLines({ text }: { text: string }) {
+  return (
+    <pre className="selectable m-0 max-h-[420px] overflow-auto border-l border-line py-2 pl-4 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
+      {text.split("\n").map((line, i) => (
+        <span key={i} className={`block ${line.startsWith("+ ") ? "text-verified" : line.startsWith("- ") ? "text-amber" : "text-steel"}`}>
+          {line || " "}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+function FileReview({ d }: { d: FileDiff }) {
+  const [view, setView] = useState<"diff" | "before" | "after">("diff");
+  const body = view === "diff" ? d.diff : view === "before" ? (d.before ?? "(the file did not exist)") : (d.after ?? (d.change === "removed" ? "(removed)" : "(not recorded)"));
+  return (
+    <div className="flex flex-col gap-2 pt-3">
+      <div className="flex items-baseline justify-between gap-6">
+        <span className="min-w-0 truncate font-mono text-[12px] text-bone">
+          {d.change} {d.path}
+          {d.changed_since && <span className="text-amber"> · edited since</span>}
+          {d.approximate && <span className="text-amber"> · before rebuilt from the index</span>}
+        </span>
+        <span className="flex gap-4 text-[12px]">
+          {(["diff", "before", "after"] as const).map((v) => (
+            <TextAction key={v} muted={view !== v} onClick={() => setView(v)} aria-pressed={view === v}>
+              {v === "diff" ? "Changes" : v === "before" ? "Before" : "After"}
+            </TextAction>
+          ))}
+        </span>
+      </div>
+      {view === "diff" ? <DiffLines text={body} /> : <DiffLines text={body.split("\n").map((l) => `  ${l}`).join("\n")} />}
+    </div>
+  );
+}
+
+/** Every agent write (and every outside edit during an agent session) waits
+ * here: see the diff, accept it, or undo it. */
+function ReviewInbox() {
   const { setError, notify, refresh } = useSlate();
+  const [state, setState] = useState<ReviewState>("unreviewed");
+  const [agent, setAgent] = useState("");
+  const [tool, setTool] = useState("");
+  const [path, setPath] = useState("");
   const [actions, setActions] = useState<AgentAction[] | null>(null);
+  const [all, setAll] = useState<AgentAction[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [diffs, setDiffs] = useState<FileDiff[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const load = () =>
-    api
-      .agentActivity(50)
-      .then(setActions)
+    Promise.all([reviewApi.reviewActions({ state, agent: agent || null, tool: tool || null, path: path.trim() || null, limit: 200 }), reviewApi.reviewActions({ state: "all", limit: 500 })])
+      .then(([shown, every]) => {
+        setActions(shown);
+        setAll(every);
+      })
       .catch((e) => setError(errorMessage(e)));
   useEffect(() => {
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, agent, tool, path]);
+  useEffect(() => {
     if (!inTauri) return;
     const off = onVaultEvent((ev) => {
       if (ev.kind === "agent_activity") void load();
     });
     return () => void off.then((f) => f());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [state, agent, tool, path]);
   if (!actions) return null;
 
+  const agents = [...new Set(all.map((a) => a.agent ?? "Agent"))].sort();
+  const tools = [...new Set(all.map((a) => a.tool))].sort();
+  const waiting = all.filter((a) => !a.undone_at && !a.reviewed_at).length;
+
+  const toggle = async (a: AgentAction) => {
+    if (open === a.id) {
+      setOpen(null);
+      return;
+    }
+    setOpen(a.id);
+    setDiffs(null);
+    try {
+      setDiffs(await reviewApi.agentActionDiff(a.id));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const accept = async (ids: string[]) => {
+    try {
+      await reviewApi.markReviewed(ids);
+      notify(ids.length === 1 ? "Change accepted" : `${ids.length} changes accepted`);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
   const undo = async (a: AgentAction, force: boolean) => {
     try {
       await api.undoAgentAction(a.id, force);
@@ -183,51 +276,222 @@ function Activity() {
       setError(errorMessage(e));
     }
   };
+  const select = "focus-line border-b border-rule bg-transparent py-1.5 text-bone outline-none focus:border-signal";
+  const openIds = actions.filter((a) => !a.undone_at && !a.reviewed_at).map((a) => a.id);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <h2 className="m-0 text-[28px] font-light tracking-[-0.03em]">What agents changed</h2>
-        <p className="m-0 max-w-[720px] leading-relaxed text-steel">
-          Every note, task, board or highlight an agent writes is logged with the content it replaced. Undo puts the files back;
-          ⌘Z undoes the latest change while the app is open. If you edited a file afterwards, undo asks before it overwrites that.
-        </p>
+      <div className="flex items-end justify-between gap-8">
+        <div className="flex flex-col gap-2">
+          <span className="flex items-center gap-2.5 text-steel">
+            <Dot tone={waiting ? "amber" : "verified"} />
+            {waiting ? `${waiting} change${waiting === 1 ? "" : "s"} to review` : "Nothing to review"}
+          </span>
+          <h2 className="m-0 text-[28px] font-light tracking-[-0.03em]">Review agent changes</h2>
+          <p className="m-0 max-w-[720px] leading-relaxed text-steel">
+            Every note, task, board or highlight an agent writes is logged with the content it replaced, and so is a file edited
+            outside the tools while an agent is connected (for example Claude Code editing a note directly). Look at the changes,
+            accept them, or undo them. If you edited a file afterwards, undo asks before it overwrites that.
+          </p>
+        </div>
+        {state === "unreviewed" && openIds.length > 1 && (
+          <TextAction onClick={() => void accept(openIds)}>Accept all {openIds.length} shown</TextAction>
+        )}
       </div>
+
+      <Tabs value={state} options={STATES} onChange={setState} label="Review state" />
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-6">
+        <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent" className={select}>
+          <option value="">All agents</option>
+          {agents.map((x) => (
+            <option key={x} value={x}>
+              {x}
+            </option>
+          ))}
+        </select>
+        <select value={tool} onChange={(e) => setTool(e.target.value)} aria-label="Tool" className={select}>
+          <option value="">All tools</option>
+          {tools.map((x) => (
+            <option key={x} value={x}>
+              {x === "external_edit" ? "External edits" : x}
+            </option>
+          ))}
+        </select>
+        <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="Client or folder, e.g. clients/acme-corp" aria-label="Folder" className={`${select} selectable placeholder:text-dim`} />
+      </div>
+
       <div className="flex flex-col border-b border-line">
-        {actions.length === 0 && <span className="border-t border-line py-4 text-steel">No agent has changed this vault yet.</span>}
+        {actions.length === 0 && (
+          <span className="border-t border-line py-4 text-steel">{state === "unreviewed" ? "No agent change waits for review." : "No changes match."}</span>
+        )}
         {actions.map((a) => {
           const edited = !a.undone_at && !a.undoable;
           return (
-            <div key={a.id} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-baseline gap-6 border-t border-line py-3">
-              <span className="font-mono text-[12px] text-steel">{when(a.at)}</span>
-              <span className="flex min-w-0 flex-col gap-1">
-                <span className={a.undone_at ? "text-dim line-through" : "text-bone"}>{a.summary}</span>
-                <span className="truncate text-[12px] text-steel">
-                  {a.agent ?? "Agent"} · <span className="font-mono">{a.tool}</span> · {a.files.map((f) => `${f.change} ${f.path.split("/").pop()}`).join(", ")}
-                  {edited && <span className="text-amber"> · edited since</span>}
+            <div key={a.id} className="flex flex-col border-t border-line py-3">
+              <div className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-baseline gap-6">
+                <span className="font-mono text-[12px] text-steel">{when(a.at)}</span>
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className={a.undone_at ? "text-dim line-through" : "text-bone"}>{a.summary}</span>
+                  <span className="truncate text-[12px] text-steel">
+                    {a.agent ?? "Agent"} · <span className="font-mono">{a.tool}</span> · {a.files.map((f) => `${f.change} ${f.path.split("/").pop()}`).join(", ")}
+                    {a.external && <span className="text-amber"> · outside the tools</span>}
+                    {edited && <span className="text-amber"> · edited since</span>}
+                    {a.reviewed_at && <span className="text-verified"> · accepted</span>}
+                  </span>
                 </span>
-              </span>
-              <span className="flex gap-5">
-                {a.undone_at ? (
-                  <span className="text-[13px] text-dim">Undone</span>
-                ) : a.undoable ? (
-                  <TextAction onClick={() => void undo(a, false)}>Undo</TextAction>
-                ) : confirm === a.id ? (
-                  <>
-                    <TextAction onClick={() => void undo(a, true)}>Overwrite my edits</TextAction>
-                    <TextAction muted onClick={() => setConfirm(null)}>
-                      Keep
-                    </TextAction>
-                  </>
-                ) : (
-                  <TextAction muted onClick={() => setConfirm(a.id)}>
-                    Undo anyway
+                <span className="flex gap-5">
+                  <TextAction muted={open !== a.id} onClick={() => void toggle(a)} aria-expanded={open === a.id}>
+                    {open === a.id ? "Hide" : "Review"}
                   </TextAction>
-                )}
-              </span>
+                  {!a.undone_at && !a.reviewed_at && <TextAction onClick={() => void accept([a.id])}>Accept</TextAction>}
+                  {a.undone_at ? (
+                    <span className="text-[13px] text-dim">Undone</span>
+                  ) : a.undoable ? (
+                    <TextAction onClick={() => void undo(a, false)}>Undo</TextAction>
+                  ) : confirm === a.id ? (
+                    <>
+                      <TextAction onClick={() => void undo(a, true)}>Overwrite my edits</TextAction>
+                      <TextAction muted onClick={() => setConfirm(null)}>
+                        Keep
+                      </TextAction>
+                    </>
+                  ) : (
+                    <TextAction muted onClick={() => setConfirm(a.id)}>
+                      Undo anyway
+                    </TextAction>
+                  )}
+                </span>
+              </div>
+              {open === a.id && (
+                <div className="flex flex-col pl-[120px]">
+                  {diffs === null ? <span className="pt-3 text-[13px] text-steel">Loading the changes…</span> : diffs.map((d) => <FileReview key={d.path} d={d} />)}
+                </div>
+              )}
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Tokens for agents that may only write some folders, and agent settings. */
+function AgentAccess({ mcpUrl }: { mcpUrl: string }) {
+  const { setError, notify } = useSlate();
+  const [cfg, setCfg] = useState<AgentsConfig | null>(null);
+  const [name, setName] = useState("");
+  const [folders, setFolders] = useState("");
+  const [readOnly, setReadOnly] = useState(false);
+  const [fresh, setFresh] = useState<ScopedToken | null>(null);
+  const load = () =>
+    reviewApi
+      .agentSettings()
+      .then(setCfg)
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!cfg) return null;
+  const save = async (patch: Partial<AgentsConfig>) => {
+    try {
+      const next = { ...cfg, ...patch };
+      setCfg(await reviewApi.saveAgentSettings(next.obsidian_canvas_writes, next.external_capture));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const create = async () => {
+    try {
+      const globs = folders.split(/[\n,]/).map((g) => g.trim()).filter(Boolean);
+      const t = await reviewApi.createAgentToken(name, globs, readOnly);
+      setFresh(t);
+      setName("");
+      setFolders("");
+      setReadOnly(false);
+      notify(`Token for ${t.name} created`);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const remove = async (t: ScopedToken) => {
+    try {
+      await reviewApi.deleteAgentToken(t.token);
+      notify(`Token for ${t.name} removed. Agents using it are refused from now on.`);
+      if (fresh?.token === t.token) setFresh(null);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const config = (t: ScopedToken) => JSON.stringify({ mcpServers: { unboundslate: { type: "http", url: mcpUrl, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
+  const field = "focus-line selectable min-w-0 border-b border-rule bg-transparent py-1.5 text-bone outline-none placeholder:text-dim focus:border-signal";
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <h2 className="m-0 text-[28px] font-light tracking-[-0.03em]">Scoped agents</h2>
+        <p className="m-0 max-w-[720px] leading-relaxed text-steel">
+          Give an agent its own token that may only write some folders, for example one client. Writes outside are refused and
+          rolled back by the server, whatever the agent tries. For the stdio server use <span className="font-mono text-[13px] text-bone">--scope &quot;clients/acme-corp/**&quot;</span>.
+        </p>
+      </div>
+      <div className="flex flex-col border-b border-line">
+        {cfg.tokens.length === 0 && <span className="border-t border-line py-4 text-steel">No scoped tokens yet. Agents use the main token above and may write everywhere.</span>}
+        {cfg.tokens.map((t) => (
+          <div key={t.token} className="grid grid-cols-[220px_minmax(0,1fr)_auto] items-baseline gap-6 border-t border-line py-3">
+            <span className="text-bone">{t.name}</span>
+            <span className="truncate font-mono text-[12px] text-steel">{t.read_only ? "read only" : `writes ${t.write.join(", ")}`}</span>
+            <span className="flex gap-5">
+              <TextAction onClick={() => void navigator.clipboard.writeText(config(t)).then(() => notify("Config copied"))}>Copy config</TextAction>
+              <TextAction muted onClick={() => void remove(t)}>
+                Remove
+              </TextAction>
+            </span>
+          </div>
+        ))}
+        <div className="grid grid-cols-[220px_minmax(0,1fr)_auto] items-center gap-6 border-t border-line py-4">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Agent name" aria-label="Agent name" className={field} />
+          <span className="flex items-center gap-6">
+            <input
+              value={folders}
+              onChange={(e) => setFolders(e.target.value)}
+              disabled={readOnly}
+              placeholder="Folders or globs it may write, e.g. 20 Kunden/Acme/**"
+              aria-label="Folders it may write"
+              className={`${field} flex-1`}
+            />
+            <label className="flex shrink-0 items-center gap-2 text-steel">
+              <input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> Read only
+            </label>
+          </span>
+          <TextAction onClick={() => void create()} disabled={!readOnly && !folders.trim()}>
+            Create token
+          </TextAction>
+        </div>
+      </div>
+      {fresh && <CopyRow label={`Config for ${fresh.name}`} value={config(fresh)} secret />}
+      <div className="flex flex-col border-b border-line">
+        <div className="grid grid-cols-[220px_minmax(0,1fr)] items-center gap-6 border-t border-line py-3">
+          <span className="text-steel">Edits outside the tools</span>
+          <select
+            value={cfg.external_capture}
+            onChange={(e) => void save({ external_capture: e.target.value as AgentsConfig["external_capture"] })}
+            aria-label="Log edits outside the tools"
+            className="focus-line border-b border-rule bg-transparent py-1.5 text-bone outline-none focus:border-signal"
+          >
+            <option value="session">Log them for review while an agent is connected</option>
+            <option value="always">Always log them for review</option>
+            <option value="off">Do not log them</option>
+          </select>
+        </div>
+        <label className="grid grid-cols-[220px_minmax(0,1fr)] items-center gap-6 border-t border-line py-3">
+          <span className="text-steel">Obsidian canvases</span>
+          <span className="flex items-center gap-2 text-bone">
+            <input type="checkbox" checked={cfg.obsidian_canvas_writes} onChange={(e) => void save({ obsidian_canvas_writes: e.target.checked })} />
+            Agents may edit Obsidian .canvas files (off: read only, so Obsidian keeps opening them unchanged). Excalidraw drawings stay read only.
+          </span>
+        </label>
       </div>
     </div>
   );

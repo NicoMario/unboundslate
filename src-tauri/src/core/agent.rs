@@ -43,6 +43,16 @@ pub struct AgentAction {
     pub changes: Vec<FileChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undone_at: Option<String>,
+    // --- agent tooling --- review inbox
+    /// Content of each file right after the action (for the diff view).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub after: BTreeMap<String, String>,
+    /// When a person accepted the change in the review inbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_at: Option<String>,
+    /// The `before` content was rebuilt from the index and is not verified.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approximate: bool,
 }
 
 /// What a person or an agent sees of a logged action (without file contents).
@@ -57,6 +67,14 @@ pub struct ActionView {
     pub undone_at: Option<String>,
     /// False when it was undone or a file has changed since.
     pub undoable: bool,
+    // --- agent tooling --- review inbox
+    #[serde(default)]
+    pub reviewed_at: Option<String>,
+    /// A file edit made outside the tools while an agent session was active.
+    #[serde(default)]
+    pub external: bool,
+    #[serde(default)]
+    pub approximate: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,6 +116,38 @@ impl Vault {
     /// Run a write on behalf of an agent and log the files it changed.
     pub fn agent_write<R>(&self, tool: &str, agent: Option<&str>, f: impl FnOnce() -> CoreResult<(R, String)>) -> CoreResult<(R, Option<ActionView>)> {
         let (result, changes) = self.journaled(f);
+        // --- agent tooling --- a scoped agent wrote outside its scope: put everything back.
+        if let Some((path, scope)) = super::review::scope_violation(&changes) {
+            self.roll_back(&changes);
+            return Err(super::review::scope_error(&path, &scope));
+        }
+        // --- agent tooling --- preview of a tool without its own dry run: show, then put back
+        if super::review::preview_active() {
+            let diffs = changes
+                .iter()
+                .map(|c| {
+                    let after = self.abs_path(&c.path).ok().and_then(|p| std::fs::read_to_string(p).ok()).filter(|_| c.after_hash.is_some());
+                    super::review::FileDiff {
+                        path: c.path.clone(),
+                        change: match (&c.before, &c.after_hash) {
+                            (None, _) => "created",
+                            (Some(_), None) => "removed",
+                            _ => "modified",
+                        }
+                        .into(),
+                        diff: line_diff(c.before.as_deref().unwrap_or(""), after.as_deref().unwrap_or("")),
+                        before: None,
+                        after: None,
+                        changed_since: false,
+                        approximate: false,
+                    }
+                })
+                .collect();
+            self.roll_back(&changes);
+            super::review::push_preview(diffs);
+            let (value, _) = result?;
+            return Ok((value, None));
+        }
         let logged = if changes.is_empty() {
             None
         } else {
@@ -112,16 +162,106 @@ impl Vault {
     }
 
     fn record_action(&self, tool: &str, agent: Option<&str>, summary: String, changes: Vec<FileChange>) -> CoreResult<ActionView> {
-        let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
         let action = AgentAction {
             id: format!("act-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]),
             at: now_stamp(),
             tool: tool.to_string(),
             agent: agent.map(str::to_string).filter(|a| !a.trim().is_empty()),
             summary,
+            after: self.after_snapshots(&changes),
             changes,
             undone_at: None,
+            reviewed_at: None,
+            approximate: false,
         };
+        self.append_action(action)
+    }
+
+    // --- agent tooling --- review inbox
+    fn after_snapshots(&self, changes: &[FileChange]) -> BTreeMap<String, String> {
+        changes
+            .iter()
+            .filter(|c| c.after_hash.is_some())
+            .filter_map(|c| {
+                let text = std::fs::read_to_string(self.abs_path(&c.path).ok()?).ok()?;
+                (Some(content_hash(&text)) == c.after_hash).then(|| super::review::snapshot(&text)).flatten().map(|t| (c.path.clone(), t))
+            })
+            .collect()
+    }
+
+    /// Undo the file changes of a refused write without logging it.
+    fn roll_back(&self, changes: &[FileChange]) {
+        let _quiet = super::automation::QuietGuard::enter();
+        for c in changes.iter().rev() {
+            let Ok(abs) = self.abs_path(&c.path) else { continue };
+            let result = match &c.before {
+                Some(text) => self.write_file(&c.path, text).and_then(|a| self.index_file(&a)).map(|_| ()),
+                None => std::fs::remove_file(&abs).map_err(CoreError::from).and_then(|_| self.remove_file(&abs)),
+            };
+            if let Err(e) = result {
+                tracing::warn!("roll back of {}: {e}", c.path);
+            }
+            // Folders the write created are removed again when empty.
+            if c.before.is_none() {
+                let mut dir = abs.parent().map(|p| p.to_path_buf());
+                while let Some(d) = dir.filter(|d| d.starts_with(self.root()) && d != self.root()) {
+                    if std::fs::remove_dir(&d).is_err() {
+                        break;
+                    }
+                    dir = d.parent().map(|p| p.to_path_buf());
+                }
+            }
+        }
+    }
+
+    /// Log a file change made outside the tools during an agent session.
+    /// Consecutive edits of the same file are folded into one entry.
+    pub(crate) fn record_external(&self, rel: &str, agent: &str, before: Option<String>, after_hash: Option<String>, after: Option<String>, approximate: bool) -> CoreResult<()> {
+        let summary_for = |change: &str| format!("External edit: {change} {rel}");
+        {
+            let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let mut log = self.read_log();
+            if let Some(last) = log.last_mut() {
+                let recent = chrono::NaiveDateTime::parse_from_str(&last.at, "%Y-%m-%dT%H:%M:%S")
+                    .map(|t| (chrono::Local::now().naive_local() - t).num_seconds() < 300)
+                    .unwrap_or(false);
+                if last.tool == "external_edit" && recent && last.undone_at.is_none() && last.reviewed_at.is_none() && last.changes.len() == 1 && last.changes[0].path == rel && last.changes[0].after_hash == before.as_deref().map(content_hash) {
+                    last.changes[0].after_hash = after_hash.clone();
+                    match after.as_deref().and_then(super::review::snapshot) {
+                        Some(t) => last.after.insert(rel.to_string(), t),
+                        None => last.after.remove(rel),
+                    };
+                    let change = if last.changes[0].before.is_none() { "created" } else if after_hash.is_none() { "removed" } else { "modified" };
+                    last.summary = summary_for(change);
+                    let (id, summary) = (last.id.clone(), last.summary.clone());
+                    self.write_log(&log)?;
+                    self.emit_event(VaultEvent::AgentActivity { id, summary, undone: false });
+                    return Ok(());
+                }
+            }
+        }
+        let change = if before.is_none() { "created" } else if after_hash.is_none() { "removed" } else { "modified" };
+        let mut after_map = BTreeMap::new();
+        if let Some(t) = after.as_deref().and_then(super::review::snapshot) {
+            after_map.insert(rel.to_string(), t);
+        }
+        let action = AgentAction {
+            id: format!("act-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]),
+            at: now_stamp(),
+            tool: "external_edit".into(),
+            agent: Some(format!("External edit during {agent} session")),
+            summary: summary_for(change),
+            changes: vec![FileChange { path: rel.to_string(), before, after_hash }],
+            undone_at: None,
+            after: after_map,
+            reviewed_at: None,
+            approximate,
+        };
+        self.append_action(action).map(|_| ())
+    }
+
+    fn append_action(&self, action: AgentAction) -> CoreResult<ActionView> {
+        let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
         let path = self.log_path();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -167,6 +307,9 @@ impl Vault {
             undoable: a.undone_at.is_none() && files.iter().all(|f| !f.changed_since),
             files,
             undone_at: a.undone_at.clone(),
+            reviewed_at: a.reviewed_at.clone(),
+            external: a.tool == "external_edit",
+            approximate: a.approximate,
         }
     }
 
@@ -188,8 +331,19 @@ impl Vault {
         let view = self.view(&log[pos]);
         let conflicts: Vec<&str> = view.files.iter().filter(|f| f.changed_since).map(|f| f.path.as_str()).collect();
         if !conflicts.is_empty() && !force {
+            // --- agent tooling --- name what changed the files since
+            let newer: Vec<String> = log[pos + 1..]
+                .iter()
+                .filter(|a| a.undone_at.is_none() && a.changes.iter().any(|c| conflicts.contains(&c.path.as_str())))
+                .map(|a| format!("{} ({}, {})", a.id, a.tool, a.agent.as_deref().unwrap_or("agent")))
+                .collect();
+            let by = if newer.is_empty() {
+                "a person or another app edited them afterwards".to_string()
+            } else {
+                format!("newer logged changes touch them: {}; undo those first (newest first)", newer.join(", "))
+            };
             return Err(CoreError::Invalid(format!(
-                "changed since the agent wrote them: {}. Undo with force to overwrite these changes.",
+                "changed since the agent wrote them: {} ({by}). Undo with force to overwrite these changes.",
                 conflicts.join(", ")
             )));
         }
@@ -213,6 +367,102 @@ impl Vault {
         self.write_log(&log)?;
         self.emit_event(VaultEvent::AgentActivity { id: undone.id.clone(), summary: undone.summary.clone(), undone: true });
         Ok(self.view(&undone))
+    }
+
+    // --- agent tooling --- review inbox
+    /// Actions matching the review filter, newest first.
+    pub fn review_actions(&self, filter: &super::review::ReviewFilter) -> Vec<ActionView> {
+        let log = self.read_log();
+        let limit = filter.limit.unwrap_or(100).clamp(1, 1000);
+        let lower = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+        let (agent, tool, state) = (lower(&filter.agent), lower(&filter.tool), lower(&filter.state));
+        log.iter()
+            .rev()
+            .filter(|a| agent.as_ref().is_none_or(|w| a.agent.as_deref().unwrap_or("agent").to_lowercase().contains(w.as_str())))
+            .filter(|a| tool.as_ref().is_none_or(|t| a.tool.to_lowercase() == *t))
+            .filter(|a| filter.path.as_deref().filter(|p| !p.trim().is_empty()).is_none_or(|p| a.changes.iter().any(|c| super::review::glob_match(p, &c.path))))
+            .filter(|a| match state.as_deref() {
+                Some("unreviewed") | Some("open") => a.undone_at.is_none() && a.reviewed_at.is_none(),
+                Some("reviewed") | Some("accepted") => a.reviewed_at.is_some(),
+                Some("undone") => a.undone_at.is_some(),
+                _ => true,
+            })
+            .take(limit)
+            .map(|a| self.view(a))
+            .collect()
+    }
+
+    /// Mark actions as reviewed (accepted), or take that back.
+    pub fn mark_reviewed(&self, ids: &[String], reviewed: bool) -> CoreResult<Vec<ActionView>> {
+        let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut log = self.read_log();
+        let stamp = now_stamp();
+        let mut out = Vec::new();
+        for id in ids {
+            let a = log.iter_mut().find(|a| &a.id == id).ok_or_else(|| CoreError::NotFound(format!("agent action `{id}`")))?;
+            a.reviewed_at = reviewed.then(|| stamp.clone());
+            out.push(a.id.clone());
+        }
+        self.write_log(&log)?;
+        let views = log.iter().filter(|a| out.contains(&a.id)).map(|a| self.view(a)).collect();
+        if let Some(first) = out.first() {
+            self.emit_event(VaultEvent::AgentActivity { id: first.clone(), summary: "reviewed".into(), undone: false });
+        }
+        Ok(views)
+    }
+
+    /// Before and after of every file of one action.
+    pub fn agent_action_diff(&self, id: &str) -> CoreResult<Vec<super::review::FileDiff>> {
+        let log = self.read_log();
+        let a = log.iter().find(|a| a.id == id).ok_or_else(|| CoreError::NotFound(format!("agent action `{id}`")))?;
+        let view = self.view(a);
+        Ok(a
+            .changes
+            .iter()
+            .zip(view.files.iter())
+            .map(|(c, f)| {
+                let after = match a.after.get(&c.path) {
+                    Some(t) => Some(t.clone()),
+                    None if c.after_hash.is_some() && !f.changed_since => self.abs_path(&c.path).ok().and_then(|p| std::fs::read_to_string(p).ok()),
+                    None => None,
+                };
+                let diff = match (&c.before, &after) {
+                    (b, Some(after)) => line_diff(b.as_deref().unwrap_or(""), after),
+                    (Some(b), None) if c.after_hash.is_none() => line_diff(b, ""),
+                    _ => "(content after the change was not recorded)".into(),
+                };
+                super::review::FileDiff {
+                    path: c.path.clone(),
+                    change: f.change.clone(),
+                    before: c.before.clone(),
+                    after,
+                    diff,
+                    changed_since: f.changed_since,
+                    approximate: a.approximate,
+                }
+            })
+            .collect())
+    }
+
+    /// Undo every open action of one agent (newest first), e.g. "undo
+    /// everything this session did". Stops at the first refusal.
+    pub fn undo_agent_session(&self, agent: &str, since: Option<&str>, force: bool) -> CoreResult<Vec<ActionView>> {
+        let ids: Vec<String> = self
+            .read_log()
+            .iter()
+            .rev()
+            .filter(|a| a.undone_at.is_none() && a.agent.as_deref().unwrap_or("agent").eq_ignore_ascii_case(agent))
+            .filter(|a| since.is_none_or(|s| a.at.as_str() >= s))
+            .map(|a| a.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Err(CoreError::NotFound(format!("open changes by agent `{agent}`")));
+        }
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(self.undo_agent_action(&id, force)?);
+        }
+        Ok(out)
     }
 }
 
@@ -1003,6 +1253,7 @@ impl Vault {
         }
         let title = c.title.clone().unwrap_or_else(|| path.clone());
         let summary = format!("{} board “{title}”{}", if created { "Created" } else { "Edited" }, if parts.is_empty() { String::new() } else { format!(": {}", parts.join(", ")) });
+        super::board::writable_board(&path)?; // --- agent tooling --- dry runs refuse what the real run refuses
         if input.dry_run {
             let text = canvas::serialize_canvas(&c)?;
             let c = canvas::parse_canvas(&text)?;

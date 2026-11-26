@@ -195,7 +195,7 @@ Results ("before" = the release build from before this work, "after" = this bran
 | 25 | Which experiments validated demand for the café product? | ✗ / 1 / 598 | ✓ / 1 / 413 |
 | 26 | Link the meeting to the customer cockpit | ✗ / 1 / 105 | ✓ / 2 / 161 |
 | 27 | Move the method note to another section, then undo | ✓ / 3 / 381 | ✓ / 3 / 305 |
-| 28 | Quick capture: Mara: Testlauf Ordnerumstellung für Nordlicht bis Freitag (dry run) | ✓ / 1 / 90 | ✓ / 1 / 47 |
+| 28 | Quick capture: Mara: Testlauf Ordnerumstellung für Nordlicht bis Freitag (dry run) | ✓ / 1 / 90 | ✓ / 1 / 61 |
 | 29 | Edit the subscriptions note twice, then undo | ✓ / 5 / 605 | ✓ / 5 / 469 |
 
 | | Before | After |
@@ -204,7 +204,7 @@ Results ("before" = the release build from before this work, "after" = this bran
 | Median calls per task | 1 | 1 |
 | Mean calls per task | 1.93 | 1.59 |
 | Median response tokens per task | 198 | 214 (1.08×) |
-| Total response tokens | 18574 | 8181 |
+| Total response tokens | 18574 | 8195 |
 | tools/list size (bytes) | 29154 | 39633 |
 
 **Copies of real-world vaults** (607 notes; same 29 tasks, task file kept outside the repository):
@@ -213,7 +213,7 @@ Results ("before" = the release build from before this work, "after" = this bran
 |---|---|---|
 | Tasks passed | 17/29 (58.6 %) | 27/29 (93.1 %) |
 | Mean calls per task | 1.93 | 1.59 |
-| Total response tokens, all 29 tasks | 60,912 | 23,788 (0.39×) |
+| Total response tokens, all 29 tasks | 60,912 | 23,796 (0.39×) |
 | Median response tokens per task, all tasks | 286 | 374 |
 | Median response tokens per task, the 17 tasks both pass | 286 | 207 (0.72×) |
 | Median `get_node_context` response | 24,822 B | 6,840 B (0.28×) |

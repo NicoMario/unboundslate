@@ -60,6 +60,7 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
       aria-selected={p.selected}
       aria-label={title}
       tabIndex={p.focused ? 0 : -1}
+      style={{ outline: "none" }}
       {...p.dragHandle}
       onClick={p.onFocus}
       onDoubleClick={p.onOpen}

@@ -255,8 +255,8 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 | Criterion | Result |
 | --- | --- |
 | Key presses before typing a new card in the right column | 1 (`c` in the focused column) |
-| Drop: optimistic state update (`performance.now()` around the store update) | 0–1 ms over 6 drops |
-| Drop: pointer-up to the next animation frame | 11–22 ms (headless, no GPU) |
+| Drop: optimistic state update (`performance.now()` around the store update) | 0–1 ms over 18 drops |
+| Drop: pointer-up to the next animation frame | 11–30 ms over 18 drops (headless, no GPU; median 13 ms) |
 | One frontmatter line per reorder drop, no other file touched | `core::work_board` tests |
 | Checkbox toggle: one byte in one line, 0 bytes elsewhere | `core::work_board` and `core::work` tests |
 | Column width at 1024 / 1440 / 1920 px | 300 px comfortable, 280 px compact at all three |

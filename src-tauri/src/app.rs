@@ -44,6 +44,9 @@ mod onboarding;
 // --- github sync ---
 #[path = "app_gitsync.rs"]
 mod gitsync;
+// --- engine --- board rendering benchmark (debug builds)
+#[path = "app_bench.rs"]
+mod bench;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1189,6 +1192,9 @@ pub fn run() {
             onboarding::recent_vaults,
             onboarding::cloud_health,
             // --- github sync ---
+            // --- engine ---
+            bench::bench_config,
+            bench::bench_write,
             gitsync::gitsync_connection,
             gitsync::gitsync_use_gh,
             gitsync::gitsync_device_start,

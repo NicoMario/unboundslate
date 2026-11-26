@@ -18,6 +18,7 @@ import { useTabFocus } from "./components/useTabFocus";
 // --- onboarding ---
 import { Onboarding } from "./screens/Onboarding";
 import { useStage } from "./board/stage"; // --- stage v4 ---
+import { startAppBench } from "./board/engine/appBench"; // --- engine ---
 
 // The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
 const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
@@ -28,6 +29,7 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 export default function App() {
+  useEffect(() => void startAppBench(), []); // --- engine --- benchmark run in the real window (debug builds)
   const { boot, refresh, screen, commandOpen, switcherOpen, booted, onboarding } = useSlate();
   const stage = useStage((s) => s.on); // --- stage v4 --- the board stage hides the app chrome
   useTabFocus();

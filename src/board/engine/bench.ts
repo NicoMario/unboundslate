@@ -222,6 +222,7 @@ export function installBench(host: BenchHost): () => void {
   window.__boardHost = host;
   window.__boardBench = (s) => runScenario(host, s);
   window.__boardBenchAll = () => runAll(host);
+  void import("./appBench").then((m) => m.runAppBenchIfRequested(host));
   return () => {
     if (window.__boardHost === host) {
       delete window.__boardHost;

@@ -34,6 +34,7 @@ import { Minimap } from "./Minimap";
 import { ShortcutHelp } from "./Shortcuts";
 import { exportBoard, type ExportFormat } from "./exporter";
 import { installBench } from "./engine/bench"; // --- engine ---
+import { benchEnabled } from "./engine/appBench"; // --- engine ---
 import {
   addReply,
   addThread,
@@ -340,7 +341,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // --- engine --- benchmark hook and first-paint mark (dev and debug builds only)
   useEffect(() => {
-    if (!import.meta.env.DEV && !import.meta.env.TAURI_ENV_DEBUG) return;
+    if (!benchEnabled()) return;
     const el = root.current;
     if (!el) return;
     requestAnimationFrame(() => setTimeout(() => (window.__boardFirstPaint ??= performance.now()), 0));

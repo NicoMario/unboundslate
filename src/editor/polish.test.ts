@@ -97,3 +97,25 @@ describe("toggle headings", () => {
     expect(headingFoldKey.getState(ed.state)?.keys).toEqual([]);
   });
 });
+
+// jsdom has no ClipboardEvent; ProseMirror's pasteText only needs the type.
+(globalThis as { ClipboardEvent?: unknown }).ClipboardEvent ??= class extends Event {
+  clipboardData = null;
+};
+
+describe("smart paste of URLs (offline: no title fetch)", () => {
+  test("a URL pasted on an empty line stays a URL, written as an autolink", () => {
+    const ed = open("Before\n\nAfter\n");
+    ed.commands.setTextSelection(ed.state.doc.child(0).nodeSize - 1);
+    ed.commands.splitBlock();
+    ed.view.pasteText("https://example.com/a-b?c=1");
+    expect(ed.getMarkdown()).toBe("Before\n\n<https://example.com/a-b?c=1>\n\nAfter\n");
+  });
+
+  test("a URL pasted over selected text links that text", () => {
+    const ed = open("Read the docs today\n");
+    ed.commands.setTextSelection({ from: 10, to: 14 });
+    ed.view.pasteText("https://example.com/docs");
+    expect(ed.getMarkdown()).toBe("Read the [docs](https://example.com/docs) today\n");
+  });
+});

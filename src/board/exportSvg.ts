@@ -182,7 +182,7 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       const foot = [n.author, n.tags?.length ? `#${n.tags.join(" #")}` : ""].filter(Boolean).join(" · ");
       const footer = !!(foot || n.votes);
       const body = n.hidden ? "Private until revealed" : text;
-      const maxSize = Math.round(Math.min(w, h) / 7.5);
+      const maxSize = Math.round(Math.min(w, h) / 9);
       let size = st.fontSize ?? maxSize;
       if (!st.fontSize) while (size > 12 && wrapText(body, w - pad * 2, size, o.measure, 400).length * size * 1.25 > h - pad * 2 - (footer ? 20 : 0)) size -= 1;
       s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${paperOf(n.color)}"/>`;

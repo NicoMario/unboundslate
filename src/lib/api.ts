@@ -1,6 +1,7 @@
 // Typed bridge to the Rust core (Tauri commands + events).
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Conventions, ConventionsProposal, ConventionsState } from "./conventions"; // --- conventions/ux ---
 
 export interface NodeSummary {
   id: string;
@@ -92,6 +93,19 @@ export interface NodeContext {
   related?: NodeSummary[];
   open_blockers: string[];
   canvas_topology?: Topology;
+  /** --- data safety --- set when the note holds likely secrets (API keys, passwords). */
+  secrets_warning?: string;
+}
+
+/** --- data safety --- result of `save_node_raw`. */
+export interface SaveOutcome {
+  id: string;
+  /** The note as it is on disk now. */
+  raw: string;
+  /** A change made on disk meanwhile was merged in. */
+  merged: boolean;
+  /** The editor's version, saved next to the note because it overlapped a change on disk. */
+  conflict_copy?: string;
 }
 
 export interface NodeDocument {
@@ -379,6 +393,8 @@ export interface BoardDoc {
   topology: Topology;
   /** Note this board mirrors (Doc ↔ Canvas). */
   doc: string | null;
+  /** --- data safety --- the other version, kept as its own board after a conflicting save. */
+  conflict_copy?: string;
 }
 
 export interface Schedule {
@@ -472,6 +488,47 @@ export interface AgentAction {
   files: AgentFile[];
   undone_at: string | null;
   undoable: boolean;
+  // --- agent tooling --- review inbox
+  /** When a person accepted the change. */
+  reviewed_at?: string | null;
+  /** A file edited outside the tools while an agent session was active. */
+  external?: boolean;
+  /** The content before was rebuilt from the index and not verified. */
+  approximate?: boolean;
+}
+
+/** Before and after of one file of a logged change. */
+export interface FileDiff {
+  path: string;
+  change: "created" | "modified" | "removed";
+  before: string | null;
+  after: string | null;
+  diff: string;
+  changed_since: boolean;
+  approximate: boolean;
+}
+
+export interface ReviewFilter {
+  agent?: string | null;
+  tool?: string | null;
+  path?: string | null;
+  state?: "unreviewed" | "reviewed" | "undone" | "all" | null;
+  limit?: number | null;
+}
+
+/** A token for one agent that may only write some folders. */
+export interface ScopedToken {
+  name: string;
+  token: string;
+  write: string[];
+  read_only: boolean;
+  created: string;
+}
+
+export interface AgentsConfig {
+  tokens: ScopedToken[];
+  obsidian_canvas_writes: boolean;
+  external_capture: "session" | "always" | "off";
 }
 
 export interface DbProperty {
@@ -567,7 +624,8 @@ export const api = {
   search: (query: string, filter?: NodeFilter, mode?: SearchMode) =>
     invoke<NodeSummary[]>("search_nodes", { query, filter, mode }),
   getNode: (reference: string) => invoke<NodeDocument>("get_node", { reference }),
-  saveNodeRaw: (path: string, raw: string) => invoke<string>("save_node_raw", { path, raw }),
+  // --- data safety --- `base`: the text the editor started from; a change on disk meanwhile is merged or kept as a conflict copy.
+  saveNodeRaw: (path: string, raw: string, base?: string) => invoke<SaveOutcome>("save_node_raw", { path, raw, base: base ?? null }),
   createNote: (title: string, folder?: string, nodeType?: string) =>
     invoke<NodeSummary>("create_note", { title, folder, nodeType }),
   listClients: () => invoke<ClientInfo[]>("list_clients"),
@@ -577,7 +635,7 @@ export const api = {
   trashNode: (path: string) => invoke<string>("trash_node", { path }),
   restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
   getBoard: (reference: string) => invoke<BoardDoc>("get_board", { reference }),
-  saveBoard: (path: string, canvas: CanvasDoc) => invoke<BoardDoc>("save_board", { path, canvas }),
+  saveBoard: (path: string, canvas: CanvasDoc, base?: CanvasDoc) => invoke<BoardDoc>("save_board", { path, canvas, base: base ?? null }),
   createBoard: (title: string, client?: string | null) => invoke<BoardDoc>("create_board", { title, client: client ?? null }),
   docBoard: (note: string) => invoke<BoardDoc>("doc_board", { note }),
   cardToDoc: (path: string, nodeId: string) => invoke<BoardDoc>("card_to_doc", { path, nodeId }),
@@ -594,7 +652,7 @@ export const api = {
   knowledgeGraph: (client?: string | null, maxNodes?: number) =>
     invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null, maxNodes: maxNodes ?? null }),
   getAnnotations: (asset: string) => invoke<AnnotationLayer>("get_annotations", { asset }),
-  saveAnnotations: (layer: AnnotationLayer) => invoke<SavedAnnotations>("save_annotations", { layer }),
+  saveAnnotations: (layer: AnnotationLayer, base?: AnnotationLayer | null) => invoke<SavedAnnotations>("save_annotations", { layer, base: base ?? null }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>
     invoke<ImportReport>("import_vault", { source, format, dest }),
   agentActivity: (limit?: number) => invoke<AgentAction[]>("agent_activity", { limit: limit ?? null }),
@@ -759,6 +817,18 @@ export interface AutomationRun {
   error: string | null;
 }
 
+// --- agent tooling ---
+export const reviewApi = {
+  reviewActions: (filter: ReviewFilter) => invoke<AgentAction[]>("review_actions", { filter }),
+  agentActionDiff: (id: string) => invoke<FileDiff[]>("agent_action_diff", { id }),
+  markReviewed: (ids: string[], reviewed = true) => invoke<AgentAction[]>("mark_reviewed", { ids, reviewed }),
+  agentSettings: () => invoke<AgentsConfig>("agent_settings"),
+  saveAgentSettings: (obsidianCanvasWrites: boolean, externalCapture: AgentsConfig["external_capture"]) =>
+    invoke<AgentsConfig>("save_agent_settings", { obsidianCanvasWrites, externalCapture }),
+  createAgentToken: (name: string, write: string[], readOnly: boolean) => invoke<ScopedToken>("create_agent_token", { name, write, readOnly }),
+  deleteAgentToken: (token: string) => invoke<boolean>("delete_agent_token", { token }),
+};
+
 export const workApi = {
   checklistItems: (reference: string) => invoke<ChecklistItem[]>("checklist_items", { reference }),
   checklistEdit: (reference: string, op: ChecklistOp) => invoke<ChecklistEdit>("checklist_edit", { reference, op }),
@@ -795,3 +865,57 @@ export interface ImportPreview {
 
 /** Report of `import_run`; `created` (for Undo) and `warnings` are set by the plan-based importers. */
 export type ImportRunReport = ImportReport & { created?: string[]; warnings?: string[] };
+
+// --- conventions/ux ---
+// Vault conventions, checkbox tasks (`- [ ]` lines in notes) and page renames.
+
+/** Where a checkbox task lives (`task.node_type === "checkbox"`, id `cb:<note>:<line>`). */
+export interface CheckboxRef {
+  note_id: string;
+  note_title: string;
+  note_path: string;
+  /** 1-based line in the note body. */
+  line: number;
+  /** The line as written. */
+  text: string;
+}
+
+export interface PrioritizedTask {
+  checkbox?: CheckboxRef | null;
+}
+
+export interface WorkItem {
+  checkbox?: CheckboxRef | null;
+}
+
+export interface CheckboxChange {
+  id: string;
+  path: string;
+  done: boolean;
+  changed: boolean;
+  line_before: string;
+  line_after: string;
+}
+
+export interface RenameResult {
+  node: NodeSummary;
+  from: string;
+  to: string;
+  updated: string[];
+}
+
+export const isCheckbox = (t: { node_type: string; id: string }) => t.node_type === "checkbox" || t.id.startsWith("cb:");
+
+/** The note a checkbox task id points into (`cb:<note>:<line>` → `<note>`). */
+export function checkboxNote(id: string): string | null {
+  const m = /^cb:(.+):(\d+)$/.exec(id);
+  return m ? m[1] : null;
+}
+
+export const conventionsApi = {
+  get: () => invoke<ConventionsState>("get_conventions"),
+  detect: () => invoke<ConventionsProposal>("detect_conventions"),
+  save: (conventions: Conventions) => invoke<ConventionsState>("save_conventions", { conventions }),
+  setCheckbox: (id: string, done: boolean, expect?: string | null) => invoke<CheckboxChange>("set_checkbox", { id, done, expect: expect ?? null }),
+  renameNote: (reference: string, title: string) => invoke<RenameResult>("rename_note", { reference, title }),
+};

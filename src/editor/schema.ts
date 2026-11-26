@@ -11,8 +11,11 @@
 // React node views are attached in extensions.ts; this file has no DOM rendering
 // beyond renderHTML so the round-trip tests run headless.
 import { Extension, Node, mergeAttributes, type AnyExtension } from "@tiptap/core";
-import { MarkdownManager } from "@tiptap/markdown";
+import { Markdown, MarkdownManager } from "@tiptap/markdown";
+import { Fidelity } from "./fidelity";
+import { splitRow, tableExtensions } from "./tables";
 import StarterKit from "@tiptap/starter-kit";
+import { Link } from "@tiptap/extension-link";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
@@ -138,6 +141,12 @@ export const Embed = Node.create({
 
 export const CALLOUT_KINDS = ["note", "info", "tip", "warning", "danger", "question", "quote", "todo", "example"] as const;
 
+/** The first line of `src`, without scanning the rest. */
+function firstLine(src: string): string {
+  const nl = src.indexOf("\n");
+  return nl < 0 ? src : src.slice(0, nl);
+}
+
 const CALLOUT_HEAD = /^>[ \t]?\[!([A-Za-z-]+)\]([+-]?)[ \t]*(.*)$/;
 
 export const Callout = Node.create({
@@ -149,6 +158,8 @@ export const Callout = Node.create({
   addAttributes() {
     return {
       kind: { default: "note" },
+      /** The kind as written (`NOTE`, `Warning`), kept while the kind is unchanged. */
+      spelling: { default: null },
       title: { default: "" },
       fold: { default: "" },
     };
@@ -175,9 +186,18 @@ export const Callout = Node.create({
       return m ? m.index : -1;
     },
     tokenize: (src: string, _tokens, lexer) => {
-      const lines = src.split("\n");
-      const head = CALLOUT_HEAD.exec(lines[0]);
+      const head = CALLOUT_HEAD.exec(firstLine(src));
       if (!head) return undefined;
+      // Only the quoted lines plus one (splitting the whole rest of the note made lexing O(n²)).
+      const lines: string[] = [];
+      for (let at = 0; at <= src.length; ) {
+        const nl = src.indexOf("\n", at);
+        const line = src.slice(at, nl < 0 ? src.length : nl);
+        lines.push(line);
+        if (lines.length > 1 && !line.startsWith(">")) break;
+        if (nl < 0) break;
+        at = nl + 1;
+      }
       let n = 1;
       while (n < lines.length && lines[n].startsWith(">")) n++;
       const inner = lines
@@ -189,6 +209,7 @@ export const Callout = Node.create({
         type: "callout",
         raw,
         kind: head[1].toLowerCase(),
+        spelling: head[1],
         fold: head[2],
         title: head[3].trim(),
         tokens: lexer.blockTokens(inner),
@@ -196,9 +217,11 @@ export const Callout = Node.create({
     },
   },
   parseMarkdown: (token, h) =>
-    h.createNode("callout", { kind: token.kind, title: token.title, fold: token.fold }, h.parseChildren(token.tokens ?? [])),
+    h.createNode("callout", { kind: token.kind, spelling: token.spelling, title: token.title, fold: token.fold }, h.parseChildren(token.tokens ?? [])),
   renderMarkdown: (node, h) => {
-    const head = `> [!${node.attrs?.kind ?? "note"}]${node.attrs?.fold ?? ""}${node.attrs?.title ? ` ${node.attrs.title}` : ""}`;
+    const kind = String(node.attrs?.kind ?? "note");
+    const spelled = String(node.attrs?.spelling ?? "");
+    const head = `> [!${spelled.toLowerCase() === kind ? spelled : kind}]${node.attrs?.fold ?? ""}${node.attrs?.title ? ` ${node.attrs.title}` : ""}`;
     const children = (node.content ?? []) as unknown[];
     const parts = children.map((child, i) => h.renderChild?.(child as never, i) ?? h.renderChildren([child as never]));
     const body = parts
@@ -272,8 +295,8 @@ export const Columns = Node.create({
       return m ? m.index : -1;
     },
     tokenize: (src: string, _tokens, lexer) => {
+      if (!COLUMNS_OPEN.test(firstLine(src))) return undefined;
       const lines = src.split("\n");
-      if (!COLUMNS_OPEN.test(lines[0])) return undefined;
       const columns: { fence: string; lines: string[] }[] = [];
       let depth = 1;
       let i = 1;
@@ -364,6 +387,7 @@ export const Column = Node.create({
 // digit, so "$5 and $10" stays text.
 
 const MATH_INLINE = /^\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/;
+const CURRENCY_BEFORE = /[\p{L}\p{N}-]/u;
 
 export const MathInline = Node.create({
   name: "mathInline",
@@ -392,11 +416,20 @@ export const MathInline = Node.create({
     name: "mathInline",
     level: "inline",
     start: (src: string) => {
-      const i = src.indexOf("$");
-      return i >= 0 && src[i + 1] !== "$" ? i : src.indexOf("$", i + 2) >= 0 && i >= 0 ? i : -1;
+      // A `$` right after a letter, digit or `-` is a currency sign (`US-$`, `5$`).
+      for (let i = src.indexOf("$"); i >= 0; i = src.indexOf("$", i + 1)) {
+        if (src[i + 1] === "$") {
+          i++;
+          continue;
+        }
+        if (i === 0 || !CURRENCY_BEFORE.test(src[i - 1])) return i;
+      }
+      return -1;
     },
-    tokenize: (src: string) => {
+    tokenize: (src: string, tokens: { raw?: string }[]) => {
       if (src.startsWith("$$")) return undefined;
+      const prev = tokens?.[tokens.length - 1]?.raw ?? "";
+      if (prev && CURRENCY_BEFORE.test(prev[prev.length - 1])) return undefined;
       const m = MATH_INLINE.exec(src);
       return m ? { type: "mathInline", raw: m[0], latex: m[1] } : undefined;
     },
@@ -444,7 +477,7 @@ export const MathBlock = Node.create({
 // Raw blocks: Markdown the editor does not model (tables, HTML, link
 // definitions). They are kept verbatim and edited as source.
 
-export const RAW_TOKEN_TYPES = ["table", "html", "def"] as const;
+export const RAW_TOKEN_TYPES = ["html", "def"] as const;
 
 export const RawBlock = Node.create({
   name: "rawBlock",
@@ -467,6 +500,89 @@ export const RawBlock = Node.create({
   renderMarkdown: (node) => String(node.attrs?.source ?? "").replace(/\n+$/, ""),
 });
 
+// Raw inline source: HTML tags (`<span style=…>`, `<br>`, `<!-- -->`) and
+// Templater tags (`<% tp.file.title %>`). Shown as a small source chip and
+// written back verbatim; text between an opening and a closing tag stays
+// editable text.
+export const RawInline = Node.create({
+  name: "rawInline",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return { source: { default: "" }, kind: { default: "html" } };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: "code[data-raw-inline]",
+        getAttrs: (el) => ({ source: (el as HTMLElement).textContent ?? "", kind: (el as HTMLElement).dataset.rawInline ?? "html" }),
+      },
+    ];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ["code", mergeAttributes(HTMLAttributes, { "data-raw-inline": node.attrs.kind, class: "raw-inline", contenteditable: "false" }), node.attrs.source];
+  },
+
+  renderText({ node }) {
+    return String(node.attrs.source ?? "");
+  },
+
+  markdownTokenizer: {
+    name: "templaterInline",
+    level: "inline",
+    start: (src: string) => src.indexOf("<%"),
+    tokenize: (src: string) => {
+      const m = /^<%[^\n]*?%>/.exec(src);
+      return m ? { type: "templaterInline", raw: m[0] } : undefined;
+    },
+  },
+  renderMarkdown: (node) => String(node.attrs?.source ?? ""),
+});
+
+/** Maps the `templaterInline` token (tokenizer above) to a rawInline node. */
+const TemplaterInlineParser = Extension.create({
+  name: "templaterInlineParser",
+  markdownTokenName: "templaterInline",
+  parseMarkdown: (token, h) => h.createNode("rawInline", { source: token.raw, kind: "templater" }),
+});
+
+/**
+ * Block-level source the editor does not model: Templater script blocks
+ * (`<%* … %>` over several lines) and footnote definitions (`[^1]: …` with
+ * indented continuation lines). Shown and edited as source, written verbatim.
+ */
+export const RawSource = Extension.create({
+  name: "rawSource",
+  markdownTokenName: "rawSource",
+  markdownTokenizer: {
+    name: "rawSource",
+    level: "block",
+    start: (src: string) => {
+      const m = /^(?:<%|\[\^[^\]\s]+\]:)/m.exec(src);
+      return m ? m.index : -1;
+    },
+    tokenize: (src: string) => {
+      if (src.startsWith("<%")) {
+        const close = src.indexOf("%>");
+        if (close < 0) return undefined;
+        const lineEnd = src.indexOf("\n", close);
+        const end = lineEnd < 0 ? src.length : lineEnd;
+        // A tag on one line followed by text is inline; a block runs to the end of its line.
+        if (src.slice(close + 2, end).trim() !== "") return undefined;
+        return { type: "rawSource", raw: src.slice(0, lineEnd < 0 ? end : end + 1), kind: "templater" };
+      }
+      const m = /^\[\^[^\]\s]+\]:[^\n]*(?:\n(?:(?: {2,}|\t)[^\n]*|[ \t]*(?=\n(?: {2,}|\t)\S)))*\n?/.exec(src);
+      return m ? { type: "rawSource", raw: m[0], kind: "footnote" } : undefined;
+    },
+  },
+  parseMarkdown: (token, h) => h.createNode("rawBlock", { source: String(token.raw ?? "").replace(/\n+$/, ""), kind: token.kind }),
+});
+
 /** Registers rawBlock as the parser for one marked token type. */
 function rawParser(tokenType: string): AnyExtension {
   return Extension.create({
@@ -486,6 +602,10 @@ function rawParser(tokenType: string): AnyExtension {
 // (`[[`, `&`, `snake_case`). This encoder escapes only what would re-parse
 // differently. Round-trip tests in markdown.test.ts cover it.
 
+/** What CommonMark reads as raw HTML or an autolink after a `<` (so a literal `<` needs escaping). */
+const HTML_START =
+  /^<(?:[A-Za-z][A-Za-z0-9-]*(?:\s|\/?>|$)|\/[A-Za-z][A-Za-z0-9-]*\s*>|!--|\?|![A-Za-z]|!\[CDATA\[|[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|[^\s@<>]+@[^\s@<>]+>)/;
+
 export function encodeText(text: string, atParagraphStart: boolean): string {
   let out = "";
   for (let i = 0; i < text.length; i++) {
@@ -501,18 +621,26 @@ export function encodeText(text: string, atParagraphStart: boolean): string {
         out += "\\`";
         break;
       case "*":
-        // A lone `*` between spaces never opens emphasis.
-        out += (prev === "" || /\s/.test(prev)) && (next === "" || /\s/.test(next)) ? c : "\\*";
+      case "_": {
+        // A run of `*` or `_` between spaces (`___` blanks in templates, `3 * 4`)
+        // can neither open nor close emphasis; intraword `_` (snake_case) is literal too.
+        let a = i;
+        while (a > 0 && text[a - 1] === c) a--;
+        let b = i;
+        while (b + 1 < text.length && text[b + 1] === c) b++;
+        const before = a > 0 ? text[a - 1] : "";
+        const after = text[b + 1] ?? "";
+        const spaced = (before === "" || /\s/.test(before)) && (after === "" || /\s/.test(after)) && !(atParagraphStart && a === 0);
+        const intraword = c === "_" && /[\p{L}\p{N}]/u.test(prev) && /[\p{L}\p{N}]/u.test(next);
+        out += spaced || intraword ? c : `\\${c}`;
         break;
-      case "_":
-        // Intraword underscores (snake_case) are literal in CommonMark.
-        out += /[\p{L}\p{N}]/u.test(prev) && /[\p{L}\p{N}]/u.test(next) ? c : /\s|^$/.test(next) && /\s|^$/.test(prev) ? c : "\\_";
-        break;
+      }
       case "~":
         out += next === "~" || prev === "~" ? "\\~" : c;
         break;
       case "[":
-        out += next === "[" || /^\[[^\]\n]*\]\s*[([:]/.test(rest) ? "\\[" : c;
+        // `[^1]` is a footnote reference (Obsidian), never a link.
+        out += !/^\[\^[^\]\s]+\]/.test(rest) && (next === "[" || /^\[[^\]\n]*\]\s*[([:]/.test(rest)) ? "\\[" : c;
         break;
       case "]":
         out += next === "]" ? "\\]" : c;
@@ -525,7 +653,7 @@ export function encodeText(text: string, atParagraphStart: boolean): string {
         out += /^&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i.test(rest) ? "&amp;" : c;
         break;
       case "<":
-        out += /^<[A-Za-z/!?]/.test(rest) ? "&lt;" : c;
+        out += HTML_START.test(rest) ? "&lt;" : c;
         break;
       case "!":
         out += next === "[" ? "\\!" : c;
@@ -548,7 +676,7 @@ export function encodeText(text: string, atParagraphStart: boolean): string {
 }
 
 const CODE_TYPES = new Set(["code", "codeBlock"]);
-type JSONish = { type?: string; text?: string; marks?: ({ type: string } | string)[]; content?: JSONish[] };
+type JSONish = { type?: string; text?: string; marks?: ({ type: string } | string)[]; content?: JSONish[]; attrs?: Record<string, unknown> };
 
 // Patch the manager once: the method is private in the typings but stable.
 const proto = MarkdownManager.prototype as unknown as {
@@ -563,6 +691,155 @@ proto.encodeTextForMarkdown = function (text: string, node: JSONish, parent?: JS
   return encodeText(text, first);
 };
 
+// Marks (bold, italic, links) also apply to inline atoms, so
+// `**[[Note|alias]]**` keeps its bold. Stock TipTap marks text nodes only.
+const INLINE_ATOMS = new Set(["wikiLink", "embed", "mathInline", "rawInline"]);
+const markProto = MarkdownManager.prototype as unknown as {
+  applyMarkToContent: (markType: string, content: JSONish[], attrs?: unknown) => JSONish[];
+  parseHTMLToken: (token: { raw?: string; text?: string; block?: boolean }) => unknown;
+  parseInlineTokens: (tokens: unknown[]) => JSONish[];
+  tokenizeInline: (src: string) => unknown[];
+  serialize: (doc: JSONish) => string;
+};
+const applyMark = markProto.applyMarkToContent;
+markProto.applyMarkToContent = function (markType, content, attrs) {
+  const out = applyMark.call(this, markType, content, attrs);
+  return out.map((node, i) => {
+    if (!node.type || !INLINE_ATOMS.has(node.type)) return node;
+    const original = content[i];
+    const mark = attrs ? { type: markType, attrs } : { type: markType };
+    return { ...original, marks: [...(original.marks ?? []), mark] } as JSONish;
+  });
+};
+
+// Inline HTML stays as written: tags become rawInline atoms, the text
+// between them stays text. (Stock TipTap runs it through the DOM parser and
+// keeps only the text, so `<span style>` and `<kbd>` disappeared.)
+const parseHtml = markProto.parseHTMLToken;
+markProto.parseHTMLToken = function (token) {
+  if (token.block) return parseHtml.call(this, token);
+  const raw = String(token.raw ?? token.text ?? "");
+  const out: JSONish[] = [];
+  let last = 0;
+  for (const m of raw.matchAll(/<!--[\s\S]*?-->|<[^>]*>/g)) {
+    const text = raw.slice(last, m.index);
+    if (text) out.push(...this.parseInlineTokens(this.tokenizeInline(text)));
+    out.push({ type: "rawInline", attrs: { source: m[0], kind: "html" } });
+    last = (m.index ?? 0) + m[0].length;
+  }
+  const rest = raw.slice(last);
+  if (rest) out.push(...this.parseInlineTokens(this.tokenizeInline(rest)));
+  return out.length ? out : null;
+};
+
+// Serializing marks across inline atoms: TipTap closes every mark before a
+// non-text node, which splits `**a [[b]] c**` into `**a** [[b]] **c**`. Marked
+// atoms are serialized as placeholder text (so marks span them) and swapped
+// back afterwards.
+const serializeDoc = markProto.serialize;
+markProto.serialize = function (doc) {
+  const atoms: string[] = [];
+  const swap = (node: JSONish): JSONish => {
+    if (node.type && INLINE_ATOMS.has(node.type) && node.marks?.length) {
+      const { marks, ...bare } = node;
+      atoms.push(serializeDoc.call(this, { type: "doc", content: [{ type: "paragraph", content: [bare] }] }));
+      return { type: "text", text: `${atoms.length - 1}`, marks };
+    }
+    return node.content ? { ...node, content: node.content.map(swap) } : node;
+  };
+  const out = serializeDoc.call(this, swap(doc));
+  return atoms.length ? out.replace(/(\d+)/g, (_, i) => atoms[Number(i)]) : out;
+};
+
+// Speed: marked asks every block extension where its syntax could start
+// next (to cut paragraphs), passing the whole rest of the document. Regexes
+// over the rest made lexing O(n²): a 5,000-line note took seconds. A
+// paragraph ends at the next blank line anyway, so the search stops there
+// (and after 16 KB of text without one).
+const tokenizerProto = MarkdownManager.prototype as unknown as {
+  registerTokenizer: (t: {
+    name?: string;
+    level?: string;
+    start?: string | ((src: string) => number);
+    tokenize?: (src: string, ...rest: unknown[]) => unknown;
+  }) => void;
+};
+/** The lines a list can span: up to the first unindented line that is not a list item. */
+function listRegion(src: string): string {
+  for (let at = src.indexOf("\n") + 1; at > 0 && at < src.length; ) {
+    const nl = src.indexOf("\n", at);
+    const line = src.slice(at, nl < 0 ? src.length : nl);
+    if (line.trim() && !/^[ \t]/.test(line) && !/^(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)) return src.slice(0, at);
+    if (nl < 0) break;
+    at = nl + 1;
+  }
+  return src;
+}
+
+/** Where a GFM table could start in `src`: a line after a newline that QUICK_CHECK.table accepts. */
+function tableStart(src: string): number {
+  for (let nl = src.indexOf("\n"); nl >= 0 && nl < src.length - 1; nl = src.indexOf("\n", nl + 1)) {
+    if (QUICK_CHECK.table(src.slice(nl + 1))) return nl + 1;
+  }
+  return -1;
+}
+
+/** Necessary first-line conditions of TipTap's table and task list tokenizers. */
+const QUICK_CHECK: Record<string, (src: string) => boolean> = {
+  table: (src) => {
+    const a = src.indexOf("\n");
+    if (a < 0 || !src.slice(0, a).includes("|")) return false;
+    const b = src.indexOf("\n", a + 1);
+    const sep = src.slice(a + 1, b < 0 ? src.length : b);
+    // GFM: the delimiter row has as many cells as the header (TipTap mis-lexes the rest).
+    return sep.includes("|") && /^[ \t|:]*-[ \t|:-]*$/.test(sep) && splitRow(sep).cells.length === splitRow(src.slice(0, a)).cells.length;
+  },
+  taskList: (src) => /^\s*[-+*]\s+\[([ xX])\]\s+/.test(src.slice(0, 400)),
+};
+const registerTokenizer = tokenizerProto.registerTokenizer;
+/** `src` up to its first blank line (at most 16 KB); shared by all start calls at one position. */
+let windowSrc = "";
+let windowText = "";
+function searchWindow(src: string): string {
+  if (src === windowSrc) return windowText;
+  const head = src.length > 16384 ? src.slice(0, 16384) : src;
+  const blank = head.indexOf("\n\n");
+  const end = blank < 0 ? head.length : blank + 2;
+  windowSrc = src;
+  windowText = end >= src.length ? src : src.slice(0, end);
+  return windowText;
+}
+
+// Every MarkdownManager registers its tokenizers on the one global marked
+// instance, so each editor opened (every note switch) added another copy
+// and lexing got slower all session. A tokenizer name is registered once.
+const registered = new WeakMap<object, Set<string>>();
+tokenizerProto.registerTokenizer = function (tokenizer) {
+  const instance = (this as unknown as { markedInstance: object }).markedInstance;
+  const names = registered.get(instance) ?? new Set<string>();
+  registered.set(instance, names);
+  if (tokenizer.name) {
+    if (names.has(tokenizer.name)) return;
+    names.add(tokenizer.name);
+  }
+  // Same for tokenizers that split the whole rest before looking at its first lines.
+  const quick = QUICK_CHECK[tokenizer.name ?? ""];
+  if (quick && tokenizer.tokenize) {
+    const tokenize = tokenizer.tokenize;
+    const region = tokenizer.name === "taskList" ? listRegion : (src: string) => src;
+    tokenizer = { ...tokenizer, tokenize: (src: string, ...rest: unknown[]) => (quick(src) ? tokenize(region(src), ...rest) : undefined) };
+  }
+  // TipTap's table `start` looks only at the first line of what it is given,
+  // and marked gives it the rest of a paragraph from its second character,
+  // so a paragraph line with a pipe was cut in the middle ("| ID" → "|").
+  if (tokenizer.name === "table") tokenizer = { ...tokenizer, start: tableStart };
+  const { start } = tokenizer;
+  if (tokenizer.level !== "block" || !start) return registerTokenizer.call(this, tokenizer);
+  const find = typeof start === "function" ? start : (src: string) => src.indexOf(start);
+  const limited = (src: string) => find(searchWindow(src));
+  return registerTokenizer.call(this, { ...tokenizer, start: limited });
+};
+
 // Empty list items ("- ", "1. ", "- [ ] ") reach the renderer with holes in
 // their child list, which crashes TipTap's mark-span pass. Drop the holes.
 const render = MarkdownManager.prototype as unknown as {
@@ -575,6 +852,23 @@ render.renderNodesWithMarkBoundaries = function (nodes: JSONish[], ...rest: unkn
 
 // ---------------------------------------------------------------------------
 
+// Markdown links: destinations with spaces or brackets are written as
+// `<…>` (CommonMark), so `[x](<file with spaces.md>)` stays a link, and a link
+// whose text is its URL is written as an autolink `<https://…>`.
+const AUTOLINK = /^(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\\`*_~[\]$&!]*|[^\s@<>\\`*_~[\]$&!]+@[^\s@<>\\`*_~[\]$&!]+)$/;
+
+export const MarkdownLink = Link.extend({
+  renderMarkdown: (node, h, ctx) => {
+    const href = String(node.attrs?.href ?? "");
+    const title = node.attrs?.title ? String(node.attrs.title) : "";
+    const text = h.renderChildren(node);
+    const spanned = (ctx?.meta as { markText?: string } | undefined)?.markText;
+    if (!title && spanned && (spanned === href || `mailto:${spanned}` === href) && AUTOLINK.test(spanned)) return `<${text}>`;
+    const dest = href === "" || /[\s()<>]/.test(href) ? `<${href.replace(/[<>\n]/g, (c) => encodeURIComponent(c))}>` : href;
+    return `[${text}](${dest}${title ? ` "${title.replace(/["\\]/g, (c) => `\\${c}`)}"` : ""})`;
+  },
+});
+
 /** Schema-level extensions (no node views). */
 export function baseExtensions(): AnyExtension[] {
   return [
@@ -584,8 +878,9 @@ export function baseExtensions(): AnyExtension[] {
       underline: false,
       codeBlock: false,
       trailingNode: false,
-      link: { openOnClick: false, autolink: true, linkOnPaste: true },
+      link: false,
     }),
+    MarkdownLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -596,18 +891,36 @@ export function baseExtensions(): AnyExtension[] {
     Column,
     MathInline,
     MathBlock,
+    ...tableExtensions(),
     RawBlock,
+    RawInline,
+    TemplaterInlineParser,
+    RawSource,
     ...RAW_TOKEN_TYPES.map(rawParser),
   ];
 }
 
-/** Frontmatter stays out of the editor: it is typed data, edited elsewhere. */
+/**
+ * Frontmatter stays out of the editor: it is typed data, edited elsewhere. A
+ * byte order mark travels with the frontmatter part, so the body never
+ * starts with one.
+ */
 export function splitFrontmatter(raw: string): { frontmatter: string; body: string } {
-  const m = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
-  return m ? { frontmatter: m[0], body: raw.slice(m[0].length) } : { frontmatter: "", body: raw };
+  const m = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
+  if (m) return { frontmatter: m[0], body: raw.slice(m[0].length) };
+  return raw.startsWith("\uFEFF") ? { frontmatter: "\uFEFF", body: raw.slice(1) } : { frontmatter: "", body: raw };
 }
 
+/**
+ * The inverse of splitFrontmatter. The body comes from the source-preserving
+ * serializer (fidelity.ts) with its original trailing whitespace, so nothing
+ * is normalized here.
+ */
 export function joinFrontmatter(frontmatter: string, body: string): string {
-  const b = body.replace(/\s+$/, "") + "\n";
-  return frontmatter ? `${frontmatter}${b}` : b;
+  return frontmatter + body;
+}
+
+/** Schema + Markdown + source fidelity, without views: what tests and scripts load. */
+export function documentExtensions(): AnyExtension[] {
+  return [...baseExtensions(), Markdown.configure({ indentation: { style: "space", size: 2 } }), Fidelity];
 }

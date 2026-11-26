@@ -61,6 +61,19 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
     SYNC_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+// --- data safety ---
+fn lock_within(wait: std::time::Duration) -> CoreResult<std::sync::MutexGuard<'static, ()>> {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match SYNC_LOCK.try_lock() {
+            Ok(g) => return Ok(g),
+            Err(std::sync::TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(std::sync::TryLockError::WouldBlock) => return Err(CoreError::Busy("a sync is running; try again in a moment".into())),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Version vectors
 
@@ -574,7 +587,7 @@ impl Vault {
     fn write_meta(&self, name: &str, text: &str) -> CoreResult<()> {
         let dir = self.sync_dir();
         std::fs::create_dir_all(&dir)?;
-        let tmp = dir.join(format!(".{name}.tmp"));
+        let tmp = crate::core::writelock::temp_path(&dir.join(name)); // --- data safety ---
         std::fs::write(&tmp, text)?;
         std::fs::rename(tmp, dir.join(name))?;
         Ok(())
@@ -975,7 +988,29 @@ impl Vault {
                     let id = blobs.add(bytes.clone());
                     let vv = vv_bump(&vv_join(&t.entry.vv, &re.edited.entry.vv), &me);
                     report.notes.push(format!("{} was renamed to {}; the edit made meanwhile moved with it", re.from, re.to));
-                    report.merged.push(re.to.clone());
+                    // --- data safety --- a conflicting (or base-less) merge keeps the
+                    // other version as a conflict instead of dropping it.
+                    let hunks = merged.as_ref().map_or(1, |m| m.conflicts);
+                    if hunks > 0 {
+                        let theirs_bytes = merged.as_ref().map(|m| m.theirs.clone()).unwrap_or_else(|| tb.to_vec());
+                        let tid = blobs.add(theirs_bytes);
+                        report.conflicts.push(re.to.clone());
+                        new_conflicts.push(ConflictRecord {
+                            id: format!("conf-{}", random_id(5)),
+                            path: re.to.clone(),
+                            kind: ConflictKind::Content,
+                            at: now.clone(),
+                            detected_by: me.clone(),
+                            mine: ConflictSide { device: re.edited.entry.device.clone(), device_name: re.edited.entry.device_name.clone(), blob: Some(id.clone()) },
+                            theirs: ConflictSide { device: t.entry.device.clone(), device_name: t.entry.device_name.clone(), blob: Some(tid) },
+                            in_place: Side::Mine,
+                            copy_path: None,
+                            hunks,
+                            detail: format!("{} was renamed to {} and edited on both sides; the moved edit is in the file", re.from, re.to),
+                        });
+                    } else {
+                        report.merged.push(re.to.clone());
+                    }
                     let entry = Entry { blob: Some(id), size: bytes.len() as u64, vv, mtime: now_ms, device: me.clone(), device_name: me_name.clone(), renamed_to: None };
                     finals.insert(re.to.clone(), Cand { entry, content: Some(Arc::new(bytes)) });
                 }
@@ -1000,6 +1035,17 @@ impl Vault {
             if fin.entry.blob == disk_blob {
                 continue;
             }
+            // --- data safety --- fetch first (may download), then check and
+            // write under the vault write lock, so an editor save or agent
+            // write cannot slip in between the check and the write.
+            let fetched = match &fin.entry.blob {
+                Some(id) => Some(match &fin.content {
+                    Some(b) => b.clone(),
+                    None => blobs.get(id)?,
+                }),
+                None => None,
+            };
+            let _write = self.write_lock()?;
             let abs = self.abs_path(path)?;
             let still = std::fs::metadata(&abs).ok().map(|m| (m.len(), mtime_ms(&m)));
             let scanned = disk.get(path).map(|d| (d.size, d.mtime));
@@ -1015,11 +1061,8 @@ impl Vault {
                         ops.push(serde_json::json!({"at": now, "op": "trash", "path": path, "origin": fin.entry.device_name}));
                     }
                 }
-                Some(id) => {
-                    let bytes = match &fin.content {
-                        Some(b) => b.clone(),
-                        None => blobs.get(id)?,
-                    };
+                Some(_) => {
+                    let bytes = fetched.clone().expect("fetched above");
                     self.write_synced(path, &bytes)?;
                     shas.insert(path.clone(), sha256_hex(&bytes));
                     if !report.merged.contains(path) && !report.conflicts.contains(path) {
@@ -1155,13 +1198,13 @@ impl Vault {
         let abs = match std::str::from_utf8(bytes) {
             Ok(text) => self.write_file(path, text)?,
             Err(_) => {
-                let abs = self.abs_path(path)?;
+                // --- data safety --- locked, contained, unique temp file
+                let _write = self.write_lock()?;
+                let abs = self.writable_path(path)?;
                 if let Some(parent) = abs.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                let tmp = abs.with_file_name(format!(".{}.sync-tmp", abs.file_name().unwrap_or_default().to_string_lossy()));
-                std::fs::write(&tmp, bytes)?;
-                std::fs::rename(&tmp, &abs)?;
+                crate::core::writelock::atomic_write(&abs, bytes)?;
                 abs
             }
         };
@@ -1254,7 +1297,10 @@ impl Vault {
     /// to the file are kept (the chosen version is merged onto them).
     /// Returns the conflict and a one-line summary (for the agent log).
     pub fn resolve_sync_conflict(&self, id: &str, choice: Choice) -> CoreResult<(ConflictView, String)> {
-        let _g = lock();
+        // --- data safety --- called under the vault write lock (agent tool),
+        // while a running sync holds SYNC_LOCK and may wait for the write
+        // lock: wait for the sync lock with a limit instead of forever.
+        let _g = lock_within(std::time::Duration::from_secs(10))?;
         let (mut st, c, flip) = self.find_conflict(id)?;
         let exists = |p: &str| self.abs_path(p).map(|a| a.is_file()).unwrap_or(false);
         let pick = match (choice, flip) {

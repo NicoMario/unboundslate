@@ -16,8 +16,10 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const RESOURCE_NOT_FOUND: i64 = -32002;
+/// Resources per `resources/list` page.
+const RESOURCE_PAGE: usize = 100;
 
-const INSTRUCTIONS: &str = "UnboundSlate exposes a local-first vault of Markdown notes and tasks (typed YAML frontmatter: client, project, status, priority_score, due_date, duration_minutes, github_issue_url, tags, relations), JSON Canvas whiteboards with semantic topology and Mermaid, and PDF highlight layers. Start with get_vault_overview and get_schema, find things with search_nodes, read them with get_node_context. Write with upsert_task (tasks), write_note (notes), link_nodes, edit_canvas and annotate_pdf; each accepts dry_run. Every write is logged with its previous content: get_agent_activity lists it, undo_agent_change reverts it, and the person sees the same log in the app. Files are the source of truth and every view updates live.";
+const INSTRUCTIONS: &str = "UnboundSlate exposes a local-first vault of Markdown notes and tasks (YAML frontmatter), whiteboards (JSON Canvas, Obsidian .canvas and Excalidraw, read as Markdown/Mermaid) and PDF highlight layers. Orient: get_schema (conventions, once), context_pack {client} (one-call briefing), list_nodes (folder/type/status/date, no query), recent_changes {since}, open_items (checkboxes with owner and due). Find: search_nodes with 2–4 keywords (folder/exclude filters). Read: get_node_context {ref: <path>} (compact; `section` for one part). Responses are compact and capped: every tool takes max_tokens (about bytes/4, default 6000; what was cut is listed under `truncated`) and detail: \"full\" for everything. Write with write_note, upsert_task, link_nodes, edit_canvas, annotate_pdf (dry_run: true previews). Every write is logged with its previous content for the person's review inbox; undo_agent_change / undo_agent_session revert. Refer to notes by path: names shared by several notes return the candidates.";
 
 /// Shared, switchable reference to the open vault (the desktop app can
 /// switch vaults while the server keeps running).
@@ -27,6 +29,8 @@ pub type SharedVault = Arc<RwLock<Arc<Vault>>>;
 pub struct McpServer {
     vault: SharedVault,
     read_only: bool,
+    // --- agent tooling --- write scope of this server (`--scope`)
+    scope: Option<crate::core::review::Scope>,
     /// `clientInfo.name` from `initialize`, used in the agent audit log.
     agent: Arc<RwLock<Option<String>>>,
 }
@@ -41,11 +45,18 @@ fn result(id: Value, result: Value) -> Value {
 
 impl McpServer {
     pub fn new(vault: Arc<Vault>, read_only: bool) -> Self {
-        Self { vault: Arc::new(RwLock::new(vault)), read_only, agent: Default::default() }
+        Self { vault: Arc::new(RwLock::new(vault)), read_only, scope: None, agent: Default::default() }
     }
 
     pub fn with_shared(vault: SharedVault, read_only: bool) -> Self {
-        Self { vault, read_only, agent: Default::default() }
+        Self { vault, read_only, scope: None, agent: Default::default() }
+    }
+
+    // --- agent tooling ---
+    /// Limit every write of this server to `scope`.
+    pub fn with_scope(mut self, scope: Option<crate::core::review::Scope>) -> Self {
+        self.scope = scope.filter(|s| !s.write.is_empty());
+        self
     }
 
     /// The vault that is open right now.
@@ -65,26 +76,40 @@ impl McpServer {
     /// Handle one raw JSON text (a message or a batch). Returns the response
     /// text, or `None` when only notifications were received.
     pub fn handle_text(&self, text: &str) -> Option<String> {
+        self.handle_text_as(text, None)
+    }
+
+    /// [`handle_text`] for a request with a scoped token (HTTP).
+    pub fn handle_text_as(&self, text: &str, auth: Option<&super::scopes::RequestAuth>) -> Option<String> {
         match serde_json::from_str::<Value>(text) {
-            Ok(v) => self.handle_value(v).map(|r| r.to_string()),
+            Ok(v) => self.handle_value_as(v, auth).map(|r| r.to_string()),
             Err(e) => Some(error(Value::Null, PARSE_ERROR, format!("parse error: {e}")).to_string()),
         }
     }
 
     pub fn handle_value(&self, message: Value) -> Option<Value> {
+        self.handle_value_as(message, None)
+    }
+
+    pub fn handle_value_as(&self, message: Value, auth: Option<&super::scopes::RequestAuth>) -> Option<Value> {
         match message {
             Value::Array(batch) => {
                 if batch.is_empty() {
                     return Some(error(Value::Null, INVALID_REQUEST, "empty batch"));
                 }
-                let responses: Vec<Value> = batch.into_iter().filter_map(|m| self.handle_message(m)).collect();
+                let responses: Vec<Value> = batch.into_iter().filter_map(|m| self.handle_message(m, auth)).collect();
                 (!responses.is_empty()).then_some(Value::Array(responses))
             }
-            other => self.handle_message(other),
+            other => self.handle_message(other, auth),
         }
     }
 
-    fn handle_message(&self, message: Value) -> Option<Value> {
+    /// Read-only for this request (server flag or a read-only token).
+    fn read_only_for(&self, auth: Option<&super::scopes::RequestAuth>) -> bool {
+        self.read_only || auth.is_some_and(|a| a.read_only)
+    }
+
+    fn handle_message(&self, message: Value, auth: Option<&super::scopes::RequestAuth>) -> Option<Value> {
         let Some(obj) = message.as_object() else {
             return Some(error(Value::Null, INVALID_REQUEST, "message must be an object"));
         };
@@ -99,14 +124,15 @@ impl McpServer {
             tracing::debug!("MCP notification {method}");
             return None;
         };
-        Some(self.dispatch(id, method, &params))
+        Some(self.dispatch(id, method, &params, auth))
     }
 
-    fn dispatch(&self, id: Value, method: &str, params: &Value) -> Value {
+    fn dispatch(&self, id: Value, method: &str, params: &Value, auth: Option<&super::scopes::RequestAuth>) -> Value {
         match method {
             "initialize" => {
                 if let Some(name) = params.pointer("/clientInfo/name").and_then(Value::as_str) {
                     *self.agent.write().unwrap_or_else(|p| p.into_inner()) = Some(name.to_string());
+                    crate::core::review::touch_session(self.vault().root(), Some(name)); // --- agent tooling ---
                 }
                 let requested = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let version = if SUPPORTED_VERSIONS.contains(&requested) { requested } else { SUPPORTED_VERSIONS[0] };
@@ -126,9 +152,12 @@ impl McpServer {
             "ping" => result(id, json!({})),
             "tools/list" => {
                 let mut defs = tools::definitions();
-                if self.read_only {
+                if self.read_only_for(auth) {
                     if let Some(list) = defs.as_array_mut() {
-                        list.retain(|t| !tools::WRITE_TOOLS.contains(&t["name"].as_str().unwrap_or("")));
+                        list.retain(|t| {
+                            let n = t["name"].as_str().unwrap_or("");
+                            !tools::WRITE_TOOLS.contains(&n) && !tools::READ_ONLY_HIDDEN.contains(&n) // --- data safety ---
+                        });
                     }
                 }
                 result(id, json!({ "tools": defs }))
@@ -138,9 +167,18 @@ impl McpServer {
                     return error(id, INVALID_PARAMS, "tools/call requires `name`");
                 };
                 let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-                match tools::call(&self.vault(), name, &arguments, self.read_only, self.agent().as_deref()) {
+                // --- agent tooling --- scoped tokens, compact text
+                let agent = self.agent();
+                let agent_name = match (auth.and_then(|a| a.name.as_deref()), agent.as_deref()) {
+                    (Some(t), Some(a)) => Some(format!("{a} ({t})")),
+                    (Some(t), None) => Some(t.to_string()),
+                    (None, a) => a.map(str::to_string),
+                };
+                let scope = auth.and_then(|a| a.scope.as_ref()).or(self.scope.as_ref());
+                let ctx = tools::CallContext { read_only: self.read_only_for(auth), agent: agent_name.as_deref(), scope };
+                match tools::call_ctx(&self.vault(), name, &arguments, &ctx) {
                     Ok(value) => {
-                        let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+                        let text = serde_json::to_string(&value).unwrap_or_default();
                         result(
                             id,
                             json!({
@@ -187,34 +225,30 @@ impl McpServer {
     }
 
     fn resources_list(&self, id: Value, params: &Value) -> Value {
-        // --- performance --- pages of 2,000 with `nextCursor` instead of a silent cap
-        const PAGE: usize = 2000;
+        // --- agent tooling --- paginated (cursor = offset), RESOURCE_PAGE per page
         let offset: usize = params.get("cursor").and_then(Value::as_str).and_then(|c| c.parse().ok()).unwrap_or(0);
         let nodes = self
             .vault()
             .index
-            .list(&NodeFilter { limit: Some(PAGE + 1), offset: Some(offset), ..Default::default() })
+            // --- performance --- only this page from the index (no 10,000 cap)
+            .list(&NodeFilter { limit: Some(RESOURCE_PAGE + 1), offset: Some(offset), ..Default::default() })
             .unwrap_or_default();
-        let more = nodes.len() > PAGE;
-        let mut resources = if offset == 0 {
-            vec![json!({
+        let more = nodes.len() > RESOURCE_PAGE;
+        let mut resources = Vec::new();
+        if offset == 0 {
+            resources.push(json!({
                 "uri": "slate://schema",
                 "name": "schema",
                 "title": "Vault conventions (frontmatter, body syntax, canvas, writing)",
                 "mimeType": "application/json"
-            })]
-        } else {
-            vec![]
-        };
-        let nodes = nodes.into_iter().take(PAGE);
-        for n in nodes {
+            }));
+        }
+        for n in nodes.into_iter().take(RESOURCE_PAGE) {
             match n.kind.as_str() {
                 "markdown" => resources.push(json!({
                     "uri": format!("slate://node/{}", n.id),
                     "name": n.path,
-                    "title": n.title,
-                    "mimeType": "text/markdown",
-                    "description": format!("{}{}", n.node_type, n.client.as_deref().map(|c| format!(" · {c}")).unwrap_or_default())
+                    "mimeType": "text/markdown"
                 })),
                 "canvas" => resources.push(json!({
                     "uri": format!("slate://canvas/{}/mermaid", n.id),
@@ -225,10 +259,11 @@ impl McpServer {
                 _ => {}
             }
         }
+        let mut body = json!({ "resources": resources });
         if more {
-            return result(id, json!({ "resources": resources, "nextCursor": (offset + PAGE).to_string() }));
+            body["nextCursor"] = json!((offset + RESOURCE_PAGE).to_string());
         }
-        result(id, json!({ "resources": resources }))
+        result(id, body)
     }
 
     fn read_resource(&self, uri: &str) -> Result<Value, String> {
@@ -331,7 +366,7 @@ mod tests {
 
         let ctx = tool(&s, "get_node_context", json!({"ref": first_id}));
         assert!(ctx["body"].is_string());
-        assert!(ctx["backlinks"].is_array());
+        assert!(ctx["backlinks"]["items"].is_array());
 
         let canvases = tool(&s, "get_canvas_topology", json!({}));
         let canvas_id = canvases["canvases"][0]["id"].as_str().unwrap().to_string();
@@ -379,7 +414,7 @@ mod tests {
             {"op": "add", "id": "a", "text": "Ingest"}, {"op": "add", "id": "b", "text": "Store"},
             {"op": "connect", "from": "a", "to": "b", "label": "events"}
         ]}));
-        assert!(board["topology"]["mermaid"].as_str().unwrap().contains("events"));
+        assert!(board["topology"]["markdown"].as_str().unwrap().contains("events"));
         let link = tool(&s, "link_nodes", json!({"source": "Hosting decision", "target": "Architecture Workshop", "relation": "related"}));
         assert!(link["logged"]["id"].is_string());
         let activity = tool(&s, "get_agent_activity", json!({}));

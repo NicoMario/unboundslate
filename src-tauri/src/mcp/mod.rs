@@ -9,6 +9,10 @@ pub mod http;
 pub mod protocol;
 pub mod stdio;
 pub mod tools;
+// --- agent tooling ---
+pub mod agent_tools;
+pub mod budget;
+pub mod scopes;
 
 pub use http::{serve_http, HttpConfig};
 pub use protocol::McpServer;

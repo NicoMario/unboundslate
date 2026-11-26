@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import {
   api,
+  checkboxNote,
+  conventionsApi,
   errorMessage,
   type AppInfo,
   type ClientInfo,
@@ -13,6 +15,7 @@ import {
   type WorkItem,
 } from "./api";
 import type { Screen } from "./planner";
+import type { ConventionsState } from "./conventions";
 
 /** One reversible change. `undo` restores the state before it. */
 export interface UndoEntry {
@@ -57,13 +60,33 @@ interface SlateState {
   later: string[];
   undoStack: UndoEntry[];
   toast: Toast | null;
+  // --- conventions/ux ---
+  /** The vault's conventions (null until loaded). */
+  conventions: ConventionsState | null;
+  /** Pages opened in this session, oldest first, for ⌘[ / ⌘]. */
+  history: string[];
+  historyIndex: number;
+  /** Recently opened pages (ids, newest first), kept per vault. */
+  recent: string[];
+  switcherOpen: boolean;
+  /** Tab of the Settings screen. */
+  settingsTab: string;
+  /** What a scan found when the vault has no confirmed conventions yet. */
+  conventionsHint: { clients: number; checkboxes: number; text: string } | null;
 
   boot: () => Promise<void>;
   refresh: () => Promise<void>;
   go: (screen: Screen) => void;
   setScope: (client: string | null) => void;
   selectTask: (id: string | null) => void;
-  openDoc: (reference: string) => Promise<void>;
+  /** Open a page (a checkbox task opens its note); `history: false` for back/forward. */
+  openDoc: (reference: string, opts?: { history?: boolean }) => Promise<void>;
+  back: () => void;
+  forward: () => void;
+  openSwitcher: () => void;
+  closeSwitcher: () => void;
+  openSettings: (tab?: string) => void;
+  loadConventions: () => Promise<void>;
   openCanvas: (id: string) => void;
   openCommand: (text?: string) => void;
   closeCommand: () => void;
@@ -78,6 +101,22 @@ interface SlateState {
   notify: (message: string, tone?: Toast["tone"]) => void;
   setError: (error: string | null) => void;
   dismissToast: () => void;
+}
+
+// --- conventions/ux --- recent pages survive restarts (per-viewer convenience only)
+function loadRecent(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("us-recent") ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+function saveRecent(ids: string[]) {
+  try {
+    localStorage.setItem("us-recent", JSON.stringify(ids));
+  } catch {
+    /* the list still works for this session */
+  }
 }
 
 let toastSeq = 0;
@@ -108,8 +147,17 @@ export const useSlate = create<SlateState>((set, get) => ({
   later: [],
   undoStack: [],
   toast: null,
+  // --- conventions/ux ---
+  conventions: null,
+  history: [],
+  historyIndex: -1,
+  recent: loadRecent(),
+  switcherOpen: false,
+  settingsTab: localStorage.getItem("us-settings-tab") ?? "conventions",
+  conventionsHint: null,
 
   boot: async () => {
+    void get().loadConventions();
     await get().refresh();
     const { clients, scope } = get();
     if (scope && !clients.some((c) => c.name === scope)) get().setScope(null);
@@ -155,20 +203,69 @@ export const useSlate = create<SlateState>((set, get) => ({
 
   selectTask: (id) => set({ taskId: id }),
 
-  openDoc: async (reference) => {
+  openDoc: async (reference, opts) => {
     const seq = ++docSeq;
     try {
-      const doc = await api.getNode(reference);
+      // --- conventions/ux --- a checkbox task opens the note it is written in
+      const doc = await api.getNode(checkboxNote(reference) ?? reference);
       if (seq !== docSeq) return;
       if (doc.context.node.kind === "canvas") {
         set({ canvasId: doc.context.node.id });
         get().go("canvas");
         return;
       }
-      set({ doc });
+      const id = doc.context.node.id;
+      const st = get();
+      if (opts?.history !== false && st.history[st.historyIndex] !== id) {
+        const history = [...st.history.slice(0, st.historyIndex + 1), id].slice(-100);
+        set({ history, historyIndex: history.length - 1 });
+      }
+      const recent = [id, ...st.recent.filter((r) => r !== id)].slice(0, 20);
+      saveRecent(recent);
+      set({ doc, recent });
       get().go("knowledge");
     } catch (e) {
       get().setError(errorMessage(e));
+    }
+  },
+
+  back: () => {
+    const { history, historyIndex } = get();
+    if (historyIndex <= 0) return;
+    set({ historyIndex: historyIndex - 1 });
+    void get().openDoc(history[historyIndex - 1], { history: false });
+  },
+  forward: () => {
+    const { history, historyIndex } = get();
+    if (historyIndex >= history.length - 1) return;
+    set({ historyIndex: historyIndex + 1 });
+    void get().openDoc(history[historyIndex + 1], { history: false });
+  },
+  openSwitcher: () => set({ switcherOpen: true, commandOpen: false }),
+  closeSwitcher: () => set({ switcherOpen: false }),
+  openSettings: (tab) => {
+    if (tab) {
+      localStorage.setItem("us-settings-tab", tab);
+      set({ settingsTab: tab });
+    }
+    get().go("settings");
+  },
+  loadConventions: async () => {
+    try {
+      const conventions = await conventionsApi.get();
+      set({ conventions, conventionsHint: null });
+      // First open of a vault: scan in the background and offer the mapping (nothing is applied).
+      if (!conventions.exists) {
+        const p = await conventionsApi.detect();
+        const clients = p.effect.clients_after.length - p.effect.clients_before.length;
+        const checkboxes = p.effect.checkbox_tasks;
+        if (clients > 0 || checkboxes > 0) {
+          const parts = [clients > 0 && `${clients} ${clients === 1 ? "client" : "clients"}`, checkboxes > 0 && `${checkboxes} open checkboxes`].filter(Boolean);
+          set({ conventionsHint: { clients, checkboxes, text: `${parts.join(" and ")} found` } });
+        }
+      }
+    } catch {
+      set({ conventions: null });
     }
   },
 

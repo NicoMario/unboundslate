@@ -37,16 +37,28 @@ pub mod vault;
 pub mod vecindex;
 pub mod watcher;
 pub mod work;
+// --- data safety ---
+pub mod safe_save;
+#[cfg(test)]
+mod safety_tests;
+pub mod secret_scan;
+pub mod writelock;
 // --- pages (Notion/OneNote) ---
 pub mod pages;
 // --- work (Trello/Jira) ---
 pub mod automation;
 pub mod checklist;
+// --- conventions/ux ---
+pub mod conventions;
+pub mod lifecycle;
 pub mod recurrence;
 // --- sync ---
 pub mod sync;
 // --- calendar ---
 pub mod gcal;
+// --- agent tooling ---
+pub mod excalidraw;
+pub mod review;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

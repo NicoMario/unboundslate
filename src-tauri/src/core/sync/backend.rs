@@ -162,7 +162,7 @@ impl SyncBackend for FolderBackend {
             std::fs::create_dir_all(parent)?;
         }
         // Temp name starts with a dot so folder sync tools skip half-written files.
-        let tmp = dest.with_file_name(format!(".{}.tmp-{}", dest.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+        let tmp = crate::core::writelock::temp_path(&dest); // --- data safety --- unique per write
         std::fs::write(&tmp, data)?;
         std::fs::rename(&tmp, &dest)?;
         Ok(())

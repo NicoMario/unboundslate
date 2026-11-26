@@ -8,7 +8,7 @@ import "katex/dist/katex.min.css";
 import { editorExtensions } from "./extensions";
 import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
-import { api, type NodeSummary } from "../lib/api";
+import { api, type NodeSummary, type SaveOutcome } from "../lib/api";
 import { listFoldKey } from "./outline";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -19,8 +19,9 @@ interface Props {
   nodes: NodeSummary[];
   vaultPath: string;
   onOpen: (reference: string) => void;
-  /** Persist the full raw text. Rejects on validation errors. */
-  onSave: (raw: string) => Promise<void>;
+  /** Persist the full raw text. Rejects on validation errors. `base` is the
+   * text the editor's content derives from (--- data safety ---). */
+  onSave: (raw: string, base: string) => Promise<SaveOutcome | void>;
   onState?: (state: SaveState) => void;
   /** The page's id: folded list items are stored for it. */
   noteId?: string;
@@ -89,29 +90,45 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
     }
     await saving.current;
     stateCb.current?.("saving");
+    // --- data safety --- the save carries the base; when the file changed on
+    // disk meanwhile the result is the merge (or the disk version, with ours
+    // kept as a conflict copy). Show it unless the user typed on since; then
+    // keep `next` as the base so the next save merges again.
+    const base = onDisk.current;
     const p = saveCb
-      .current(next)
-      .then(() => {
+      .current(next, base)
+      .then((r) => {
         onDisk.current = next;
-        stateCb.current?.("saved");
+        if (r && r.raw !== next) {
+          if (latest.current === next) load(r.raw);
+          else timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS);
+        }
+        stateCb.current?.(latest.current === onDisk.current ? "saved" : "dirty");
       })
       .catch(() => stateCb.current?.("error"));
     saving.current = p;
     await p;
   }
 
-  // External change (another editor, an agent, the Markdown tab): reload
-  // unless the user has unsaved edits here.
-  useEffect(() => {
-    if (!editor || raw === onDisk.current) return;
-    if (latest.current !== onDisk.current) return;
-    parts.current = splitFrontmatter(raw);
-    onDisk.current = raw;
-    latest.current = raw;
+  /** Replace the content with `text` (on disk), keeping folds. */
+  function load(text: string) {
+    if (!editor) return;
+    parts.current = splitFrontmatter(text);
+    onDisk.current = text;
+    latest.current = text;
     host.embeds.clear();
     editor.commands.setContent(parts.current.body, { contentType: "markdown", emitUpdate: false });
     if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }));
     force((n) => n + 1);
+  }
+
+  // External change (another editor, an agent, the Markdown tab): reload
+  // unless the user has unsaved edits here (those are merged on save).
+  useEffect(() => {
+    if (!editor || raw === onDisk.current) return;
+    if (latest.current !== onDisk.current) return;
+    load(raw);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raw, editor, host]);
 
   // Folded list items of this page (view state, outside the Markdown).

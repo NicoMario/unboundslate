@@ -11,5 +11,9 @@ fn main() {
     if args.first().map(String::as_str) == Some("import") {
         std::process::exit(unboundslate_lib::cli::run_import(args));
     }
+    // --- conventions/ux --- `unboundslate conventions --vault <path> [--apply]`
+    if args.first().map(String::as_str) == Some("conventions") {
+        std::process::exit(unboundslate_lib::cli::run_conventions(args));
+    }
     unboundslate_lib::run();
 }

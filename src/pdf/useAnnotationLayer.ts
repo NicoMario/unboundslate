@@ -11,13 +11,21 @@ export function useAnnotationLayer(asset: NodeSummary) {
   const [selected, setSelected] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<string[]>([]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** --- data safety --- the layer as last loaded or saved (base of the next save). */
+  const server = useRef<AnnotationLayer | null>(null);
+  const current = useRef<AnnotationLayer | null>(null);
+  current.current = layer;
 
   useEffect(() => {
     let live = true;
     setLayer(null);
     api
       .getAnnotations(asset.path)
-      .then((l) => live && setLayer(l))
+      .then((l) => {
+        if (!live) return;
+        server.current = l;
+        setLayer(l);
+      })
       .catch((e) => live && setError(errorMessage(e)));
     // Handwriting is recognized in the background; take the text over once
     // pending saves are written.
@@ -27,7 +35,11 @@ export function useAnnotationLayer(asset: NodeSummary) {
           queue.current = queue.current.then(() =>
             api
               .getAnnotations(asset.path)
-              .then((l) => live && setLayer(l))
+              .then((l) => {
+                if (!live) return;
+                server.current = l;
+                setLayer(l);
+              })
               .catch(() => {}),
           );
         })
@@ -45,7 +57,10 @@ export function useAnnotationLayer(asset: NodeSummary) {
       if (select !== undefined) setSelected(select);
       queue.current = queue.current.then(async () => {
         try {
-          const r = await api.saveAnnotations(next);
+          const r = await api.saveAnnotations(next, server.current);
+          server.current = r.layer;
+          // A change made meanwhile (agent, handwriting) was merged in: show it.
+          if (current.current === next) setLayer(r.layer);
           setLastUpdate(r.updated_notes);
           if (undoable && before) {
             pushUndo(

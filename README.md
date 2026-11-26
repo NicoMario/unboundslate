@@ -115,7 +115,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 
 ## 🚀 Getting Started
 
-Requirements: macOS 11+ (Apple Silicon or Intel), Rust 1.82+, Node.js 20+.
+Requirements: macOS 11+ (Apple Silicon or Intel), Rust 1.89+, Node.js 20+.
 
 ```bash
 npm install

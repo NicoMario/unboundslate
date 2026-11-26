@@ -32,6 +32,11 @@ pub struct BoardDoc {
     pub topology: Topology,
     /// Vault path of the note this board mirrors (Doc ↔ Canvas), if any.
     pub doc: Option<String>,
+    // --- data safety ---
+    /// Set by a save that met a conflicting change on disk: the other
+    /// version of the board, kept as its own file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_copy: Option<String>,
 }
 
 fn frame(id: String, label: &str, x: f64, y: f64, w: f64, h: f64) -> CanvasNode {
@@ -141,6 +146,26 @@ pub fn insert_into_section(body: &str, heading: Option<&str>, paragraph: &str) -
     text
 }
 
+// --- agent tooling ---
+/// Boards that may be written: `.canvas.json`, and Obsidian `.canvas` files
+/// when the person opted in. Excalidraw drawings are read-only.
+pub(crate) fn writable_board(path: &str) -> CoreResult<()> {
+    // --- agent tooling --- Obsidian canvases only when the person opted in; Excalidraw never
+    let obsidian = super::excalidraw::board_format(path) == Some(super::excalidraw::BoardFormat::ObsidianCanvas);
+    if obsidian && !super::review::obsidian_canvas_writes() {
+        return Err(CoreError::Invalid(format!(
+        "`{path}` is an Obsidian canvas and read-only here, so Obsidian keeps opening it. Enable \"Agents may edit Obsidian .canvas files\" under Agents, or create a new board (edit_canvas with `title`)."
+        )));
+    }
+    if super::excalidraw::board_format(path) == Some(super::excalidraw::BoardFormat::Excalidraw) {
+        return Err(CoreError::Invalid(format!("`{path}` is an Excalidraw drawing and read-only; create a new board (edit_canvas with `title`) instead")));
+    }
+    if !path.ends_with(CANVAS_EXT) && !obsidian {
+        return Err(CoreError::Invalid(format!("`{path}` is not a .canvas.json file")));
+    }
+    Ok(())
+}
+
 impl Vault {
     /// A board as written on disk, with its topology.
     pub fn board(&self, reference: &str) -> CoreResult<BoardDoc> {
@@ -156,17 +181,15 @@ impl Vault {
                 .ok_or_else(|| CoreError::Invalid(format!("`{}` is not a canvas", node.title)))?;
         }
         let text = std::fs::read_to_string(self.abs_path(&node.path)?)?;
-        let canvas = canvas::parse_canvas(&text)?;
+        let canvas = super::excalidraw::parse_board(&node.path, &text)?; // --- agent tooling ---
         let topology = self.index.canvas(&node.id)?.map(|(_, t)| t).ok_or_else(|| CoreError::NotFound(node.id.clone()))?;
         let doc = canvas.extra.get("doc").and_then(|v| v.as_str()).map(str::to_string);
-        Ok(BoardDoc { path: node.path, id: node.id, canvas, topology, doc })
+        Ok(BoardDoc { path: node.path, id: node.id, canvas, topology, doc, conflict_copy: None })
     }
 
     /// Validate and write a board, then return it re-read with a fresh topology.
     pub fn save_board(&self, path: &str, canvas: &Canvas) -> CoreResult<BoardDoc> {
-        if !path.ends_with(CANVAS_EXT) {
-            return Err(CoreError::Invalid(format!("`{path}` is not a .canvas.json file")));
-        }
+        writable_board(path)?; // --- agent tooling ---
         for n in &canvas.nodes {
             if !(n.x.is_finite() && n.y.is_finite() && n.width > 0.0 && n.height > 0.0) {
                 return Err(CoreError::Invalid(format!("canvas node `{}` has an invalid position or size", n.id)));

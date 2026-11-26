@@ -64,6 +64,18 @@ pub fn merge_file(path: &str, base: Option<&[u8]>, mine: &[u8], theirs: &[u8]) -
         Some(Err(_)) => None,
         None => None,
     };
+    // --- data safety --- without a common version nothing can be merged:
+    // treating both files as insertions into an empty base doubled the whole
+    // note. Two different versions are one conflict; both are kept (mine in
+    // place, theirs in the conflict list).
+    if base.is_none() && a != b {
+        return Some(Merged {
+            mine: mine.to_vec(),
+            theirs: theirs.to_vec(),
+            conflicts: 1,
+            notes: vec!["no common version is known: both versions are kept, nothing was merged".into()],
+        });
+    }
     let (m, t, conflicts, notes) = match kind {
         MergeKind::Markdown => merge_markdown(base, a, b),
         MergeKind::Json => match merge_json_text(base, a, b) {
@@ -209,10 +221,24 @@ pub fn merge_text(base: &str, a: &str, b: &str) -> (String, String, usize) {
                 mine.push_str(&xs);
                 theirs.push_str(&xs);
             } else if op.is_empty() {
-                mine.push_str(&xs);
-                mine.push_str(&ys);
-                theirs.push_str(&ys);
-                theirs.push_str(&xs);
+                // --- data safety --- one insertion contains the other: no doubling.
+                if xp.starts_with(yp) || xp.ends_with(yp) {
+                    mine.push_str(&xs);
+                    theirs.push_str(&xs);
+                } else if yp.starts_with(xp) || yp.ends_with(xp) {
+                    mine.push_str(&ys);
+                    theirs.push_str(&ys);
+                } else {
+                    mine.push_str(&xs);
+                    mine.push_str(&ys);
+                    theirs.push_str(&ys);
+                    theirs.push_str(&xs);
+                }
+            } else if let Some(merged) = merge_adjacent(op, xp, yp) {
+                // --- data safety --- an insertion next to the other side's
+                // change, or deletions on both sides, do not overlap.
+                mine.push_str(&merged);
+                theirs.push_str(&merged);
             } else {
                 conflicts += 1;
                 mine.push_str(&xs);
@@ -238,6 +264,37 @@ pub fn merge_text(base: &str, a: &str, b: &str) -> (String, String, usize) {
         }
     }
     (mine, theirs, conflicts)
+}
+
+// --- data safety ---
+/// Resolve a diff3 region that only looks like a conflict:
+/// - both sides only deleted lines of the base region: keep the lines both kept;
+/// - one side kept the whole base region and inserted lines before or after
+///   it, the other changed the region: the change plus the insertion.
+fn merge_adjacent(op: &[&str], xp: &[&str], yp: &[&str]) -> Option<String> {
+    let kept = |side: &[&str]| -> Option<Vec<bool>> {
+        let pairs = lcs_pairs(op, side);
+        (pairs.len() == side.len()).then(|| {
+            let mut k = vec![false; op.len()];
+            for (i, _) in pairs {
+                k[i] = true;
+            }
+            k
+        })
+    };
+    if let (Some(kx), Some(ky)) = (kept(xp), kept(yp)) {
+        return Some(op.iter().enumerate().filter(|(i, _)| kx[*i] && ky[*i]).map(|(_, l)| *l).collect());
+    }
+    let around = |side: &[&str], other: &[&str]| -> Option<String> {
+        if side.len() > op.len() && side.starts_with(op) {
+            return Some(other.concat() + &side[op.len()..].concat());
+        }
+        if side.len() > op.len() && side.ends_with(op) {
+            return Some(side[..side.len() - op.len()].concat() + &other.concat());
+        }
+        None
+    };
+    around(xp, yp).or_else(|| around(yp, xp))
 }
 
 // ---------------------------------------------------------------------------
@@ -569,11 +626,40 @@ mod tests {
         assert!(m.notes[0].contains("title"));
     }
 
+    // --- data safety ---
     #[test]
-    fn markdown_without_base_conflicts_but_loses_nothing() {
+    fn markdown_without_base_is_a_conflict_and_never_doubled() {
         let m = merge_file("n.md", None, b"mine\n", b"theirs\n").unwrap();
-        assert_eq!(m.conflicts, 0, "pure insertions on both sides");
-        assert_eq!(s(&m.mine), "mine\ntheirs\n");
+        assert_eq!(m.conflicts, 1, "no common version: a conflict, not two insertions");
+        assert_eq!(s(&m.mine), "mine\n");
+        assert_eq!(s(&m.theirs), "theirs\n");
+        // A 100-line note that differs in one line stays 100 lines.
+        let a: String = (0..100).map(|i| format!("line {i}\n")).collect();
+        let b = a.replace("line 50\n", "line 50 (edited)\n");
+        let m = merge_file("n.md", None, a.as_bytes(), b.as_bytes()).unwrap();
+        assert_eq!((m.conflicts, s(&m.mine).lines().count(), s(&m.theirs).lines().count()), (1, 100, 100));
+        // Identical files without a base are simply equal.
+        assert_eq!(merge_file("n.md", None, a.as_bytes(), a.as_bytes()).unwrap().conflicts, 0);
+        // JSON and plain text too.
+        assert_eq!(merge_file("b.canvas.json", None, b"{\"nodes\":[]}", b"{\"nodes\":[{\"id\":\"x\"}]}").unwrap().conflicts, 1);
+        assert_eq!(merge_file("t.txt", None, b"a", b"b").unwrap().conflicts, 1);
+    }
+
+    // --- data safety ---
+    #[test]
+    fn overlapping_insertions_and_adjacent_changes_are_not_doubled() {
+        // Both appended, one appended more: the longer one, not both.
+        let m = md("n.md", "- one\n", "- one\n- two\n", "- one\n- two\n- three\n");
+        assert_eq!((m.conflicts, s(&m.mine)), (0, "- one\n- two\n- three\n"));
+        // An append right after a line the other side removed.
+        let m = md("n.md", "x\nA\n", "x\nA\nB\n", "x\n");
+        assert_eq!((m.conflicts, s(&m.mine)), (0, "x\nB\n"));
+        // Each side removed a different one of two adjacent lines.
+        let m = md("n.md", "x\nA\nB\n", "x\nB\n", "x\nA\n");
+        assert_eq!((m.conflicts, s(&m.mine)), (0, "x\n"));
+        // A real overlap stays a conflict.
+        let m = md("n.md", "x\nA\n", "x\nA1\n", "x\nA2\n");
+        assert_eq!(m.conflicts, 1);
     }
 
     fn canvas(nodes: Value, edges: Value) -> String {

@@ -324,10 +324,35 @@ impl Vault {
 
     /// Create a page from a template. Returns the new page.
     pub fn create_from_template(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?; // --- data safety ---
         let (summary, kind) = self.find_template(template)?;
         if kind != TemplateKind::Slate {
             return self.create_from_obsidian_template(&summary, title, client, assignee, now);
         }
+        let input = self.template_input(template, title, client, assignee, now)?;
+        let (r, _) = self.write_note(&input)?;
+        r.node.ok_or_else(|| CoreError::NotFound(template.to_string()))
+    }
+
+    // --- data safety ---
+    /// Dry run of `create_from_template` (both template kinds): the path and
+    /// the diff of the page it would create. Writes nothing.
+    pub fn template_preview(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<Value> {
+        let (summary, kind) = self.find_template(template)?;
+        if kind != TemplateKind::Slate {
+            let (rel, text) = self.obsidian_template_plan(&summary, title, client, assignee, now)?;
+            return Ok(serde_json::json!({ "path": rel, "created": true, "dry_run": true, "diff": super::agent::line_diff("", &text) }));
+        }
+        let input = self.template_input(template, title, client, assignee, now)?;
+        let (r, _) = self.write_note(&NoteInput { dry_run: true, ..input })?;
+        Ok(serde_json::to_value(&r)?)
+    }
+
+    // --- data safety ---
+    /// The `write_note` input that `create_from_template` runs for a
+    /// UnboundSlate template (dry runs pass it with `dry_run: true`).
+    pub fn template_input(&self, template: &str, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<NoteInput> {
+        let (summary, _) = self.find_template(template)?;
         let (summary, node) = self.read_node(&summary.path)?;
         let title = if title.trim().is_empty() { node.frontmatter.title.clone() } else { title.trim().to_string() };
         // The title may itself use placeholders ("Weekly {{date}}"): fill it first.
@@ -363,8 +388,7 @@ impl Vault {
             body: Some(fill(&node.body, &values)),
             ..Default::default()
         };
-        let (r, _) = self.write_note(&input)?;
-        r.node.ok_or_else(|| CoreError::NotFound(template.to_string()))
+        Ok(input)
     }
 
     // --- fidelity ---
@@ -372,6 +396,14 @@ impl Vault {
     /// `status: template` marker left out, named after the title like Obsidian
     /// does, in Obsidian's folder for new notes.
     fn create_from_obsidian_template(&self, template: &NodeSummary, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<NodeSummary> {
+        let (rel, text) = self.obsidian_template_plan(template, title, client, assignee, now)?;
+        let abs = self.write_file(&rel, &text)?;
+        let id = self.index_file(&abs)?.ok_or_else(|| CoreError::NotFound(rel.clone()))?;
+        self.index.get_summary(&id)?.ok_or(CoreError::NotFound(rel))
+    }
+
+    // --- data safety --- (split from the above so dry runs write nothing)
+    fn obsidian_template_plan(&self, template: &NodeSummary, title: &str, client: Option<&str>, assignee: Option<&str>, now: NaiveDateTime) -> CoreResult<(String, String)> {
         let raw = self.current_text(&template.path)?.ok_or_else(|| CoreError::NotFound(template.path.clone()))?;
         let title = if title.trim().is_empty() { markdown::note_stem(&template.path) } else { title.trim().to_string() };
         let title = fill(&title, &placeholders("", client, assignee, now));
@@ -394,9 +426,8 @@ impl Vault {
         if rel.is_empty() {
             return Err(CoreError::Invalid(format!("no free file name for `{title}`")));
         }
-        let abs = self.write_file(&rel, &text)?;
-        let id = self.index_file(&abs)?.ok_or_else(|| CoreError::NotFound(rel.clone()))?;
-        self.index.get_summary(&id)?.ok_or(CoreError::NotFound(rel))
+        self.writable_path(&rel)?;
+        Ok((rel, text))
     }
 
     /// The body of a template with its placeholders filled, to insert into

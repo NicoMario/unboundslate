@@ -17,11 +17,11 @@ All tokens live in `src/styles.css` (Tailwind v4 `@theme`). Dark only; light mod
 | `graphite` | `#16191E` | Raised (hover on carbon) |
 | `line` | `#1B1F25` | 1 px hairlines between rows and regions |
 | `rule` | `#23272E` | Stronger hairline: command line, timeline rails |
-| `edge` | `#3A414C` | Outlines of objects and secondary buttons |
+| `edge` | `#5F6773` | Outlines of objects, secondary buttons and input underlines (3.55:1 on Void, ≥ 3:1 non-text) |
 | `bone` | `#F2F3F5` | Text and the one primary button (Void text) |
 | `soft` | `#C9CDD4` | Body text on carbon |
 | `steel` | `#8A919C` | Secondary text (6.6:1 on Void) |
-| `dim` | `#5E6570` | Tick labels only, never content |
+| `dim` | `#7C838E` | Quiet labels (counts, "Saved", placeholders); 5.3:1 on Void, AA for text |
 | `signal` | `#38BDF8` | Nodes, focus, live state |
 | `amber` | `#F5A524` | Deadlines, blockers, warnings |
 | `verified` | `#34D399` | Done, synced, healthy |
@@ -57,6 +57,8 @@ flowchart TB
 - **Canvas:** the interactive infinite canvas on the board, with "What agents read" (areas, elements, flows, frames, votes and the Mermaid source) beside it. Details: [canvas.md](canvas.md).
 - **Calendar:** read-only day view of the time blocks with previous/next day.
 - **Agents** (⌘K → "agents", or "Connect an agent" on Today): MCP endpoints, token, tools and index counts.
+- **Settings** (last text item of the top bar, ⌘,): tabs Conventions · Agents · Sync · Import · Calendar · Vault health. When a vault has no confirmed conventions yet, one amber text token in the top bar says what a scan found ("1 client and 91 open checkboxes found · review"). Details: [conventions.md](conventions.md).
+- **Quick switcher** (⌘O / ⌘P) and **history** (⌘[ / ⌘]); the Knowledge page tree is a collapsible folder tree with rename and delete. Details: [conventions.md](conventions.md#navigation).
 
 ### Command: sentence → plan → Run → Undo
 
@@ -86,7 +88,10 @@ What the planner understands today:
 | Input | Result |
 | --- | --- |
 | `Draft offer for Acme fri 2h p1 #sales` | Create task: client (known name, first word after `for`/`@`, else the current scope), due date (`today`, `tomorrow`, weekdays, `next fri`, `next week`, `in 3 days`, `3 Dec`, `2.1.`, `2026-12-24`), duration (`90m`, `1.5h`), priority (`p1`/`!high` = 90, `p2` = 70, `p3` = 40), tags. Warns about past dates, duplicate titles and unknown clients. |
-| `done webhook`, `start deploy eu`, `move #142 to review` | Status change on the best-matching open task (title words, issue number). Shows what it unblocks or that it is still blocked. |
+| `Angebot für Acme bis Freitag erstellen, 2 Stunden, hohe Priorität`, `Erinnere mich morgen um 10 Uhr an den Rückruf` | German capture (dates, times, durations, priorities, `für/bei/an` client). |
+| `Sicherheitsregeln` (a page title), `dark mode` (unknown words) | Never a task: opens or searches, with "Create a task instead" as an explicit action. A task needs `+`/`task`/`Aufgabe`/`remind me`, a date or a known client. |
+| `settings`, `sync`, `conventions`, `undo`, `back`, `help` | Settings tabs, Undo, history, quick switcher |
+| `done webhook`, `erledigt webhook`, `start deploy eu`, `move #142 to review` | Status change on the best-matching open task (title words, issue number). Shows what it unblocks or that it is still blocked. |
 | `work`, `go to calendar`, `agents` | Navigation |
 | `open rfp review`, `find webhook`, `What is blocking the pilot?` | Hybrid search, ↑↓ and ⏎ to open |
 | `open vault`, `demo`, `import obsidian`, `import onenote`, `rescan` | Vault actions |
@@ -111,7 +116,9 @@ npm run dev                               # then open http://localhost:1420/prev
 
 ## Watch out for
 
-- **The planner is rule-based and English-only.** It runs in the UI for now; Phase 3 moves NLP quick-capture into Rust (shared with agents and the Quick-Capture window) behind the same `Step` shape. It does not call a language model.
+- **The planner is rule-based (English and German).** The same rules run in Rust for the Quick-Capture window and agents (`core/capture.rs`, shared cases in `src-tauri/tests/capture-cases.json`). It does not call a language model. Conflict notes check open tasks and the day's time blocks; they are not a calendar solver.
+- **Tab order in WebKit**: `useTabFocus` gives every button and link without an explicit tabindex `tabindex="0"`, because the macOS webview skips them otherwise.
+- **Layout**: Work hides its object tree below 1280 px and drops the Type and Points columns of the Outline when the column is narrower than 860 px (container query); Knowledge shows the links rail from 1280 px; the canvas "What agents read" column can be closed ("Agents view", closed by default below 1440 px).
 - **Undo lives in memory** and is lost when the app quits. Status undo restores the previous status; create undo moves the file to `.unboundslate/trash/`, which is never emptied automatically.
 - **Time blocks are read-only.** Writing blocks (drag and drop, Google Calendar) is Phase 5. "Free time" assumes a 09:00–17:00 day (`DAY_START`/`DAY_END` in `Today.tsx`).
 - **Canvas is a rendering** of the topology, not an editor. The interactive canvas is Phase 4.

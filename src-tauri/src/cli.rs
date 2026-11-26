@@ -24,6 +24,8 @@ OPTIONS:
     --read-only        Hide and refuse every write tool (write_note, edit_canvas, ...)
     --no-watch         Do not watch the vault for external changes
     --demo             Write the demo workspace into the vault folder first
+    --scope <GLOB>     Only allow writes to matching vault paths, e.g. clients/acme/** (repeatable;
+                       default: $UNBOUNDSLATE_SCOPE, globs separated by ;)
     -h, --help         Show this help
 ";
 
@@ -37,6 +39,8 @@ pub struct McpOptions {
     pub read_only: bool,
     pub no_watch: bool,
     pub demo: bool,
+    // --- agent tooling ---
+    pub scope: Vec<String>,
 }
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<McpOptions, String> {
@@ -52,6 +56,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<McpOptions, 
             "--read-only" => o.read_only = true,
             "--no-watch" => o.no_watch = true,
             "--demo" => o.demo = true,
+            "--scope" => o.scope.push(it.next().ok_or("--scope needs a folder or glob")?),
             "-h" | "--help" => return Err(USAGE.to_string()),
             "mcp" => {}
             other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
@@ -131,7 +136,16 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
     } else {
         VaultWatcher::start(vault.clone()).map_err(|e| tracing::warn!("watcher disabled: {e}")).ok()
     };
-    let server = McpServer::new(vault, opts.read_only);
+    // --- agent tooling --- agent settings (capture of external edits, canvas writes) and the write scope
+    mcp::scopes::apply(&mcp::scopes::load());
+    let mut scope = opts.scope.clone();
+    if scope.is_empty() {
+        if let Ok(env) = std::env::var("UNBOUNDSLATE_SCOPE") {
+            scope = env.split(';').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
+        }
+    }
+    let scope = (!scope.is_empty()).then(|| crate::core::review::Scope { name: "--scope".into(), write: scope });
+    let server = McpServer::new(vault, opts.read_only).with_scope(scope);
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(r) => r,
         Err(e) => {
@@ -528,4 +542,80 @@ pub fn run_check(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+// --- conventions/ux ---
+pub const CONVENTIONS_USAGE: &str = "\
+UnboundSlate vault conventions
+
+USAGE:
+    unboundslate conventions --vault <PATH> [--apply] [--json]
+
+Scans the vault (frontmatter keys, types, statuses, folders, file names,
+open checkboxes) and prints the proposed conventions with the evidence.
+--apply writes .unboundslate/conventions.json and re-indexes the notes;
+the notes themselves are never changed.
+";
+
+/// `unboundslate conventions --vault <path> [--apply] [--json]`
+pub fn run_conventions(args: impl IntoIterator<Item = String>) -> i32 {
+    let (mut vault, mut apply, mut json) = (None::<PathBuf>, false, false);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "conventions" => {}
+            "--vault" => vault = it.next().map(PathBuf::from),
+            "--apply" => apply = true,
+            "--json" => json = true,
+            _ => {
+                eprintln!("{CONVENTIONS_USAGE}");
+                return if a == "-h" || a == "--help" { 0 } else { 2 };
+            }
+        }
+    }
+    let Some(path) = vault else {
+        eprintln!("{CONVENTIONS_USAGE}");
+        return 2;
+    };
+    let v = match Vault::open(&path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("cannot open vault {}: {e}", path.display());
+            return 1;
+        }
+    };
+    if let Err(e) = v.full_scan() {
+        eprintln!("scan failed: {e}");
+        return 1;
+    }
+    let p = match v.detect_conventions() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default());
+    } else {
+        for e in &p.evidence {
+            println!("- {}", e.text);
+        }
+        println!(
+            "clients: {} -> {} · notes with a client: {} -> {} · checkbox tasks: {}",
+            p.effect.clients_before.len(),
+            p.effect.clients_after.len(),
+            p.effect.notes_with_client_before,
+            p.effect.notes_with_client_after,
+            p.effect.checkbox_tasks
+        );
+    }
+    if apply {
+        if let Err(e) = v.save_conventions(p.proposed) {
+            eprintln!("{e}");
+            return 1;
+        }
+        eprintln!("wrote {}", path.join(".unboundslate/conventions.json").display());
+    }
+    0
 }

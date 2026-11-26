@@ -60,17 +60,28 @@ function blocksFor(date: string) {
 
 // Agent activity and the semantic model (Agents screen).
 const agentLog: Any[] = [
+  { id: "act-4", at: "2026-11-25T09:40:12", tool: "external_edit", agent: "External edit during claude-code session", summary: "External edit: modified clients/acme-corp/architecture-workshop.md", files: [{ path: "clients/acme-corp/architecture-workshop.md", change: "modified", changed_since: false }], undone_at: null, undoable: true, external: true, approximate: false, reviewed_at: null },
   { id: "act-3", at: "2026-11-25T09:32:10", tool: "annotate_pdf", agent: "claude-code", summary: "Highlighted “Inventory updates are polled every 5 minutes from the ERP.” on page 2 of acme-rfp.pdf", files: [{ path: "assets/acme-rfp.pdf.annotations.json", change: "modified", changed_since: false }, { path: "clients/acme-corp/rfp-review.md", change: "modified", changed_since: false }], undone_at: null, undoable: true },
   { id: "act-2", at: "2026-11-25T09:30:44", tool: "edit_canvas", agent: "claude-code", summary: "Edited board “Architecture Workshop”: 3 added, 2 connected", files: [{ path: "clients/acme-corp/architecture-workshop.canvas.json", change: "modified", changed_since: true }], undone_at: null, undoable: false },
   { id: "act-1", at: "2026-11-25T09:28:02", tool: "write_note", agent: "cursor", summary: "Created note “SSO decision”", files: [{ path: "clients/acme-corp/sso-decision.md", change: "created", changed_since: false }], undone_at: null, undoable: true },
   { id: "act-0", at: "2026-11-24T17:05:19", tool: "upsert_task", agent: "n8n", summary: "Updated task “Deploy EU cluster”", files: [{ path: "clients/acme-corp/tasks/deploy-eu-cluster.md", change: "modified", changed_since: false }], undone_at: "2026-11-24T17:20:00", undoable: false },
 ];
+const agentSettings: Any = {
+  tokens: [{ name: "Acme agent", token: "us_previewacme", write: ["clients/acme-corp/**"], read_only: false, created: "2026-11-24T10:00:00" }],
+  obsidian_canvas_writes: false,
+  external_capture: "session",
+};
 const semantic: Any = { available: true, installed: params.get("semantic") === "on", active: params.get("semantic") === "on", busy: false, model: "embeddinggemma-300m-q", download_mb: 330, embedded: 640, total: 640, error: null };
 
 // Vault files: only the sample PDF exists in the preview.
 const pastedAssets = new Map<string, string>();
 const previewFolds = new Map<string, string[]>();
 (globalThis as Any).__US_ASSET_URL__ = (path: string) => (path.endsWith(".pdf") ? samplePdf : pastedAssets.get(path) ?? `/${path}`);
+// --- data safety --- headless tests: another program changes a note on "disk".
+(globalThis as Any).__US_EXTERNAL_EDIT__ = (path: string, raw: string) => {
+  const n = nodes().find((x) => x.path === path);
+  if (n) fx.docs[n.id].raw = raw;
+};
 
 const nodes_canvas = () => nodes().find((n) => n.kind === "canvas")!;
 const bodyOf = (n: Any) => String(fx.docs[n.id]?.context.body ?? "");
@@ -182,6 +193,20 @@ mockIPC((cmd, args) => {
       const input = a.input as Any;
       const all = fx.priorities.flatMap((g: Any) => g.tasks);
       const hit = input.id && all.find((t: Any) => t.task.id === input.id);
+      // --- conventions/ux --- work items follow (checkbox ticks show on Work too)
+      for (const w of (fx.work as Any[]).filter((w) => w.task.id === input.id)) {
+        Object.assign(w.task, Object.fromEntries(Object.entries(input).filter(([k, v]) => k !== "id" && v !== undefined)));
+        if (input.status) w.done = ["done", "closed", "cancelled"].includes(input.status);
+      }
+      if (input.id && String(input.id).startsWith("cb:")) {
+        for (const g of fx.priorities as Any[]) g.tasks = g.tasks.filter((t: Any) => !(t.task.id === input.id && input.status === "done"));
+        const w = (fx.work as Any[]).find((x) => x.task.id === input.id);
+        if (w && input.status !== "done" && !fx.priorities.some((g: Any) => g.tasks.some((t: Any) => t.task.id === input.id))) {
+          const g = fx.priorities.find((x: Any) => lower(x.client) === lower(w.task.client ?? "(no client)"));
+          g?.tasks.push({ task: w.task, effective_score: w.effective_score, breakdown: w.breakdown, blocked_by: [], days_until_due: w.days_until_due, checkbox: w.checkbox });
+        }
+        return w?.task ?? null;
+      }
       if (hit) {
         Object.assign(hit.task, Object.fromEntries(Object.entries(input).filter(([k, v]) => k !== "id" && v !== undefined)));
         return hit.task;
@@ -292,6 +317,47 @@ mockIPC((cmd, args) => {
       return resolve(a.template ?? a.reference) ?? null;
     case "agent_activity":
       return agentLog;
+    // --- agent tooling --- review inbox
+    case "review_actions": {
+      const f = a.filter ?? {};
+      return agentLog.filter(
+        (x) =>
+          (!f.agent || String(x.agent ?? "").toLowerCase().includes(String(f.agent).toLowerCase())) &&
+          (!f.tool || x.tool === f.tool) &&
+          (!f.path || x.files.some((file: Any) => file.path.toLowerCase().includes(String(f.path).toLowerCase().replace(/\*+/g, "")))) &&
+          (!f.state || f.state === "all" || (f.state === "unreviewed" ? !x.undone_at && !x.reviewed_at : f.state === "reviewed" ? !!x.reviewed_at : !!x.undone_at)),
+      );
+    }
+    case "agent_action_diff": {
+      const act = agentLog.find((x) => x.id === a.id);
+      if (!act) throw `agent action \`${a.id}\` not found`;
+      return act.files.map((file: Any) => {
+        const before = file.change === "created" ? null : `# ${file.path.split("/").pop()}\n\nFrankfurt region, two zones.\nOwner: Dana\n`;
+        const after = file.change === "removed" ? null : `# ${file.path.split("/").pop()}\n\nFrankfurt region, three zones.\nOwner: Dana\nReviewed by the security team.\n`;
+        const diff = before === null ? after!.split("\n").filter(Boolean).map((l) => `+ ${l}`).join("\n") : "  # " + file.path.split("/").pop() + "\n  \n- Frankfurt region, two zones.\n+ Frankfurt region, three zones.\n  Owner: Dana\n+ Reviewed by the security team.\n";
+        return { path: file.path, change: file.change, before, after, diff, changed_since: file.changed_since, approximate: !!act.approximate };
+      });
+    }
+    case "mark_reviewed": {
+      for (const id of a.ids) {
+        const act = agentLog.find((x) => x.id === id);
+        if (act) act.reviewed_at = a.reviewed === false ? null : "2026-11-25T09:45:00";
+      }
+      return agentLog.filter((x) => a.ids.includes(x.id));
+    }
+    case "agent_settings":
+      return agentSettings;
+    case "save_agent_settings":
+      Object.assign(agentSettings, { obsidian_canvas_writes: a.obsidianCanvasWrites, external_capture: a.externalCapture });
+      return agentSettings;
+    case "create_agent_token": {
+      const t = { name: a.name || "Scoped agent", token: `us_preview${agentSettings.tokens.length}`, write: a.write, read_only: a.readOnly, created: "2026-11-25T09:50:00" };
+      agentSettings.tokens.push(t);
+      return t;
+    }
+    case "delete_agent_token":
+      agentSettings.tokens = agentSettings.tokens.filter((t: Any) => t.token !== a.token);
+      return true;
     case "undo_agent_action": {
       const act = agentLog.find((x) => x.id === a.id);
       if (!act) throw `agent action \`${a.id}\` not found`;
@@ -315,13 +381,37 @@ mockIPC((cmd, args) => {
     }
     case "import_asset":
       throw "Choosing files needs the desktop app";
-    case "trash_node":
+    case "trash_node": {
+      // --- conventions/ux --- the page leaves the tree until Undo
+      const i = nodes().findIndex((x) => x.path === a.path);
+      if (i >= 0) (fx.trashed ??= {})[a.path] = nodes().splice(i, 1)[0];
       return ".unboundslate/trash/preview";
+    }
+    case "restore_node": {
+      const n = fx.trashed?.[a.path];
+      if (n) nodes().push(n);
+      return n?.id ?? null;
+    }
+    case "create_note": {
+      const dir = a.folder ? `${String(a.folder).replace(/\/+$/, "")}/` : "";
+      const id = `note-${Date.now()}`;
+      const n = { id, path: `${dir}${a.title}.md`, kind: "markdown", title: a.title, node_type: "note", client: null, project: null, status: null, priority_score: null, due_date: null, duration_minutes: null, gcal_event_id: null, github_issue_url: null, tags: [] };
+      nodes().push(n);
+      fx.docs[id] = { context: { node: n, frontmatter: {}, body: `# ${a.title}\n`, outgoing: [], backlinks: [], transclusions: [], unlinked_mentions: [], related: [], open_blockers: [] }, raw: `# ${a.title}\n` };
+      return n;
+    }
     case "save_node_raw": {
+      // --- data safety --- like the backend: never overwrite a change made since `base`.
       const n = nodes().find((x) => x.path === a.path);
+      const onDisk = n ? fx.docs[n.id].raw : null;
+      if (n && a.base != null && onDisk != null && onDisk !== a.base && onDisk !== a.raw) {
+        const copy = String(a.path).replace(/\.md$/, " (conflict editor preview).md");
+        (globalThis as Any).__US_CONFLICT_COPY__ = { path: copy, raw: a.raw };
+        return { id: n.id, raw: onDisk, merged: false, conflict_copy: copy };
+      }
       if (n) fx.docs[n.id].raw = a.raw;
       (globalThis as Any).__US_LAST_SAVE__ = a.raw;
-      return n?.id ?? "ok";
+      return { id: n?.id ?? "ok", raw: a.raw, merged: false };
     }
     // --- canvas (Mural) ---
     case "get_display_name":
@@ -474,6 +564,37 @@ mockIPC((cmd, args) => {
         .replace(/^\s*# .*\{\{title\}\}.*\n+/, "")
         .replace(/\{\{(\w+)\}\}/g, (_: string, k: string) => values[k] ?? "")
         .trimEnd() + "\n";
+    }
+    // --- conventions/ux ---
+    case "get_conventions": {
+      const off = params.get("conventions") === "off";
+      const c = fx.conventions ?? fx.conventionsProposal?.current ?? null;
+      return { conventions: off ? fx.conventionsProposal?.current ?? c : c, exists: !off && !!fx.conventions };
+    }
+    case "detect_conventions": {
+      const p = fx.conventionsProposal;
+      if (!p) throw "The preview fixtures have no conventions scan; regenerate them with scripts/gen-fixtures.mjs";
+      return params.get("conventions") === "off" ? { ...p, exists: false } : { ...p, exists: !!fx.conventions, current: fx.conventions ?? p.current };
+    }
+    case "save_conventions":
+      fx.conventions = a.conventions;
+      return { conventions: a.conventions, exists: true };
+    case "set_checkbox": {
+      const w = (fx.work as Any[]).find((x) => x.task.id === a.id);
+      if (!w) throw `\`${a.id}\` is not a checkbox task`;
+      w.done = !!a.done;
+      w.task.status = a.done ? "done" : "todo";
+      return { id: a.id, path: w.task.path, done: !!a.done, changed: true, line_before: "", line_after: "" };
+    }
+    case "rename_note": {
+      const n = resolve(a.reference);
+      if (!n) throw `not found: ${a.reference}`;
+      const from = n.path;
+      const dir = from.includes("/") ? from.slice(0, from.lastIndexOf("/") + 1) : "";
+      n.path = `${dir}${String(a.title).replace(/[/\\:*?"<>|#^[\]]/g, " ").trim()}.md`;
+      n.title = a.title;
+      if (fx.docs[n.id]) fx.docs[n.id].context.node = n;
+      return { node: n, from, to: n.path, updated: [] };
     }
     // --- work (Trello/Jira) ---
     default:

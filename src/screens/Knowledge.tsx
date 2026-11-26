@@ -11,6 +11,7 @@ import { Empty, PrimaryButton, Tabs, TextAction } from "../components/ui";
 import { DatabaseView } from "../database/DatabaseView";
 import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
+import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -26,7 +27,7 @@ const GraphView = lazy(() => import("../graph/GraphView").then((m) => ({ default
 type View = "pages" | "notebooks" | "graph";
 
 export function Knowledge() {
-  const { nodes, doc, openDoc } = useSlate();
+  const { nodes, doc, openDoc, recent } = useSlate();
   const docs = useMemo(() => nodes.filter((n) => n.kind !== "canvas" && !TASK_TYPES.includes(n.node_type)), [nodes]);
   const [view, setView] = useState<View>(() => (localStorage.getItem("us-knowledge-view") as View | null) ?? "pages");
   const switchView = (v: View) => {
@@ -36,16 +37,30 @@ export function Knowledge() {
 
   useEffect(() => {
     if (doc || !docs.length) return;
-    const first = docs.find((n) => n.title.startsWith("Welcome")) ?? docs[0];
+    // --- conventions/ux --- the last page, else the vault's dashboard, else the first page
+    const byId = new Map(docs.map((n) => [n.id, n]));
+    const first =
+      recent.map((id) => byId.get(id)).find(Boolean) ??
+      docs.find((n) => n.node_type === "dashboard" && !n.path.includes("/")) ??
+      docs.find((n) => /^(00 )?dashboard$|^home$|^start$|^index$/i.test(n.title) && !n.path.includes("/")) ??
+      docs.find((n) => n.title.startsWith("Welcome")) ??
+      docs[0];
     void openDoc(first.id);
-  }, [doc, docs, openDoc]);
+  }, [doc, docs, openDoc, recent]);
 
   const current = doc?.context.node.id;
   const [wide, setWide] = useState(false);
   const isDb = doc?.context.node.node_type === "database" || wide;
 
   return (
-    <div className={`grid min-h-0 flex-1 ${view === "graph" || isDb ? "grid-cols-[264px_minmax(0,1fr)]" : "grid-cols-[264px_minmax(0,1fr)_320px]"}`}>
+    // --- conventions/ux --- the links rail only from 1280 px, so the page keeps its width
+    <div
+      className={`grid min-h-0 flex-1 ${
+        view === "graph" || isDb
+          ? "grid-cols-[240px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)]"
+          : "grid-cols-[240px_minmax(0,1fr)] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]"
+      }`}
+    >
       <Tree docs={docs} view={view} onView={switchView} />
       {view === "graph" ? (
         <Suspense fallback={null}>
@@ -62,7 +77,11 @@ export function Knowledge() {
       ) : (
         <>
           {doc ? <Document key={doc.context.node.id} onWide={setWide} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
-          {!isDb && <Links />}
+          {!isDb && (
+            <div className="hidden min-h-0 min-[1280px]:flex min-[1280px]:flex-col">
+              <Links />
+            </div>
+          )}
         </>
       )}
     </div>
@@ -70,7 +89,7 @@ export function Knowledge() {
 }
 
 function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView: (v: View) => void }) {
-  const { doc, openDoc, scope, refresh, setError } = useSlate();
+  const { openDoc, scope, refresh, setError } = useSlate();
   const [naming, setNaming] = useState<string | null>(null);
   const [kind, setKind] = useState<"database" | "page" | { template: string }>("page");
   const [templates, setTemplates] = useState<NodeSummary[] | null>(null);
@@ -88,17 +107,8 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
       setError(errorMessage(e));
     }
   };
-  const groups = useMemo(() => {
-    const m = new Map<string, NodeSummary[]>();
-    for (const n of docs) {
-      const f = folderOf(n.path);
-      m.set(f, [...(m.get(f) ?? []), n]);
-    }
-    return [...m.entries()].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
-  }, [docs]);
-  const current = doc?.context.node.id;
   return (
-    <nav aria-label="Documents" className="flex flex-col overflow-y-auto border-r border-line py-8 pr-6 pl-12">
+    <nav aria-label="Documents" className="flex min-h-0 flex-col border-r border-line py-8 pr-5 pl-8 min-[1440px]:pl-12">
       <div role="tablist" aria-label="Knowledge view" className="mb-6 flex gap-5">
         {(["pages", "notebooks", "graph"] as const).map((v) => (
           <button
@@ -113,42 +123,15 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
         ))}
       </div>
       {view === "notebooks" ? (
-        <Notebooks docs={docs} />
-      ) : (
-      groups.map(([folder, items], i) => (
-        <div key={folder || "root"} className={`flex flex-col ${i ? "pt-4" : ""}`}>
-          {folder && <span className="py-1 text-steel">{folder.split("/").pop()}</span>}
-          {items
-            .sort((a, b) => a.title.localeCompare(b.title))
-            .map((n) => (
-              <button
-                key={n.id}
-                onClick={() => void openDoc(n.id)}
-                aria-current={n.id === current ? "page" : undefined}
-                className={`truncate py-1 text-left transition-colors duration-150 hover:text-bone ${folder ? "pl-3.5" : ""} ${
-                  n.id === current ? (view === "graph" ? "text-signal" : "text-bone") : "text-steel"
-                }`}
-                title={n.path}
-              >
-                {cleanTitle(n.title)}
-                {n.kind === "asset" && <span className="ml-2 font-mono text-[11px] text-dim">{n.node_type}</span>}
-              </button>
-            ))}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <Notebooks docs={docs} />
         </div>
-      ))
+      ) : (
+        <PageTree docs={docs} />
       )}
-      <div className="mt-6 border-t border-line pt-3">
+      <div className="mt-4 shrink-0 border-t border-line pt-3">
         {naming === null ? (
-          <span className="flex flex-col items-start gap-1">
-            <TextAction
-              muted
-              onClick={() => {
-                setKind("page");
-                setNaming("");
-              }}
-            >
-              New page
-            </TextAction>
+          <span className="flex flex-wrap items-start gap-x-5 gap-y-1 text-[13px]">
             <TextAction
               muted
               onClick={() => {
@@ -175,7 +158,7 @@ function Tree({ docs, view, onView }: { docs: NodeSummary[]; view: View; onView:
                 {t.title}
               </TextAction>
             ))}
-            {templates?.length === 0 && <span className="pl-3.5 text-[13px] text-dim">No templates. A note with type: template is one.</span>}
+            {templates?.length === 0 && <span className="pl-3.5 text-[13px] text-steel">No templates. A note with type: template is one.</span>}
           </span>
         ) : (
           <input
@@ -396,13 +379,17 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
     return () => onWide(false);
   }, [mode, onWide]);
   const [draft, setDraft] = useState(doc?.raw ?? "");
+  /** --- data safety --- the text the source draft started from. */
+  const [draftBase, setDraftBase] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [allNodes, setAllNodes] = useState<NodeSummary[]>(nodes);
 
   useEffect(() => {
-    if (!dirty) setDraft(doc?.raw ?? "");
+    if (dirty) return;
+    setDraft(doc?.raw ?? "");
+    setDraftBase(doc?.raw ?? "");
   }, [doc?.raw, dirty]);
 
   // Link autocomplete spans the whole vault, not only the current client scope.
@@ -425,9 +412,12 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   async function saveSource() {
     setSaving(true);
     try {
-      await api.saveNodeRaw(node.path, draft);
+      const r = await api.saveNodeRaw(node.path, draft, draftBase);
+      setDraft(r.raw);
+      setDraftBase(r.raw);
       setDirty(false);
-      notify(`Saved ${node.path}`);
+      if (r.conflict_copy) conflictNotice(r.conflict_copy);
+      else notify(r.merged ? `Saved ${node.path} (merged with a change made meanwhile)` : `Saved ${node.path}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -446,9 +436,17 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
     }
   }
 
-  async function saveFromEditor(raw: string) {
+  // --- data safety ---
+  function conflictNotice(copy: string) {
+    setError(`${cleanTitle(node.title)} was changed elsewhere at the same place you edited. The version on disk is shown; yours is saved as ${copy}.`);
+    void refresh();
+  }
+
+  async function saveFromEditor(raw: string, base: string) {
     try {
-      await api.saveNodeRaw(node.path, raw);
+      const r = await api.saveNodeRaw(node.path, raw, base);
+      if (r.conflict_copy) conflictNotice(r.conflict_copy);
+      return r;
     } catch (e) {
       setError(errorMessage(e));
       throw e;
@@ -464,6 +462,12 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{meta.join(" · ")}</span>
+            {/* --- data safety --- */}
+            {context.secrets_warning && (
+              <span role="note" className="text-amber text-[13px]" data-testid="secrets-warning">
+                {context.secrets_warning}
+              </span>
+            )}
             {!titleInBody && <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>}
           </div>
           {mode === "source" ? (

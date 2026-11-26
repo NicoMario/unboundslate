@@ -21,12 +21,14 @@
   /* Lines */
   --color-line: #1b1f25; /* hairline between rows and regions */
   --color-rule: #23272e; /* stronger hairline: command line, timeline rails */
-  --color-edge: #3a414c; /* outlines of objects and secondary buttons */
+  /* --- conventions/ux --- edge meets WCAG 1.4.11 (3:1 non-text): 3.55:1 on Void, 3.08:1 on Graphite */
+  --color-edge: #5f6773; /* outlines of objects, secondary buttons, input underlines */
   /* Text */
   --color-bone: #f2f3f5; /* primary text and the one primary button */
   --color-soft: #c9cdd4; /* body text on carbon */
   --color-steel: #8a919c; /* secondary text */
-  --color-dim: #5e6570; /* tick labels only, never for content */
+  /* --- conventions/ux --- dim meets WCAG AA for text: 5.31:1 on Void, 4.61:1 on Graphite */
+  --color-dim: #7c838e; /* quiet labels (tick labels, counts, "Saved"); readable, below Steel */
   /* Accents */
   --color-signal: #38bdf8; /* nodes, focus, live */
   --color-amber: #f5a524; /* deadlines, blockers, highlights */
@@ -81,6 +83,18 @@ button {
   outline: 1px solid var(--color-signal);
   outline-offset: 2px;
 }
+/* --- conventions/ux --- input underlines use Edge (3:1), not the decorative Rule/Line
+ * hairlines; focus:border-signal still wins (higher specificity, same layer). */
+@layer utilities {
+  input.border-rule,
+  textarea.border-rule,
+  select.border-rule,
+  input.border-line,
+  textarea.border-line {
+    border-color: var(--color-edge);
+  }
+}
+
 /* Underlined inputs show focus on their own line instead of a ring. */
 .focus-line:focus-visible {
   outline: none;

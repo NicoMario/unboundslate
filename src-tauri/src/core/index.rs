@@ -434,16 +434,16 @@ fn register_sqlite_vec() {
     });
 }
 
-const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
+pub(crate) const SUMMARY_COLS: &str = "id, path, kind, title, node_type, client, project, status, priority_score, \
      due_date, duration_minutes, gcal_event_id, github_issue_url, tags, display_title, display_dups";
 /// --- fidelity --- Number of columns in [`SUMMARY_COLS`]; extra selected columns follow.
-const SUMMARY_N: usize = 16;
+pub(crate) const SUMMARY_N: usize = 16; // --- agent tooling --- pub(crate) for mcp/agent_tools.rs
 
 fn summary_cols(alias: &str) -> String {
     SUMMARY_COLS.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
 }
 
-fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
+pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     let tags: String = row.get(13)?;
     // --- fidelity --- display title and a folder hint for identical titles
     let path: String = row.get(1)?;
@@ -659,6 +659,9 @@ impl Index {
             }
             conn = Connection::open(path)?;
         }
+        // --- data safety --- a second process (app + headless MCP) on the same
+        // index waits for the other's write instead of failing with "database is locked".
+        conn.busy_timeout(std::time::Duration::from_secs(60))?;
         conn.pragma_update(None, "page_size", 16384)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -669,6 +672,7 @@ impl Index {
                 path,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
             )?;
+            r.busy_timeout(std::time::Duration::from_secs(60))?;
             r.pragma_update(None, "mmap_size", 268_435_456i64)?;
             register_slate_key(&r)?;
             r.set_prepared_statement_cache_capacity(64);
@@ -732,7 +736,7 @@ impl Index {
     }
 
     /// A connection for reading (see [`ReadGuard`]).
-    fn read(&self) -> ReadGuard<'_> {
+    fn reader(&self) -> ReadGuard<'_> {
         self.read_with(None)
     }
 
@@ -758,14 +762,25 @@ impl Index {
         }
     }
 
+    // --- agent tooling ---
+    /// Run a read-only query against the index (agent tools in `mcp/agent_tools.rs`
+    /// build their own listing, checkbox and OR-search SQL on top of this).
+    /// --- performance --- runs on the read pool.
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> CoreResult<T> {
+        Ok(f(&self.reader())?)
+    }
+    // --- end agent tooling ---
+
     /// Run `f` atomically on the writer (a savepoint, so it nests inside a scan batch).
     fn write_tx<R>(&self, f: impl FnOnce(&Connection) -> CoreResult<R>) -> CoreResult<R> {
         let conn = self.write();
         let outer = conn.is_autocommit();
-        conn.execute_batch("SAVEPOINT w")?;
+        // --- data safety --- a top-level write takes the write lock up front
+        // (IMMEDIATE), so another process's write makes it wait, not fail.
+        conn.execute_batch(if outer { "BEGIN IMMEDIATE; SAVEPOINT w" } else { "SAVEPOINT w" })?;
         match f(&conn) {
             Ok(r) => {
-                conn.execute_batch("RELEASE w")?;
+                conn.execute_batch(if outer { "RELEASE w; COMMIT" } else { "RELEASE w" })?;
                 drop(conn);
                 if outer {
                     self.after_commit();
@@ -773,7 +788,7 @@ impl Index {
                 Ok(r)
             }
             Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK TO w; RELEASE w");
+                let _ = conn.execute_batch(if outer { "ROLLBACK" } else { "ROLLBACK TO w; RELEASE w" });
                 Err(e)
             }
         }
@@ -962,7 +977,7 @@ impl Index {
     pub fn embed_pending(&self, batch: usize) -> CoreResult<usize> {
         let e = self.embedder();
         let rows: Vec<(i64, String, i64, String, String)> = {
-            let conn = self.read();
+            let conn = self.reader();
             let mut stmt = conn.prepare_cached(
                 "SELECT c.rowid, c.node_id, c.ord, c.text, n.title FROM chunks c JOIN nodes n ON n.id = c.node_id \
                  WHERE c.model != ?1 LIMIT ?2",
@@ -999,7 +1014,7 @@ impl Index {
 
     pub fn embedding_status(&self) -> CoreResult<EmbeddingStatus> {
         let e = self.embedder();
-        let conn = self.read();
+        let conn = self.reader();
         // Both counts use the `chunks_model` index instead of reading every passage.
         let embedded: u32 = conn.query_row("SELECT COUNT(*) FROM chunks WHERE model = ?1", [e.name()], |r| r.get(0))?;
         let total: u32 = conn.query_row("SELECT COUNT(*) FROM chunks INDEXED BY chunks_model", [], |r| r.get(0))?;
@@ -1009,7 +1024,7 @@ impl Index {
     /// Content hash currently stored for a path (to skip unchanged files).
     pub fn hash_for_path(&self, path: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .read()
+            .reader()
             .prepare_cached("SELECT content_hash FROM nodes WHERE path = ?1")?
             .query_row([path], |r| r.get(0))
             .optional()?)
@@ -1017,7 +1032,7 @@ impl Index {
 
     // --- performance --- warm start: stored hash, mtime and size of every file.
     pub fn file_states(&self) -> CoreResult<HashMap<String, FileState>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT path, content_hash, file_mtime, file_size FROM nodes")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, FileState { hash: r.get(1)?, mtime: r.get(2)?, size: r.get(3)? })))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1032,7 +1047,7 @@ impl Index {
     }
 
     pub fn all_paths(&self) -> CoreResult<Vec<String>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT path FROM nodes UNION SELECT asset_path FROM annotation_layers")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1130,14 +1145,14 @@ impl Index {
     /// Everything that could not be read as-is: unreadable frontmatter,
     /// non-UTF-8 text, skipped symlinks and special files.
     pub fn problems(&self) -> CoreResult<Vec<IndexProblem>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT path, kind, message FROM index_problems ORDER BY path, kind, rowid")?;
         let rows = stmt.query_map([], |r| Ok(IndexProblem { path: r.get(0)?, kind: r.get(1)?, message: r.get(2)? }))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn problems_for(&self, path: &str) -> CoreResult<Vec<IndexProblem>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached("SELECT path, kind, message FROM index_problems WHERE path = ?1 ORDER BY kind, rowid")?;
         let rows = stmt.query_map([path], |r| Ok(IndexProblem { path: r.get(0)?, kind: r.get(1)?, message: r.get(2)? }))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1396,7 +1411,7 @@ impl Index {
     }
 
     pub fn annotation_layers(&self, asset_path: Option<&str>) -> CoreResult<Vec<AnnotationLayer>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT layer FROM annotation_layers WHERE (?1 IS NULL OR asset_path = ?1) ORDER BY asset_path",
         )?;
@@ -1645,14 +1660,14 @@ impl Index {
     /// `(rowid, target_id)` of every link, for comparisons.
     #[doc(hidden)]
     pub fn link_targets(&self) -> CoreResult<Vec<(i64, Option<String>)>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT rowid, target_id FROM links ORDER BY rowid")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn get_summary(&self, id: &str) -> CoreResult<Option<NodeSummary>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(&format!("SELECT {SUMMARY_COLS} FROM nodes WHERE id = ?1"))?;
         Ok(stmt.query_row([id], summary_from_row).optional()?)
     }
@@ -1673,7 +1688,7 @@ impl Index {
         // --- performance --- the suffix tier uses the reversed-key index
         let lo = reversed(&format!("/{key}"));
         let hi = format!("{lo}\u{10FFFF}");
-        let conn = self.read();
+        let conn = self.reader();
         for cond in [
             "id = ?1 AND ?2 IS NOT NULL",
             "path = ?1 AND ?2 IS NOT NULL",
@@ -1718,7 +1733,7 @@ impl Index {
         }
         let lo = reversed(&format!("/{key}"));
         let hi = format!("{lo}\u{10FFFF}");
-        let conn = self.read();
+        let conn = self.reader();
         for cond in [
             "id = ?1",
             "key_path = ?2 OR key_path = ?2 || '.canvas.json'",
@@ -1740,7 +1755,7 @@ impl Index {
     }
 
     pub fn get_summary_by_path(&self, path: &str) -> CoreResult<Option<NodeSummary>> {
-        let conn = self.read();
+        let conn = self.reader();
         let found = conn
             .prepare_cached(&format!("SELECT {SUMMARY_COLS} FROM nodes WHERE path = ?1"))?
             .query_row([path], summary_from_row)
@@ -1750,7 +1765,7 @@ impl Index {
 
     pub fn body(&self, id: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .read()
+            .reader()
             .prepare_cached("SELECT body FROM bodies WHERE node_id = ?1")?
             .query_row([id], |r| r.get(0))
             .optional()?)
@@ -1758,7 +1773,7 @@ impl Index {
 
     pub fn frontmatter_json(&self, id: &str) -> CoreResult<Option<serde_json::Value>> {
         let raw: Option<String> = self
-            .read()
+            .reader()
             .prepare_cached("SELECT frontmatter FROM nodes WHERE id = ?1")?
             .query_row([id], |r| r.get(0))
             .optional()?;
@@ -1767,7 +1782,7 @@ impl Index {
 
     /// Every Markdown node with its frontmatter (databases read rows from this).
     pub fn markdown_with_frontmatter(&self) -> CoreResult<Vec<(NodeSummary, serde_json::Value)>> {
-        let conn = self.read();
+        let conn = self.reader();
         let sql = format!("SELECT {SUMMARY_COLS}, frontmatter FROM nodes WHERE kind = 'markdown' ORDER BY path");
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map([], |row| {
@@ -1786,7 +1801,7 @@ impl Index {
 
     /// Checked and total `- [ ]` items per node.
     pub fn checkbox_counts(&self) -> CoreResult<std::collections::HashMap<String, (u32, u32)>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT node_id, SUM(done), COUNT(*) FROM checkboxes GROUP BY node_id")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, u32>(1)?, r.get::<_, u32>(2)?))))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1841,7 +1856,7 @@ impl Index {
              AND (?1 IS NULL OR lower(n.client) = lower(?1)) ORDER BY lower(n.title)",
             summary_cols("n")
         );
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(&sql)?;
         let mut values: Vec<rusqlite::types::Value> =
             vec![client.filter(|c| !c.is_empty()).map_or(rusqlite::types::Value::Null, |c| rusqlite::types::Value::Text(c.into()))];
@@ -1858,7 +1873,7 @@ impl Index {
             "SELECT {} FROM nodes n WHERE {where_sql} ORDER BY n.kind DESC, lower(n.title), n.rowid LIMIT {limit} OFFSET {offset}",
             summary_cols("n")
         );
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), summary_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1867,7 +1882,7 @@ impl Index {
     /// Number of nodes matching a filter (paging in the UI).
     pub fn count(&self, filter: &NodeFilter) -> CoreResult<usize> {
         let (where_sql, args) = Self::filter_sql(filter, "n");
-        let conn = self.read();
+        let conn = self.reader();
         let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM nodes n WHERE {where_sql}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))?;
         Ok(n as usize)
     }
@@ -1941,7 +1956,7 @@ impl Index {
             });
         });
         // Lock order everywhere: database connection first, then the cache.
-        let conn = self.read();
+        let conn = self.reader();
         let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
         if cache.as_ref().is_some_and(|c| c.model == model && !c.needs_compaction()) {
             return Ok(());
@@ -1969,7 +1984,7 @@ impl Index {
         }
         let allowed: Option<HashSet<String>> = if Self::has_filter(filter) {
             let (where_sql, args) = Self::filter_sql(filter, "n");
-            let conn = self.read();
+            let conn = self.reader();
             let mut stmt = conn.prepare_cached(&format!("SELECT n.id FROM nodes n WHERE {where_sql}"))?;
             let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get::<_, String>(0))?;
             Some(rows.collect::<Result<_, _>>()?)
@@ -1992,7 +2007,7 @@ impl Index {
         // Exact re-ranking of the candidate passages.
         let mut best: HashMap<String, (f32, String)> = HashMap::new();
         {
-            let conn = self.read();
+            let conn = self.reader();
             let placeholders = (0..candidates.len()).map(|i| format!("?{}", i + 2)).collect::<Vec<_>>().join(",");
             let mut stmt = conn.prepare(&format!(
                 "SELECT node_id, text, vector FROM chunks WHERE model = ?1 AND rowid IN ({placeholders}) AND vector IS NOT NULL"
@@ -2031,7 +2046,7 @@ impl Index {
     pub fn semantic_exact(&self, query: &str, limit: usize) -> CoreResult<Vec<String>> {
         let e = self.embedder();
         let qv = e.embed_query(query);
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT node_id, vector FROM chunks WHERE model = ?1 AND vector IS NOT NULL")?;
         let mut rows = stmt.query([e.name()])?;
         let mut best: HashMap<String, f32> = HashMap::new();
@@ -2047,6 +2062,15 @@ impl Index {
         let mut v: Vec<(String, f32)> = best.into_iter().filter(|(_, s)| *s > min).collect();
         v.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         Ok(v.into_iter().take(limit).map(|(id, _)| id).collect())
+    }
+
+    // --- performance ---
+    /// Full-text search for notes with *all* words (no OR fallback): for
+    /// callers that run and explain their own fallback (agent `search_nodes`).
+    pub fn search_fulltext_all_words(&self, query: &str, filter: &NodeFilter) -> CoreResult<Vec<NodeSummary>> {
+        let limit = filter.limit.unwrap_or(20).clamp(1, 200);
+        let Some(q) = fts_query(query) else { return Ok(vec![]) };
+        self.fulltext_match(&q, &fts_terms(query), filter, limit)
     }
 
     /// Full-text, semantic or hybrid (reciprocal rank fusion) search.
@@ -2085,7 +2109,7 @@ impl Index {
     }
 
     fn link_refs(&self, sql: &str, id: &str) -> CoreResult<Vec<LinkRef>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(sql)?;
         let rows = stmt.query_map([id], |r| {
             Ok(LinkRef {
@@ -2145,7 +2169,7 @@ impl Index {
 
     pub fn block(&self, node_id: &str, block_id: &str) -> CoreResult<Option<String>> {
         Ok(self
-            .read()
+            .reader()
             .prepare_cached("SELECT text FROM blocks WHERE node_id = ?1 AND block_id = ?2")?
             .query_row([node_id, block_id], |r| r.get(0))
             .optional()?)
@@ -2153,7 +2177,7 @@ impl Index {
 
     pub fn canvas(&self, id: &str) -> CoreResult<Option<(Canvas, Topology)>> {
         let row: Option<(String, String)> = self
-            .read()
+            .reader()
             .prepare_cached("SELECT canvas, topology FROM canvases WHERE node_id = ?1")?
             .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
@@ -2165,7 +2189,7 @@ impl Index {
 
     /// Canvas ids that embed a live card for `node_id` (to refresh their topology).
     pub fn canvases_referencing(&self, node_id: &str) -> CoreResult<Vec<String>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT n.path FROM links l JOIN nodes n ON n.id = l.source_id \
              WHERE l.kind = 'canvas_card' AND l.target_id = ?1",
@@ -2175,7 +2199,7 @@ impl Index {
     }
 
     pub fn title_of(&self, id: &str) -> Option<String> {
-        self.read()
+        self.reader()
             .prepare_cached("SELECT title FROM nodes WHERE id = ?1")
             .ok()?
             .query_row([id], |r| r.get(0))
@@ -2185,7 +2209,7 @@ impl Index {
     }
 
     pub fn clients(&self) -> CoreResult<Vec<ClientInfo>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT n.client, COUNT(*), \
                SUM(CASE WHEN n.node_type IN ('task','story','epic') AND lower(COALESCE(n.status,'')) NOT IN ('done','closed','cancelled','canceled') THEN 1 ELSE 0 END), \
@@ -2208,7 +2232,7 @@ impl Index {
     }
 
     pub fn stats(&self) -> CoreResult<IndexStats> {
-        let conn = self.read();
+        let conn = self.reader();
         let count = |sql: &str| -> CoreResult<u32> { Ok(conn.prepare_cached(sql)?.query_row([], |r| r.get(0))?) };
         Ok(IndexStats {
             nodes: count("SELECT COUNT(*) FROM nodes")?,
@@ -2224,7 +2248,7 @@ impl Index {
 
     /// All link edges between existing nodes (for the knowledge graph).
     pub fn graph_edges(&self) -> CoreResult<Vec<(String, String, String)>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT source_id, target_id, kind FROM links WHERE target_id IS NOT NULL AND target_id != source_id",
         )?;
@@ -2235,7 +2259,7 @@ impl Index {
     /// Raw query for blockers: open nodes that block `id` via `relation:blocks`
     /// (A blocks B) or via B's own `relation:blocked_by`.
     pub fn open_blockers(&self, id: &str) -> CoreResult<Vec<String>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT b.title FROM links l JOIN nodes b ON b.id = l.source_id \
                WHERE l.kind = 'relation:blocks' AND l.target_id = ?1 \
@@ -2251,7 +2275,7 @@ impl Index {
 
     /// Number of open tasks that this node blocks.
     pub fn blocking_count(&self, id: &str) -> CoreResult<u32> {
-        Ok(self.read().prepare_cached(
+        Ok(self.reader().prepare_cached(
             "SELECT COUNT(*) FROM links l JOIN nodes t ON t.id = l.target_id \
              WHERE l.kind = 'relation:blocks' AND l.source_id = ?1 \
              AND lower(COALESCE(t.status,'')) NOT IN ('done','closed','cancelled','canceled')",
@@ -2260,11 +2284,29 @@ impl Index {
 
     /// `(source title, target)` of links that point at nothing.
     pub fn unresolved(&self) -> CoreResult<Vec<(String, String)>> {
-        let conn = self.read();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT n.title, l.target FROM links l JOIN nodes n ON n.id = l.source_id WHERE l.target_id IS NULL ORDER BY n.title",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    // --- conventions/ux ---
+    /// Forget the content hashes of Markdown notes so the next scan
+    /// re-indexes them (the conventions changed, the files did not).
+    /// --- performance --- also the mtime/size, or the warm start would skip them.
+    pub fn invalidate_markdown(&self) -> CoreResult<()> {
+        self.write().execute("UPDATE nodes SET content_hash = '', file_mtime = NULL, file_size = NULL WHERE kind = 'markdown'", [])?;
+        Ok(())
+    }
+
+    // --- conventions/ux ---
+    /// Every checkbox line: `(node id, body line, text, done)`.
+    pub fn all_checkboxes(&self) -> CoreResult<Vec<(String, u32, String, bool)>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT node_id, line, text, done FROM checkboxes ORDER BY node_id, line")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

@@ -119,6 +119,10 @@ A status change on a linked task in the app (board drag, Mark done, ⌘K `done �
 | `get_work_plan {client?, include_done?}` | MCP + REST | Hierarchy, dependencies, schedule, critical path and late items |
 | `start_date` | Frontmatter, `upsert_task` | Planned start (`YYYY-MM-DD`, empty string clears) |
 
+### Checkbox tasks and vault conventions
+
+When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in an ordinary note is a work item with id `cb:<note>:<line>`, `node_type: checkbox`, the note's client and the note as project; inline due dates (`📅 2026-12-01`, `(due: …)`, `[due:: …]`, `fällig: 1.12.2026`) and priority emoji are read. They appear in every view and in the priority engine; the inspector shows the note, the line and Tick/Untick, which changes one byte of the note. Clients also come from the vault's own fields and folders (`customer:`, `20 Kunden/{client}/`). See [conventions.md](conventions.md).
+
 ## Watch out for
 
 - **Calendar days, not working days.** The scheduler ignores weekends, holidays and people's capacity; 8 h of estimate is one day. Two tasks on the same day for the same person are not levelled.

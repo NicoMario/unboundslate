@@ -153,6 +153,19 @@ impl Vault {
     /// keeps its name and id; path links to it are rewritten everywhere.
     /// The old file goes to the vault trash first, so nothing is lost.
     pub fn move_note(&self, reference: &str, folder: &str) -> CoreResult<MoveResult> {
+        let _guard = self.write_lock()?; // --- data safety ---
+        self.move_note_inner(reference, folder, false).map(|(r, _)| r)
+    }
+
+    // --- data safety ---
+    /// Dry run of `move_note`: validated exactly like the move, returns the
+    /// target and the files whose links would be rewritten, writes nothing.
+    pub fn move_note_preview(&self, reference: &str, folder: &str) -> CoreResult<serde_json::Value> {
+        let (r, diffs) = self.move_note_inner(reference, folder, true)?;
+        Ok(serde_json::json!({ "dry_run": true, "from": r.from, "to": r.node.path, "updated": r.updated, "diffs": diffs }))
+    }
+
+    fn move_note_inner(&self, reference: &str, folder: &str, dry_run: bool) -> CoreResult<(MoveResult, Vec<serde_json::Value>)> {
         let s = self.index.resolve(reference)?.ok_or_else(|| CoreError::NotFound(reference.to_string()))?;
         if s.kind != "markdown" {
             return Err(CoreError::Invalid(format!("only pages can be moved, “{}” is a {}", s.title, s.kind)));
@@ -163,7 +176,7 @@ impl Vault {
         }
         let old = s.path.clone();
         if dir_of(&old) == folder {
-            return Ok(MoveResult { node: s, from: old, updated: vec![] });
+            return Ok((MoveResult { node: s, from: old, updated: vec![] }, vec![]));
         }
         let file = old.rsplit('/').next().unwrap_or(&old);
         let stem = file.trim_end_matches(".md");
@@ -171,9 +184,37 @@ impl Vault {
         // unique_path slugifies; keep the original file name when it is free.
         let wanted = if folder.is_empty() { file.to_string() } else { format!("{folder}/{file}") };
         let new = if self.abs_path(&wanted)?.exists() { new } else { wanted };
+        // --- data safety --- the same checks for the dry run and the move
+        self.writable_path(&new)?;
+        self.writable_path(&old)?;
 
-        let text = std::fs::read_to_string(self.abs_path(&old)?)?;
+        let text = self.read_tracked(&old)?;
         let own = rewrite_md_links(&text, dir_of(&old), dir_of(&new), &|p| Some(if p == old { new.clone() } else { p.to_string() })).unwrap_or(text);
+        if dry_run {
+            let mut updated = Vec::new();
+            let mut diffs = Vec::new();
+            for (n, _) in self.index.markdown_with_frontmatter()? {
+                if n.path == old {
+                    continue;
+                }
+                let Ok(body) = std::fs::read_to_string(self.abs_path(&n.path)?) else { continue };
+                let a = rewrite_wikilinks(&body, &old, &new);
+                let b = rewrite_md_links(a.as_deref().unwrap_or(&body), dir_of(&n.path), dir_of(&n.path), &|p| (p == old).then(|| new.clone()));
+                if let Some(next) = b.or(a) {
+                    diffs.push(serde_json::json!({ "path": n.path, "diff": super::agent::line_diff(&body, &next) }));
+                    updated.push(n.path.clone());
+                }
+            }
+            for c in self.list_canvases()? {
+                let Ok(raw) = std::fs::read_to_string(self.abs_path(&c.path)?) else { continue };
+                if raw.contains(&format!("\"{old}\"")) {
+                    updated.push(c.path.clone());
+                }
+            }
+            let mut node = s.clone();
+            node.path = new.clone();
+            return Ok((MoveResult { node, from: old, updated }, diffs));
+        }
         let trash = self.trash_file(&old)?;
         if let Err(e) = self.write_file(&new, &own).and_then(|abs| self.index_file(&abs)) {
             let _ = self.restore_file(&trash, &old);
@@ -213,7 +254,7 @@ impl Vault {
             }
         }
         let node = self.index.resolve(&new)?.ok_or_else(|| CoreError::NotFound(new.clone()))?;
-        Ok(MoveResult { node, from: old, updated })
+        Ok((MoveResult { node, from: old, updated }, vec![]))
     }
 
     fn folds_path(&self) -> PathBuf {
@@ -232,6 +273,7 @@ impl Vault {
 
     /// Store the collapsed list items of a note (an empty list clears it).
     pub fn set_folds(&self, note: &str, keys: &[String]) -> CoreResult<()> {
+        let _guard = self.write_lock()?; // --- data safety --- read-modify-write of folds.json
         let s = self.index.resolve(note)?.ok_or_else(|| CoreError::NotFound(note.to_string()))?;
         let mut all = self.read_folds();
         let mut keys: Vec<String> = keys.iter().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect();
@@ -245,7 +287,7 @@ impl Vault {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
+        let tmp = super::writelock::temp_path(&path); // --- data safety ---
         std::fs::write(&tmp, serde_json::to_string_pretty(&all)?)?;
         std::fs::rename(&tmp, &path)?;
         Ok(())

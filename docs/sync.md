@@ -99,7 +99,7 @@ Merge rules in detail (`core/sync/merge.rs`):
 
 | File | Unit | Rules |
 | --- | --- | --- |
-| `*.md` | frontmatter key, body line | Each top-level YAML key with its indented lines is one unit, so formatting and comments survive. A key removed on one side and changed on the other is kept. The body is merged with diff3 over Myers' line diff. Lines inserted at the same place by both devices (nothing removed) are both kept, local first. |
+| `*.md` | frontmatter key, body line | Each top-level YAML key with its indented lines is one unit, so formatting and comments survive. A key removed on one side and changed on the other is kept. The body is merged with diff3 over Myers' line diff. Lines inserted at the same place by both devices (nothing removed) are both kept, local first; when one insertion contains the other (both appended `- A`, one also `- B`), the longer one is kept once. Not a conflict either (since November 2026): lines inserted right before or after a region the other side changed, and lines deleted on both sides. |
 | `*.canvas.json`, `*.annotations.json` | element id, field | Arrays of objects with an `id` (nodes, edges, annotations) are merged per id and per field: a node moved on one Mac (`x`, `y`) and edited on the other (`text`) keeps both changes. Elements removed on one side and changed on the other are kept. A node removed on one side while the other side connected an edge to it is restored. New elements keep their position in the order. |
 | other text | line | diff3. |
 | PDFs, images, audio, non-UTF-8 | whole file | Last writer (by modification time) wins in place; the other version is written next to it as `name (conflict <device> <date>).ext`. |
@@ -193,14 +193,16 @@ Real-time collaboration is out of scope, but the engine is shaped for it. The un
 
 - **Merges are line-, key- and element-based, not character-based.** Edits to the same line, or to adjacent lines with nothing unchanged between them, on two devices are a conflict (both versions kept). This is deliberate (see "Why not a CRDT library?").
 - **Concurrent insertions at the same place are both kept** (local first). For lists this is what you want; for two different rewrites of a heading written as pure insertions you may get both lines.
-- **No common base known** (e.g. a file created independently on two Macs before their first sync, or more than 12 versions apart): insertions are united, everything else becomes a conflict. Nothing is lost.
+- **No common base known** (e.g. a file created independently on two Macs before their first sync, joining a store with a vault that already holds a slightly different copy, or more than 12 versions apart): two different versions are one content conflict. This device's version stays in the file, the other is kept in the conflict list (`list_conflicts`, Agents → Sync → Conflicts), nothing is merged. *Before November 2026* both versions were treated as insertions into an empty base and the note was silently doubled (the audit measured a 100-line note becoming 200 lines with no conflict); the unit test that pinned this was replaced by `markdown_without_base_is_a_conflict_and_never_doubled`. The same applies to an edit that follows a rename made on another device.
+- **The write step takes the vault write lock** per file, after downloading the content and before the "changed since the scan?" check, so an editor save or an agent write cannot slip in between the check and the write. Editor saves carry the version they started from, so an editor that was open during a sync merges the synced change instead of overwriting it (see [ai-readiness.md](ai-readiness.md#data-safety-for-parallel-agents-editors-and-other-programs-november-2026)).
+- **Resolving a conflict while a sync runs:** `resolve_conflict` waits up to 10 s for the running sync and otherwise fails with `vault busy`; retry it. `resolve_conflict` accepts `dry_run`.
 - **The store grows.** Old blobs are never deleted from the backend (no garbage collection yet); a Git store keeps every version in its history. Plan for a few times the vault size over a long time.
 - **Binary conflict resolution by agents is not undoable** through the agent log (the log stores text); the replaced file goes to the vault trash, so it can be restored by hand.
 - **Markdown conflict copies** (Keep both) carry the same frontmatter `id` as the original; the index then lists the copy as `<id>~<hash>` until you change or remove it.
 - **The headless MCP server** (`unboundslate-mcp`) reads sync status and resolves conflicts but does not run the background sync; the desktop app does.
 - **Files over 200 MB are not synced.** Files in dot folders (`.obsidian`, `.git`, `.unboundslate`) are not synced.
 - **Folder stores on iCloud Drive / Dropbox:** the provider may need a moment to deliver a manifest or blob to the other Mac; until then that device's changes arrive on a later run. Incomplete files fail authentication and are retried, never applied.
-- **Joining with an existing, non-empty vault:** files that exist on both sides with different content and no shared history become conflicts. Joining with an empty folder is the clean way.
+- **Joining with an existing, non-empty vault:** files that exist on both sides with different content and no shared history become conflicts (one per file, never a doubled note). Joining with an empty folder is the clean way.
 - **Not built yet:** key rotation, revoking a device, Windows/Linux/iOS/Android clients, a hosted relay, sync of the Google Calendar queue (Phase 7).
 
 ## Sources

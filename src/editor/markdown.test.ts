@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-// Markdown round trip: parse → editor JSON → Markdown must reproduce vault
-// files exactly, so opening and saving a note never rewrites it.
+// Markdown round trip. The demo vault goes through the editor's save path
+// (byte-exact); the syntax samples test the plain serializer, which writes
+// new and edited blocks.
 import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MarkdownManager } from "@tiptap/markdown";
-import { baseExtensions, encodeText, joinFrontmatter, parseLinkInner, splitFrontmatter } from "./schema";
+import { Editor } from "@tiptap/core";
+import { baseExtensions, documentExtensions, encodeText, joinFrontmatter, parseLinkInner, splitFrontmatter } from "./schema";
 
 const manager = new MarkdownManager({ extensions: baseExtensions() });
 const roundTrip = (md: string) => manager.serialize(manager.parse(md));
@@ -17,11 +19,15 @@ function walk(d: string): string[] {
   });
 }
 
+// Opening and saving through the editor (with fidelity.ts) is byte-exact.
 describe("demo vault", () => {
   for (const file of walk("src-tauri/resources/demo-vault")) {
     test(file.replace("src-tauri/resources/demo-vault/", ""), () => {
-      const { body } = splitFrontmatter(readFileSync(file, "utf8"));
-      expect(roundTrip(body).trim()).toBe(body.trim());
+      const raw = readFileSync(file, "utf8");
+      const { frontmatter, body } = splitFrontmatter(raw);
+      const ed = new Editor({ extensions: documentExtensions(), content: body, contentType: "markdown" });
+      expect(joinFrontmatter(frontmatter, ed.getMarkdown())).toBe(raw);
+      ed.destroy();
     });
   }
 });
@@ -39,7 +45,7 @@ const SAMPLES: Record<string, string> = {
   tasks: "- [ ] open\n- [x] done\n  - [ ] nested",
   ordered: "1. one\n2. two\n3. three",
   code: "```rust\nfn main() { println!(\"[[not a link]]\"); }\n```",
-  table: "| a | b |\n| --- | --- |\n| 1 | 2 |",
+  table: "| a   | b   |\n| --- | --- |\n| 1   | 2   |",
   html: "<details>\n<summary>More</summary>\n\nHidden\n\n</details>",
   marks: "**bold**, *italic*, ~~gone~~ and `code`.",
   link: "A [markdown link](https://example.com) stays.",

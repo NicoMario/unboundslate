@@ -20,7 +20,6 @@ use crate::core::capture::Capture;
 use crate::core::github::{self as gh, RepoMapping, SyncReport};
 use crate::core::knowledge::{KnowledgeGraph, Outline, SavedAnnotations};
 use crate::core::work::WorkItem;
-use crate::core::markdown;
 use crate::core::node::NodeType;
 use crate::core::priority::{self, ClientPriorities};
 use crate::core::schedule::{self, TimeBlock};
@@ -36,6 +35,9 @@ type CmdResult<T> = Result<T, CoreError>;
 // --- calendar ---
 #[path = "app_calendar.rs"]
 mod calendar;
+// --- conventions/ux ---
+#[path = "app_conventions.rs"]
+mod conventions;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -215,14 +217,13 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
 
 /// Save raw Markdown (frontmatter + body) to a node's file. The text is
 /// validated first so a typo in YAML never corrupts the index.
+// --- data safety --- `base` is the text the editor started from: a change
+// made on disk meanwhile is merged, or kept with the editor's version next
+// to it as a conflict copy (see core/safe_save.rs). Never overwritten.
 #[tauri::command(async)] // --- performance --- off the main thread
-fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String) -> CmdResult<String> {
-    let vault = state.vault();
-    let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
-    markdown::parse_node(&raw, &stem)?;
-    vault.current_text(&path)?; // --- fidelity --- refuses to overwrite a non-UTF-8 file
-    let abs = vault.write_file(&path, &raw)?;
-    Ok(vault.index_file(&abs)?.unwrap_or_default())
+fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String, base: Option<String>) -> CmdResult<crate::core::safe_save::SaveOutcome> {
+    // --- fidelity --- save_note_text refuses to overwrite a non-UTF-8 file (current_text)
+    state.vault().save_note_text(&path, &raw, base.as_deref())
 }
 
 #[tauri::command(async)] // --- performance --- off the main thread
@@ -240,7 +241,8 @@ fn upsert_task(state: State<'_, SlateState>, input: TaskInput) -> CmdResult<Node
 
 #[tauri::command(async)] // --- performance --- off the main thread
 fn list_clients(state: State<'_, SlateState>) -> CmdResult<Vec<ClientInfo>> {
-    state.vault().index.clients()
+    // --- conventions/ux --- open counts include checkbox tasks
+    state.vault().clients()
 }
 
 #[tauri::command(async)] // --- performance --- off the main thread
@@ -276,9 +278,10 @@ fn get_board(state: State<'_, SlateState>, reference: String) -> CmdResult<Board
 }
 
 /// Save a board (validated); returns it with a fresh topology.
+// --- data safety --- with `base` (the board as loaded), a change on disk is merged per node.
 #[tauri::command(async)] // --- performance --- off the main thread
-fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas) -> CmdResult<BoardDoc> {
-    state.vault().save_board(&path, &canvas)
+fn save_board(state: State<'_, SlateState>, path: String, canvas: Canvas, base: Option<Canvas>) -> CmdResult<BoardDoc> {
+    state.vault().save_board_checked(&path, &canvas, base.as_ref())
 }
 
 #[tauri::command(async)] // --- performance --- off the main thread
@@ -418,6 +421,50 @@ fn undo_agent_action(state: State<'_, SlateState>, id: String, force: Option<boo
     state.vault().undo_agent_action(&id, force.unwrap_or(false))
 }
 
+// --- agent tooling --- review inbox, scoped tokens, agent settings
+/// Agent changes for the review inbox, filtered (agent, tool, path, state).
+#[tauri::command(async)] // --- performance --- off the main thread
+fn review_actions(state: State<'_, SlateState>, filter: Option<crate::core::review::ReviewFilter>) -> CmdResult<Vec<ActionView>> {
+    Ok(state.vault().review_actions(&filter.unwrap_or_default()))
+}
+
+/// Before and after of every file of one change.
+#[tauri::command(async)] // --- performance --- off the main thread
+fn agent_action_diff(state: State<'_, SlateState>, id: String) -> CmdResult<Vec<crate::core::review::FileDiff>> {
+    state.vault().agent_action_diff(&id)
+}
+
+/// Accept changes (or take the acceptance back).
+#[tauri::command(async)] // --- performance --- off the main thread
+fn mark_reviewed(state: State<'_, SlateState>, ids: Vec<String>, reviewed: Option<bool>) -> CmdResult<Vec<ActionView>> {
+    state.vault().mark_reviewed(&ids, reviewed.unwrap_or(true))
+}
+
+#[tauri::command]
+fn agent_settings() -> CmdResult<mcp::scopes::AgentsConfig> {
+    Ok(mcp::scopes::load())
+}
+
+#[tauri::command]
+fn save_agent_settings(obsidian_canvas_writes: bool, external_capture: crate::core::review::CaptureMode) -> CmdResult<mcp::scopes::AgentsConfig> {
+    let mut cfg = mcp::scopes::load();
+    cfg.obsidian_canvas_writes = obsidian_canvas_writes;
+    cfg.external_capture = external_capture;
+    mcp::scopes::save(&cfg)?;
+    Ok(cfg)
+}
+
+/// A token for one agent that may only write the given folders/globs.
+#[tauri::command]
+fn create_agent_token(name: String, write: Vec<String>, read_only: Option<bool>) -> CmdResult<mcp::scopes::ScopedToken> {
+    mcp::scopes::create(&name, write, read_only.unwrap_or(false)).map_err(|e| CoreError::Invalid(e.to_string()))
+}
+
+#[tauri::command]
+fn delete_agent_token(token: String) -> CmdResult<bool> {
+    Ok(mcp::scopes::delete(&token)?)
+}
+
 /// Turn the first plain mention of `target` in `source` into a link (unlinked mentions).
 #[tauri::command(async)] // --- performance --- off the main thread
 fn link_mention(state: State<'_, SlateState>, source: String, target: String) -> CmdResult<Option<NodeSummary>> {
@@ -451,9 +498,9 @@ fn get_annotations(state: State<'_, SlateState>, asset: String) -> CmdResult<Ann
 /// Write the annotation layer of a PDF or image and refresh the
 /// `## Extracted Highlights & Annotations` block of the notes embedding it.
 #[tauri::command(async)] // --- performance --- off the main thread
-fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer) -> CmdResult<SavedAnnotations> {
+fn save_annotations(app: AppHandle, state: State<'_, SlateState>, layer: AnnotationLayer, base: Option<AnnotationLayer>) -> CmdResult<SavedAnnotations> {
     let vault = state.vault();
-    let saved = vault.save_annotations(layer)?;
+    let saved = vault.save_annotations_checked(layer, base.as_ref())?; // --- data safety ---
     if saved.layer.annotations.iter().any(|a| a.kind == crate::core::annotations::AnnotationKind::Ink && a.ocr_hash.is_none()) {
         // Read new handwriting in the background; the viewer reloads on `handwriting`.
         let asset = saved.layer.asset.clone();
@@ -956,6 +1003,7 @@ pub fn run() {
                 github_lock: Mutex::new(()),
             });
             activate_vault(app.handle(), path)?;
+            mcp::scopes::apply(&mcp::scopes::load()); // --- agent tooling ---
             start_mcp(app.handle());
             #[cfg(desktop)]
             register_capture_shortcut(app.handle())?;
@@ -1006,6 +1054,14 @@ pub fn run() {
             import_vault,
             agent_activity,
             undo_agent_action,
+            // --- agent tooling ---
+            review_actions,
+            agent_action_diff,
+            mark_reviewed,
+            agent_settings,
+            save_agent_settings,
+            create_agent_token,
+            delete_agent_token,
             semantic_status,
             install_semantic_model,
             import_asset,
@@ -1068,6 +1124,12 @@ pub fn run() {
             calendar::calendar_undo,
             calendar::calendar_free_slots,
             calendar::calendar_meeting_note,
+            // --- conventions/ux ---
+            conventions::get_conventions,
+            conventions::detect_conventions,
+            conventions::save_conventions,
+            conventions::set_checkbox,
+            conventions::rename_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

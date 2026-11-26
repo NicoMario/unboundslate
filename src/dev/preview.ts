@@ -16,6 +16,8 @@ import { calendarMock } from "./calendarMock";
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
+// --- engine ---
+import { syntheticBoard } from "../board/engine/synth";
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -234,10 +236,11 @@ mockIPC((cmd, args) => {
     case "get_board": {
       const big = Number(params.get("bigboard") ?? 0);
       if (big) {
-        const nodes = Array.from({ length: big }, (_, i) => ({ id: `n${i}`, type: i % 3 ? "sticky" : "shape", x: (i % 60) * 260, y: Math.floor(i / 60) * 200, width: 208, height: 144, text: `Item ${i}`, color: String((i % 6) + 1) }));
-        const edges = Array.from({ length: big - 1 }, (_, i) => ({ id: `e${i}`, fromNode: `n${i}`, toNode: `n${i + 1}` })).filter((_, i) => i % 60 !== 59);
+        // --- engine --- &mix=1: the benchmark mix (engine/synth.ts); without it the old uniform grid
+        const canvas = syntheticBoard(big, params.get("mix") === "1");
         const n0 = nodes_canvas();
-        return { path: n0.path, id: n0.id, canvas: { version: "1.0", title: "Load test", nodes, edges }, topology: { canvas_id: null, title: "Load test", clusters: [], nodes: [], edges: [], mermaid: "flowchart LR" }, doc: null };
+        (window as Any).__boardArrived = performance.now();
+        return { path: n0.path, id: n0.id, canvas, topology: { canvas_id: null, title: "Load test", clusters: [], nodes: [], edges: [], mermaid: "flowchart LR" }, doc: null };
       }
       const n = resolve(a.reference);
       const ctx = n && fx.docs[n.id]?.context;

@@ -44,6 +44,9 @@ mod onboarding;
 // --- github sync ---
 #[path = "app_gitsync.rs"]
 mod gitsync;
+// --- C2-work --- Board v4 settings and saved views
+#[path = "app_work.rs"]
+mod work_board;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1201,6 +1204,12 @@ pub fn run() {
             gitsync::gitsync_set_enabled,
             gitsync::gitsync_dismiss,
             gitsync::gitsync_open,
+            // --- C2-work ---
+            work_board::work_board_prefs,
+            work_board::save_work_board_prefs,
+            work_board::work_views,
+            work_board::save_work_view,
+            work_board::delete_work_view,
         ])
         .build(tauri::generate_context!())
         .expect("error while running UnboundSlate")

@@ -17,39 +17,39 @@ The performance audit (commit `5308a9c`, release build) found that the core engi
 
 ### Results
 
-Measured with `scripts/bench/run_bench.py` (REST API of the release `unboundslate-mcp`, Apple Silicon, 10 cores, 24 GB) on copies of real-world vaults (459 + 135 indexed notes, only numbers are reported) and on synthetic vaults from `scripts/bench/gen_vault.py`. Other jobs loaded the machine during all runs (load average 3–5), so the numbers carry roughly ±15 % noise. "Before" is the audit's measurement on its vaults (472 real notes, synthetic 25k/50k with the same shape); "—" means the audit has no number.
+Measured with `scripts/bench/run_bench.py` (REST API of the release `unboundslate-mcp`, Apple Silicon, 10 cores, 24 GB) on the merged state of all hardening work (data safety, fidelity, editor, conventions, agent tooling), on copies of real-world vaults (459 + 135 indexed notes, only numbers are reported) and on synthetic vaults from `scripts/bench/gen_vault.py`. Since the agent-tooling work, `/api/nodes/<id>` and `/api/search` go through the agent tools (compact note context; search with de-duplication, explanations and its own OR fallback); the desktop UI calls the index directly through Tauri commands and is faster still. Other jobs loaded the machine during all runs (load average 3–5), so the numbers carry roughly ±15 % noise. "Before" is the audit's measurement on its vaults (472 real notes, synthetic 25k/50k with the same shape); "—" means the audit has no number.
 
 | Budget (Lastenheft §3, audit gates) | Size | Before | Now | Verdict |
 | --- | --- | --- | --- | --- |
-| Cold index, 25k notes < 60 s, API responsive meanwhile | 600 real | 17.9 s (472 notes) | 1.3 s + 0.24 s (two vaults) | pass |
-| | 25k | ~160 days (extrapolated) | **32 s**; API p95 during the scan 22 ms | **pass** |
-| | 50k | — | 96 s; API p95 during the scan 49 ms | no budget |
-| Time until the API answers | 600 / 25k / 50k | = scan time (headless) | 252 ms / 110 ms / 175 ms | pass |
-| Warm start (nothing changed), < 1 s at 25k | 600 | 0.16 s | 0.03 s | pass |
-| | 25k | 1.2–4.9 s; 1,258 s with one changed file | **0.32 s** | **pass** |
-| | 50k | 9.2–14.2 s | 0.60 s | pass |
-| Note switch (`/api/nodes/<id>`) p95 < 30 ms | 600 | 76 ms | 0.6 ms | pass |
-| | 25k | 1,368 ms | **0.5 ms** | **pass** |
-| | 50k | 3,845 ms | 0.5 ms | pass |
-| Full-text search p95 < 50 ms at 50k | 600 | 6.4 ms | 1.7 ms | pass |
-| | 25k | 80 ms | 19.6 ms | pass |
-| | 50k | 160 ms | **28.9 ms** (warm start: 29.0 ms) | **pass** |
-| Semantic search p95 (hashing embedder) | 600 / 25k / 50k | 73 / 1,462 / 3,755 ms | 2.4 / 21.1 / 32.3 ms | pass |
-| Hybrid search p95 | 600 / 25k / 50k | 77 / 1,419 / 3,809 ms | 5.7 / 36.3 / 68.5 ms | see watch-outs |
-| Semantic recall@10 vs. brute force | 600 / 25k / 50k | (brute force = 1.0) | 0.96 + 0.95 / 0.97 / 0.91 | see watch-outs |
-| 120 KB pasted query (must not hang) | 600 / 25k / 50k | 724 ms (472) | 5 / 60 / 86 ms | pass |
-| Question with no note containing all words | 600 / 25k / 50k | 0 hits | 20 hits (OR + BM25) in 3 / 24 / 55 ms | pass |
-| Watcher: external edit → searchable | 600 / 25k / 50k | 0.3 s / 21 min / — | 0.35 / 0.34 / 0.30 s | pass |
-| Work plan: tasks returned | 25k / 50k | 0 of 2,000 / 0 of 4,000 | **2,000 / 4,000** (117 / 323 ms) | pass |
-| Knowledge graph: nodes, edges | 25k | 10,000 of 25,000; 24,663 of 93,387 edges | **24,941 of 24,941; 93,698 of 93,698** (183 ms) | pass |
-| | 50k | — | 49,818 of 49,818; 211,480 of 211,480 (433 ms) | pass |
-| `query_database`, 5,000 rows | 25k / 50k | 73 / 158 ms (1,000 rows) | 5,000 of 5,000 rows; 98 / 199 ms (1,000 rows over REST) | pass |
-| All nodes in one list call | 25k / 50k | capped at 10,000 | 24,941 / 49,818 nodes in 169 / 408 ms | pass |
+| Cold index, 25k notes < 60 s, API responsive meanwhile | 600 real | 17.9 s (472 notes) | 1.3 s + 0.23 s (two vaults) | pass |
+| | 25k | ~160 days (extrapolated) | **37 s**; API p95 during the scan 21 ms | **pass** |
+| | 50k | — | 89 s; API p95 during the scan 46 ms | no budget |
+| Time until the API answers | 600 / 25k / 50k | = scan time (headless) | 264 / 93 / 168 ms | pass |
+| Warm start (nothing changed), < 1 s at 25k | 600 | 0.16 s | 0.06 s | pass |
+| | 25k | 1.2–4.9 s; 1,258 s with one changed file | **0.37 s** | **pass** |
+| | 50k | 9.2–14.2 s | 0.62 s | pass |
+| Note switch (`/api/nodes/<id>`) p95 < 30 ms | 600 | 76 ms | 1.7 ms | pass |
+| | 25k | 1,368 ms | **1.5 ms** | **pass** |
+| | 50k | 3,845 ms | 1.4 ms | pass |
+| Full-text search p95 < 50 ms at 50k | 600 | 6.4 ms | 15.0 ms | pass |
+| | 25k | 80 ms | 16.7 ms | pass |
+| | 50k | 160 ms | **32.7 ms** (warm start: 32.7 ms) | **pass** |
+| Semantic search p95 (hashing embedder) | 600 / 25k / 50k | 73 / 1,462 / 3,755 ms | 10.0 / 29.9 / 38.3 ms | pass |
+| Hybrid search p95 | 600 / 25k / 50k | 77 / 1,419 / 3,809 ms | 17.1 / 33.4 / 54.5 ms | see watch-outs |
+| Semantic recall@10 vs. brute force | 600 / 25k / 50k | (brute force = 1.0) | 0.94 + 0.95 / 0.97 / 0.91 | see watch-outs |
+| 120 KB pasted query (must not hang) | 600 / 25k / 50k | 724 ms (472) | refused at once with a clear message (< 1 ms; agent tool limit 1,000 characters); the index itself caps queries at 16 words (unit test) | pass |
+| Question with no note containing all words | 600 / 25k / 50k | 0 hits | 20 hits (OR + BM25) in 23 / 45 / 83 ms | pass |
+| Watcher: external edit → searchable | 600 / 25k / 50k | 0.3 s / 21 min / — | 0.36 / 0.36 / 0.37 s | pass |
+| Work plan: tasks returned | 25k / 50k | 0 of 2,000 / 0 of 4,000 | **2,000 / 4,000** (122 / 317 ms) | pass |
+| Knowledge graph: nodes, edges | 25k | 10,000 of 25,000; 24,663 of 93,387 edges | **24,941 of 24,941; 93,698 of 93,698** (172 ms) | pass |
+| | 50k | — | 49,818 of 49,818; 211,480 of 211,480 (427 ms) | pass |
+| `query_database`, 5,000 rows | 25k / 50k | 73 / 158 ms (1,000 rows) | 5,000 of 5,000 rows; 98 / 171 ms (1,000 rows over REST) | pass |
+| All nodes in one list call | 25k / 50k | capped at 10,000 | 24,941 / 49,818 nodes in 180 / 365 ms | pass |
 | Link targets identical to the reference SQL | 600 real | — | 0 of 2,544 and 0 of 247 different | pass |
-| Incremental (per file) vs. full resolution | 600 / 25k / 50k | — | 0 different; re-index p50 2.9 / 5.4 / 2.5 ms | pass |
-| RAM, headless process (phys. footprint) idle / after all queries | 600 | 9.7 / 32 MB | 7.5 / 23 MB | pass |
+| Incremental (per file) vs. full resolution | 600 / 25k / 50k | — | 0 different; re-index p50 5.6 / 5.9 / 6.0 ms | pass |
+| RAM, headless process (phys. footprint) idle / after all queries | 600 | 9.7 / 32 MB | 7.4 / 26 MB | pass |
 | | 25k | — | 49 / 124 MB | pass |
-| | 50k | 218 MB after queries | 87 / 239 MB | see watch-outs |
+| | 50k | 218 MB after queries | 50 / 201 MB | see watch-outs |
 | Neural model (EmbeddingGemma 300M) footprint while embedding | 135 real notes | 1,874 MB | 1,211 MB | still too high |
 | Search while the neural model embeds | 135 real notes | 0.7–3.1 s | p50 211 ms, p95 605 ms | better, not instant |
 | Index size on disk | 25k / 50k | 797 MB / 1.7 GB (smaller vault) | 1,026 MB / 2,270 MB | see watch-outs |
@@ -115,10 +115,11 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 
 ## Watch out for
 
-- **Index format 4.** An index of another version is deleted and rebuilt on the next start (a cold scan: 32 s at 25k).
+- **Index format 4.** An index of another version is deleted and rebuilt on the next start (a cold scan: 37 s at 25k).
+- **Multi-process writes (data safety).** Writer and readers wait up to 60 s for another process's lock (busy timeout); top-level writes start with `BEGIN IMMEDIATE`. The vault's write lock only orders writes; reads go to the read pool and never take it.
 - **mtime + size fast path.** A tool that changes a file's content but keeps its size and modification time (e.g. `rsync -t` of a same-size edit) is not seen by the warm start; the watcher, saves and "Rescan" still catch it.
 - **Semantic recall is approximate**: 0.91–0.97 of the brute-force top 10 for long queries (the "related" query is the note's title and first 700 characters); short queries are near-exact. Raise the pool if needed (at 25k: 14 ms with 1,500 notes re-ranked, 18 ms with 3,000).
-- **Hybrid search at 50k** has p95 69 ms (full-text + semantic); there is no explicit budget for it.
+- **Hybrid search at 50k** has p95 55 ms (full-text + semantic); there is no explicit budget for it.
 - **Memory at 50k.** The passage signatures take ~130 MB at 50k (released after 10 idle minutes); the desktop app adds the webview (~80 MB), so 250 MB idle holds up to ~25k notes after a semantic search, not at 50k right after one. Smaller options: one vector per note for "related", or signatures only of the first passages of large notes.
 - **Index size** is ~6× the Markdown: bodies, the FTS content and the passages each hold the text. Dropping `chunks.text` (re-chunk the body for snippets) would save ~20 %.
 - **The neural model** still needs ~1.2 GB while it embeds (ONNX Runtime arenas; fastembed exposes no arena option) and embeds ~19 passages/s (25k notes ≈ 7 h). A separate process or a smaller default model remains open (audit F10).

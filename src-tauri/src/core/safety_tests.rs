@@ -283,3 +283,18 @@ fn editor_save_after_an_external_change_never_overwrites() {
     assert_eq!(std::fs::read_to_string(dir.path().join(rel)).unwrap(), theirs);
     assert_eq!(std::fs::read_to_string(dir.path().join(r.conflict_copy.unwrap())).unwrap(), mine);
 }
+
+#[test]
+fn a_failure_after_files_were_written_says_so() {
+    let (dir, v) = demo_vault();
+    let err = v
+        .agent_write::<()>("test", Some("test"), || {
+            v.write_file("notes/partial.md", "---\ntitle: Partial\n---\nwritten\n")?;
+            Err(super::CoreError::Invalid("index failed".into()))
+        })
+        .unwrap_err();
+    let msg = err.to_string();
+    assert!(matches!(err, super::CoreError::Partial(_)), "{msg}");
+    assert!(msg.contains("notes/partial.md") && msg.contains("act-"), "{msg}");
+    assert!(dir.path().join("notes/partial.md").exists());
+}

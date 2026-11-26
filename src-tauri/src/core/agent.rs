@@ -118,7 +118,14 @@ impl Vault {
             };
             Some(self.record_action(tool, agent, summary, changes)?)
         };
-        let (value, _) = result?;
+        // --- data safety --- never report a plain failure for files that were written.
+        let (value, _) = match (result, &logged) {
+            (Err(e), Some(view)) => {
+                let files: Vec<&str> = view.files.iter().map(|f| f.path.as_str()).collect();
+                return Err(CoreError::Partial(format!("{e}. These files were changed and are logged as {} (undo with undo_agent_change): {}", view.id, files.join(", "))));
+            }
+            (r, _) => r?,
+        };
         Ok((value, logged))
     }
 

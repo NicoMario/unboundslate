@@ -220,6 +220,27 @@ mod tests {
     }
 
     #[test]
+    fn frontmatter_change_on_disk_and_body_edit_in_the_editor_both_survive() {
+        let (dir, v) = vault();
+        std::fs::write(dir.path().join("plan.md"), BASE).unwrap();
+        v.full_scan().unwrap();
+        // Obsidian adds a key; the editor appends to the body.
+        let theirs = BASE.replacen("---\n", "---\nstatus: review\n", 1);
+        std::fs::write(dir.path().join("plan.md"), &theirs).unwrap();
+        let mine = format!("{BASE}Four\n");
+        let r = v.save_note_text("plan.md", &mine, Some(BASE)).unwrap();
+        let disk = std::fs::read_to_string(dir.path().join("plan.md")).unwrap();
+        assert!(r.merged && disk.contains("status: review") && disk.contains("Four\n"), "{disk}");
+        // A change that makes the merge invalid YAML is never written merged.
+        std::fs::write(dir.path().join("plan.md"), BASE).unwrap();
+        let broken = BASE.replacen("---\n", "---\nnot: [valid\n", 1);
+        std::fs::write(dir.path().join("plan.md"), &broken).unwrap();
+        let r = v.save_note_text("plan.md", &mine, Some(BASE));
+        let disk = std::fs::read_to_string(dir.path().join("plan.md")).unwrap();
+        assert!(disk.contains("not: [valid"), "the other program's text survives: {r:?}");
+    }
+
+    #[test]
     fn moved_note_is_not_recreated() {
         let (dir, v) = vault();
         std::fs::write(dir.path().join("plan.md"), BASE).unwrap();

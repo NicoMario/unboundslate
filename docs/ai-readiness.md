@@ -86,9 +86,18 @@ sequenceDiagram
 - **Undo** as described above (revert only the action's lines; otherwise supersede later actions).
 - **Secrets.** Notes are scanned for likely secrets (private keys, Google OAuth client secrets and API keys, AWS keys, GitHub, OpenAI, Anthropic, Stripe and Slack tokens, JWTs, `password:`/`client_secret:`/`api_key=` assignments with a long mixed value). `get_node_context` returns `secrets_warning`, the note header in the app shows it, `Vault::secret_findings()` lists the affected notes. Semantic chunks and search snippets hold `⟦secret:<fingerprint>⟧` instead of the value. Agent-log snapshots mask every secret that is still in the file after the action; undo puts the value back from the current file.
 
-**Measured on copies of the real vaults** (`tests/data_safety_acceptance.rs` and `http_conc.py`, see the table in the "Data safety acceptance" part of the final report in the commit history):
+**Measured on copies of the real vaults** (consulting: 451 notes, 26 symlinks out of the vault; saas: 135 notes). The checks are `tests/data_safety_acceptance.rs` (run on a throw-away copy, see its header) and a REST driver that starts one or two `unboundslate-mcp` processes on the same copy and fires 40 parallel `write_note` appends per note, 3 notes, 4 rounds:
 
-DATA_SAFETY_RESULTS
+| Check | consulting | saas |
+| --- | --- | --- |
+| 40 parallel appends, in process (5 notes) | 200 of 200 present, 200 reported ok, 5 of 5 bodies intact | 200 / 200, 5 / 5 |
+| 40 parallel appends over REST, one process | 480 of 480 present and reported ok, 480 log entries, 0 temp files left | 480 / 480 |
+| The same, two processes on one vault | 480 of 480 present and reported ok, 0 lost, 0 wrong reports | 480 / 480 |
+| Editor save after an external change (every note) | 451 saves, 451 merged, 0 external changes lost, 0 editor texts lost | 135 / 135, 0 / 0 |
+| Symlink escape attempts (write, create, task, move, move dry run, read, trash per link; `..`, absolute, `.git`, `.obsidian`, `import_preview /etc/hosts`) | 214 of 214 refused, sentinel folders unchanged | 6 of 6 refused |
+| Every write tool with `dry_run` (376 calls on 60 notes, boards, templates) | 0 of 965 files changed, 0 log entries | 0 of 142 files changed |
+
+Before the fix the audit measured 25–60 % of acknowledged appends lost. The first two-process run after the fix lost nothing but reported 120 (consulting) and 6 (saas) writes as failed that had been written, because the shared SQLite index answered "database is locked" during re-indexing. The index connection now waits for the other process (`busy_timeout`, `BEGIN IMMEDIATE` for write transactions), and an agent action that fails after writing files reports `partially applied: … logged as act-…` instead of a plain error.
 
 Permanent regression tests with synthetic data: `core/safety_tests.rs` (40 concurrent appends, two vaults on one folder, compare-and-swap, symlink escapes, dry run of every write tool, unknown arguments, out-of-order undo, secrets in the log), `core/safe_save.rs`, `core/writelock.rs`, `core/secret_scan.rs`, `core/sync/merge.rs`.
 

@@ -126,7 +126,7 @@ fn accept_editor_save_never_overwrites() {
             format!("{base}\n{ext}\n")
         } else {
             // Inserted at the top of the body (after the frontmatter, if any).
-            let at = if base.starts_with("---") { base[3..].find("\n---").map(|p| p + 3 + 4).and_then(|p| base[p..].find('\n').map(|q| p + q + 1)) } else { None };
+            let at = base.strip_prefix("---").and_then(|rest| rest.find("\n---")).map(|p| p + 3 + 4).and_then(|p| base[p..].find('\n').map(|q| p + q + 1));
             let at = at.unwrap_or_else(|| base.find('\n').map_or(base.len(), |p| p + 1));
             format!("{}{ext}\n{}", &base[..at], &base[at..])
         };

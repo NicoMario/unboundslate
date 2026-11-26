@@ -7,6 +7,7 @@ import { useSlate } from "../lib/store";
 import { BoardEditor } from "../board/BoardEditor";
 import { Empty, PrimaryButton, TextAction } from "../components/ui";
 import { useStage } from "../board/stage"; // --- stage v4 ---
+import { BoardHistory } from "../history/BoardHistory"; // --- history ---
 
 export function Canvas() {
   const { nodes, canvasId, openCanvas, openDoc, scope, setError } = useSlate();
@@ -15,6 +16,8 @@ export function Canvas() {
   const [board, setBoard] = useState<BoardDoc | null>(null);
   const [live, setLive] = useState<Map<string, NodeSummary>>(new Map());
   const [naming, setNaming] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false); // --- history ---
+  const [rev, setRev] = useState(0); // --- history --- remount the editor after a restore
   const stage = useStage((s) => s.on);
   // Leaving the Canvas screen leaves the stage too.
   useEffect(() => () => useStage.getState().set(false), []);
@@ -85,6 +88,11 @@ export function Canvas() {
           ))}
       </div>
       <span className="flex-1" />
+      {board && ( // --- history ---
+        <TextAction muted={!historyOpen} onClick={() => setHistoryOpen(!historyOpen)} aria-pressed={historyOpen}>
+          History
+        </TextAction>
+      )}
       {naming ? (
         <input
           autoFocus
@@ -115,12 +123,30 @@ export function Canvas() {
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {!stage && header}
       {board && board.id === current.id ? (
-        <BoardEditor key={board.path} board={board} live={live} onSaved={onSaved} onOpen={(r) => void openDoc(r)} />
+        <BoardEditor key={`${board.path}#${rev}`} board={board} live={live} onSaved={onSaved} onOpen={(r) => void openDoc(r)} />
       ) : (
         <p className="px-12 py-10 text-steel">Opening…</p>
+      )}
+      {/* --- history --- */}
+      {historyOpen && board && !stage && (
+        <div className="pointer-events-none absolute inset-x-0 top-12 bottom-0">
+          <div className="pointer-events-auto">
+            <BoardHistory
+              path={board.path}
+              title={current.title}
+              onClose={() => setHistoryOpen(false)}
+              onRestored={() =>
+                void api.getBoard(board.id).then((b) => {
+                  setBoard(b);
+                  setRev((n) => n + 1);
+                })
+              }
+            />
+          </div>
+        </div>
       )}
     </div>
   );

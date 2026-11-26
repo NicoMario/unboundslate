@@ -260,6 +260,96 @@ The vault script never writes to the vaults and reports numbers and note paths o
 
 **Sources.** CommonMark 0.31 (links, link destinations in `<…>`, autolinks, raw HTML, emphasis flanking rules): https://spec.commonmark.org/0.31.2/ · GFM tables: https://github.github.com/gfm/#tables-extension- · Myers, "An O(ND) Difference Algorithm and Its Variations" (1986): http://www.xmailserver.org/diff2.pdf · ProseMirror reference (structural sharing of nodes, decorations, node views): https://prosemirror.net/docs/ref/ · TipTap table extension: https://tiptap.dev/docs/editor/extensions/nodes/table · Obsidian help (callouts, footnotes, embeds with size): https://help.obsidian.md/callouts, https://help.obsidian.md/syntax · Templater syntax (`<% %>`, `<%* %>`): https://silentvoid13.github.io/Templater/
 
+### Version history (November 2026)
+
+**Before.** A note had Undo (in memory, lost on quit) and the vault trash. Older versions existed only by accident: in the encrypted sync engine's state, in the agent log's before-snapshots, or as Git commits when GitHub sync was on, and none of them could be seen or compared in the app. Obsidian's File recovery (a snapshot every 5 minutes, kept 7 days, with diff) and Notion's page history (7–90 days by plan) were missing (E1.4 ✗).
+
+**Now.** Every note and board has a local history that works without any sync, plus the Git commits of the file when the vault is a Git repository.
+
+```mermaid
+flowchart LR
+    subgraph writes["Writes"]
+        save["Editor save<br/>save_note_text · save_board_checked"]
+        agent["Agent / extension write<br/>agent_write"]
+        close["Note closed<br/>history_close"]
+        restore["Restore"]
+    end
+    subgraph store["Snapshot store (state dir)"]
+        tl["notes/&lt;note id&gt;.json<br/>timeline: time, author, reason, hash"]
+        obj["objects/ab/&lt;sha-256&gt;.z<br/>deflate, one per distinct content"]
+    end
+    save -- "content before (if new) + after,<br/>coalesced per 5 min" --> tl
+    agent -- "before + after, never coalesced" --> tl
+    close -- "seal the window" --> tl
+    restore -- "before + restored" --> tl
+    tl --> obj
+    git[(".git<br/>git log --follow")] --> list["list_versions"]
+    tl --> list --> ui["History view<br/>timeline + word diff"] & mcp["MCP list_versions / get_version / restore_version"]
+```
+
+- **Where.** `<state dir>/history/`, next to the index: `.unboundslate/history/` in a local vault (ignored by Git as derived data), the local cache folder for a vault in iCloud Drive, Google Drive, OneDrive or Dropbox ([onboarding.md](onboarding.md)), so snapshots are never synced and never written into a note. Blobs are content-addressed (SHA-256) and deflate-compressed; equal contents are stored once.
+- **When.** On every save, coalesced: saves by the same author within 5 minutes of the first save of a window update that window's snapshot, so a window keeps its last state. The content on disk before a save is captured first when it is not the latest snapshot (the first edit of a note: "as found on disk"; a change made outside the app: "changed outside the app"). Closing a note seals the window. Before and after every agent or extension write a snapshot is taken and never merged with others. Restores are snapshots too. Opening a note writes nothing; an unchanged save adds nothing.
+- **Retention.** Every snapshot for 7 days, then the last snapshot of each day for 90 days, then none; the newest snapshot of a note is always kept. A size cap (512 MB of content) drops the oldest snapshots first. Notes over 8 MB get no snapshots. The policy runs at most once an hour, and unreferenced blobs are deleted.
+- **Git.** In a Git repository, `git log --follow` of the file adds its commits (author, subject) to the timeline; their content comes from `git show`.
+- **History view.** Open a note, then **History** in the right column (or in the page header below 1280 px). The column lists versions by day with time, author (you, the agent's name, an extension, "outside the app", the commit author) and what happened. The page area shows the selected version: compared with now, or the changes made in that version; inline or side by side; changed words marked inside changed lines; unchanged stretches folded ("18 unchanged lines · show"); a rewrite of very long passages renders in pages of 400 lines. **Restore this version** (the one primary action) writes the version's exact bytes as a new save; the toast and ⌘Z undo it (refused if the file changed again since). **Copy** puts the version's text on the clipboard. ↑/↓ move through the timeline, Esc goes back to the page.
+- **Boards.** Board saves and agent board edits are snapshotted the same way. On the Canvas screen, **History** opens a drawer with the timeline and an item-level diff: items and links added or removed, items moved, resized, recoloured or with changed text, by name instead of JSON lines.
+- **Agents.** `list_versions`, `get_version` (exact text, or `diff: true` for a line diff to now) and `restore_version` (with `dry_run`, logged as an agent action, undoable with `undo_agent_change`).
+
+**Measured.**
+
+| Check | Result |
+| --- | --- |
+| 20 saves, one per simulated minute (`twenty_edits_follow_the_coalescing_policy`) | 5 snapshots: the found content + one per 5-minute window; a close seals, the next save starts a new one; another author never coalesces |
+| Restore (`restore_brings_back_exact_bytes…`) | BOM, CRLF, odd frontmatter: byte-identical; undo of the restore brings the edited text back; nothing is written next to the note |
+| Open + close + unchanged save (`opening_and_saving_unchanged_writes_no_byte…`) | 0 bytes changed, no snapshot added; the existing fidelity and safety suites pass unchanged |
+| Retention over 120 days of snapshots every 6 h | nothing older than 90 days, all of the last 7 days, one per day in between, unreferenced blobs deleted |
+| Diff of a 5,000-line note (427 KB, 30 changed lines), `diffText` in Vitest | median 1.7 ms (two unrelated 5,000-line notes: 20 ms) |
+| Same, in the history view (preview, dev build, WebKit) | diff + React render 9 ms (inline), 9 ms (side by side), 21–33 ms (a 5,000-line rewrite, first 400 lines rendered); click to painted frame 64–85 ms including the IPC round trip |
+
+### Inline comments (November 2026)
+
+**Before.** Comments existed only on boards (`src/board/Comments.tsx`). Notes had none, and agents could not leave a remark on a passage without editing the note (E1.4 ✗).
+
+**Now.**
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant E as Editor (decorations)
+    participant C as Comments column
+    participant R as Rust core
+    participant F as .unboundslate/comments/<note>.json
+    U->>E: select text, ⌘⌥M
+    E->>C: draft (quote + 32 chars before/after + position)
+    U->>C: type, ⌘⏎
+    C->>R: comments_add
+    R->>F: write the sidecar (the note is not touched)
+    U->>E: edit around or inside the passage, autosave
+    E->>R: save_note_text
+    R->>R: re-anchor every thread (exact → fuzzy → orphaned)
+    R->>F: refresh quote and context when they moved
+    E->>E: highlight from the editor's own text (same algorithm in TS)
+```
+
+- **Use.** Select text and press **⌘⌥M** (or **Comment on the selection** in the column). The **Comments** column lists threads in page order: the quoted passage, each comment with author and time, **Reply**, **Resolve** / **Reopen**, **Delete** on hover. Clicking a thread scrolls to its highlight; clicking a highlight opens its thread. Resolved threads fold under "Resolved · n" and show as a dashed underline when unfolded. Every change has Undo.
+- **Storage.** `.unboundslate/comments/<note id>.json` in the vault: threads with an anchor, status and comments. The Markdown never changes. Comments travel with the vault in cloud folders, and GitHub sync keeps them (`!comments/` in `.unboundslate/.gitignore`).
+- **Anchors** follow the W3C Web Annotation `TextQuoteSelector`: the quote, 32 characters before and after, a position hint, optionally a block id. They are matched on the plain text of the note (Markdown markup left out), whitespace-insensitively:
+  1. **exact** quote; several matches are told apart by the context, then by the position;
+  2. **fuzzy**: the text between the old context, or between the quote's first and last characters, if it is similar enough (Levenshtein ratio ≥ 0.4 between the old context, ≥ 0.6 otherwise) — this follows edits inside the quote;
+  3. **orphaned**: the thread stays, is listed under "Text no longer in the page" with its quote struck through, and is found again if the text comes back.
+  After every save the core re-anchors the note's threads and stores the moved quote and context, so a series of small edits never drifts out of range.
+- **Agents.** `get_node_context` includes the open threads (quote, `exact`/`fuzzy`/`orphaned`, line, conversation). `list_comments` lists them, `add_comment` starts a thread on a quote (`occurrence` when the quote is not unique) or replies, `resolve_comment` resolves or reopens. All writes support `dry_run`, are logged and undoable.
+- **Tests.** `src-tauri/tests/anchor-cases.json` holds 12 cases (insert and delete before and after the anchor, edits inside the quote, a typo fix, edits inside and around the quote, a different line wrap, two equal passages told apart by context, the quoted text deleted or replaced, the paragraph removed); both `core::comments` and `src/comments/anchor.test.ts` run them. `threads_follow_edits_and_orphans_are_kept` runs the same through real saves.
+
+### Watch out for (history and comments)
+
+- **History is per Mac.** It lives in the state directory, like the index: another Mac has its own history, and deleting the cache folder of a cloud vault deletes its history. Git commits are the shared history.
+- **Secrets in snapshots.** Snapshots are the note's content, so a token in a note is in its snapshots for up to 90 days. They stay on this Mac and out of Git and sync; the agent log masks secrets, the history does not.
+- **What triggers a snapshot.** Saves from this app, agent and extension writes and restores. A change made outside the app (Obsidian, a sync client) is captured when the note is next saved or closed here, not when it happens; the encrypted sync engine and Git pulls are not hooked yet.
+- **Restore with unsaved edits.** Restoring while the editor has unsaved changes keeps those changes and merges them on the next save (the safe-save path); save first for a clean restore.
+- **Anchors are on the text a reader sees.** The core strips the common Markdown markup; the editor uses its rendered text. Wikilinks shown as chips and embeds are not part of the editor's text, so a quote that spans them matches fuzzily or not at all. Comments on tables, code blocks and boards are not supported yet (board comments are separate, `src/board/Comments.tsx`).
+- **Comment authors** are this Mac's display name (the one board comments use) or the agent's MCP client name. There are no accounts or mentions yet.
+
 ### New Rust commands
 
 | Command | Module | Purpose |
@@ -274,6 +364,8 @@ The vault script never writes to the vaults and reports numbers and note paths o
 | `template_body(template, title, client)` | `core/templates.rs` | A template's filled body for `/template`. |
 | `index_problems()` | `Index::problems` | Files that could not be read as they are (frontmatter, encoding, skipped). |
 | `database_row(note)` | `core/database.rs` | The database a page is a row of, with schema and computed values (MCP `get_page_state`). |
+| `history_list(path)` · `history_get(path, version)` · `history_restore(path, version)` · `history_undo_restore(path, previous, restored)` · `history_close(path)` | `core/history.rs` | Timeline (snapshots + Git commits), exact bytes of a version, restore as a new save and its undo, seal the window on close. MCP `list_versions`, `get_version`, `restore_version`. |
+| `comments_get(note)` · `comments_add` · `comments_reply` · `comments_resolve` · `comments_edit` · `comments_delete` · `comments_restore` | `core/comments.rs` | Threads with their anchor state; changes to `.unboundslate/comments/<note>.json`. MCP `list_comments`, `add_comment`, `resolve_comment`. |
 
 ### Files
 
@@ -288,6 +380,10 @@ The vault script never writes to the vaults and reports numbers and note paths o
 | `src/pdf/PdfViewer.tsx`, `AnnotationList.tsx`, `useAnnotationLayer.ts`, `geometry.ts` | Viewer, list, state with Undo, pure geometry |
 | `src/graph/GraphView.tsx`, `graph.ts` | Canvas renderer and pure graph functions |
 | `scripts/gen-fixtures.mjs` | Regenerates the browser-preview fixtures and sample PDF from the demo vault |
+| `src/history/` | History: `diff.ts` (Myers line diff + word marks), `boardDiff.ts` (item-level board diff), `DiffView.tsx`, `HistoryPanel.tsx` (timeline, diff view, restore), `BoardHistory.tsx`, `store.ts`, `api.ts` |
+| `src/comments/` | Comments: `anchor.ts` (re-anchoring, same as the core), `editorComments.ts` (highlights, ⌘⌥M), `CommentsPanel.tsx`, `store.ts` |
+| `src/notepanel/` | The right column's Links · History · Comments · Tools switch |
+| `src-tauri/src/core/history.rs`, `core/comments.rs`, `mcp/note_tools.rs`, `app_history.rs` | Snapshot store and retention, comment store and anchoring, MCP tools, desktop commands |
 
 ### How to check it
 
@@ -301,7 +397,7 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 
 ## Watch out for
 
-- **Not yet like Notion:** inline database blocks without a separate database note, comments, page history and sharing, columns nested inside columns (the editor treats a column as one level). **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), pen input on iPad, section groups as their own level (deeper folders show as `group › section`), transcription of recordings (there is no local speech model yet; nothing is sent to a cloud).
+- **Not yet like Notion:** inline database blocks without a separate database note, sharing, suggested edits and @mentions in comments, columns nested inside columns (the editor treats a column as one level). **Not yet like OneNote:** free text boxes anywhere on a page (use the Canvas tab), pen input on iPad, section groups as their own level (deeper folders show as `group › section`), transcription of recordings (there is no local speech model yet; nothing is sent to a cloud).
 - **Recording needs the microphone permission.** The app bundle declares `NSMicrophoneUsageDescription` (`src-tauri/Info.plist`, merged by the Tauri CLI); macOS asks once. A signed, hardened build will additionally need the `com.apple.security.device.audio-input` entitlement. MediaRecorder exists in WebKit from macOS 14.1 / Safari 14.1; on older systems `/record` says so. While a recording runs, switching pages keeps recording; **Stop** is shown in the page that holds the recording.
 - **Timestamps belong to the recording above them** (or the first one in the page). A `[00:03:12]` line without any recording in the page is plain text.
 - **Moving a page out of a database's folder** makes it stop being a row of that database, as in any folder-based source.
@@ -342,4 +438,11 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 - Notion help, columns and synced layouts (reference for the feature): https://www.notion.com/help/columns-headings-and-dividers
 - Microsoft support, OneNote audio notes and playback from a point in the notes: https://support.microsoft.com/office/record-audio-or-video-notes-b90fa4a2-253b-47ec-99bd-c9b368268465
 - Workflowy and Logseq outliner keys (fold, indent, move) as the model for the outline keys; Logseq stores `collapsed:: true` in the file, which we chose not to do: https://docs.logseq.com/
+- W3C Web Annotation Data Model, `TextQuoteSelector` (exact, prefix, suffix) and `TextPositionSelector`: https://www.w3.org/TR/annotation-model/#text-quote-selector
+- Hypothesis, "Fuzzy anchoring" (how quote + context selectors are re-attached after edits): https://web.hypothes.is/blog/fuzzy-anchoring/
+- Myers, "An O(ND) Difference Algorithm and Its Variations" (1986), used for line and word diffs: http://www.xmailserver.org/diff2.pdf
+- Obsidian help, File recovery (snapshot interval and retention as the reference point): https://obsidian.md/help/plugins/file-recovery
+- Notion help, comments (inline comments on selected text, resolve): https://www.notion.com/help/comments-mentions-and-reminders ; page history retention per plan from `docs/research/notion.md`
+- Git documentation, `git log --follow` and `git show <rev>:<path>`: https://git-scm.com/docs/git-log , https://git-scm.com/docs/git-show
+- The teardowns in `docs/research/obsidian.md`, `notion.md` and `onenote.md` (history and comment features of those products).
 - No studies or YouTube videos were used.

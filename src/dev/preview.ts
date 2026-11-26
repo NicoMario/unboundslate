@@ -19,6 +19,8 @@ import { contentMock } from "./preview-content"; // --- content ---
 import { gitSyncMock } from "./gitsyncMock";
 // --- engine ---
 import { syntheticBoard } from "../board/engine/synth";
+// --- history ---
+import { historyMock } from "./historyMock";
 // --- C2-work --- Board v4 settings, views, field edits; ?board=rich
 import { boardMock, enrichBoard } from "./preview-board";
 import { workshopBoard } from "./preview-workshop"; // --- C1-facilitation ---
@@ -170,6 +172,9 @@ mockIPC((cmd, args) => {
   // --- onboarding ---
   const ob = onboardingMock(cmd, a);
   if (ob !== undefined) return ob;
+  // --- history ---
+  const hi = historyMock(cmd, a, fx);
+  if (hi !== undefined) return hi;
   // --- C2-work ---
   enrichBoard(fx);
   const bd = boardMock(cmd, a, fx);

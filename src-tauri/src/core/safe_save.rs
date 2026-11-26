@@ -70,9 +70,15 @@ impl Vault {
         let _guard = self.write_lock()?;
         // --- fidelity --- refuses to overwrite a non-UTF-8 file
         let disk = self.current_text(path)?;
+        // --- history --- the replaced content and the saved one go into the local history
+        let replaced = disk.clone();
         let write = |text: &str| -> CoreResult<String> {
+            self.history_before_write(path, replaced.as_deref());
             let abs = self.write_file(path, text)?;
-            Ok(self.index_file(&abs)?.unwrap_or_default())
+            let id = self.index_file(&abs)?.unwrap_or_default();
+            self.history_after_write(path, text, &super::history::Author::you(), super::history::Reason::Save);
+            self.comments_after_save(path, text); // --- history --- re-anchor inline comments
+            Ok(id)
         };
         let Some(base) = base else {
             let id = write(raw)?;
@@ -112,6 +118,18 @@ impl Vault {
     /// editor loaded or last saved it (None: unconditional).
     pub fn save_board_checked(&self, path: &str, canvas: &Canvas, base: Option<&Canvas>) -> CoreResult<BoardDoc> {
         let _guard = self.write_lock()?;
+        // --- history --- snapshot the board before and after the save
+        let replaced = std::fs::read_to_string(self.abs_path(path)?).ok();
+        self.history_before_write(path, replaced.as_deref());
+        let doc = self.save_board_checked_inner(path, canvas, base)?;
+        if let Ok(text) = std::fs::read_to_string(self.abs_path(path)?) {
+            self.history_after_write(path, &text, &super::history::Author::you(), super::history::Reason::Save);
+        }
+        Ok(doc)
+    }
+
+    // --- history --- the save itself (was the body of save_board_checked)
+    fn save_board_checked_inner(&self, path: &str, canvas: &Canvas, base: Option<&Canvas>) -> CoreResult<BoardDoc> {
         let Some(base) = base else { return self.save_board(path, canvas) };
         let disk_text = std::fs::read_to_string(self.abs_path(path)?).ok();
         let Some(disk) = disk_text.as_deref().and_then(|t| canvas::parse_canvas(t).ok()) else {

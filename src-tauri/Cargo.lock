@@ -6148,6 +6148,7 @@ dependencies = [
  "chrono",
  "csv",
  "fastembed",
+ "flate2",
  "futures-util",
  "hmac",
  "htmd",

@@ -67,7 +67,7 @@ const GITIGNORE_RULES: &[&str] = &[
     ".unboundslate/trash/",
 ];
 /// Files in `.unboundslate/` that are user data and are kept in Git.
-pub const KEPT_META_FILES: &[&str] = &["conventions.json", "agent-log.jsonl", "automations.json", "folds.json"];
+pub const KEPT_META_FILES: &[&str] = &["conventions.json", "agent-log.jsonl", "automations.json", "folds.json", /* --- history --- inline comments */ "comments/", "comments/**"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitSyncConfig {

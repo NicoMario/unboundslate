@@ -60,8 +60,9 @@ flowchart LR
 | E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |
 | E1.3 | Time-synced audio recordings | ✅ | `/record`, timestamps that seek the recording; no transcription |
 | E1.4 | Team spaces, roles and permissions | ✗ | |
-| E1.4 | Inline comments | ✗ | |
-| E1.4 | Version history with visual diff | ✗ | Undo and trash only |
+| E1.4 | Inline comments | ◐ | Threads on selected text (⌘⌥M), replies, resolve/reopen, comments column, highlights; anchors survive edits around and inside the quote, orphaned threads are kept; agents read them in `get_node_context` and write via MCP with dry run/undo ([knowledge.md](knowledge.md#inline-comments-november-2026)). Missing: @mentions, notifications, suggested edits, comments on tables/boards in pages |
+| E1.4 | Version history with visual diff | ✅ | Local snapshots without sync (coalesced per 5 min, on close, before/after agent writes; 7 days all, 90 days daily), Git commits in the timeline, word-level inline/side-by-side diff, item-level board diff, Restore with Undo, MCP `list_versions`/`get_version`/`restore_version` ([knowledge.md](knowledge.md#version-history-november-2026)) |
+| E1.4 | Extensions (plugins) | ◐ | Sandboxed command extensions with enforced capabilities, hash-pinned code outside the vault, writes as dry run → audit log → undo; two examples ([extensions.md](extensions.md)). Views, blocks, database views, formula functions, importers and MCP tools are designed, not built |
 | E1.4 | Page status draft / in review / verified | ◐ | `status: verified` is shown; no workflow |
 | E1.4 | Templates with `{{date}}`, `{{client}}`, `{{assignee}}` | ✅ | `type: template` notes, nine placeholders, UI and MCP `create_from_template` |
 

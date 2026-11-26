@@ -46,6 +46,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     "schedule_task",
     // --- agent tooling ---
     "undo_agent_session",
+    // --- history ---
+    "restore_version", "add_comment", "resolve_comment",
     // --- content ---
     "cluster_board",
     "board_to_notes",
@@ -478,6 +480,10 @@ pub fn definitions() -> Value {
         list.extend(crate::core::gcal::tools::definitions());
         list.extend(super::board_tools::definitions()); // --- content ---
     }
+    // --- history --- version history and inline comments
+    if let Some(list) = defs.as_array_mut() {
+        list.extend(super::note_tools::definitions());
+    }
     // --- agent tooling --- new read tools, budgets and LLM-oriented descriptions
     super::agent_tools::extend_definitions(&mut defs);
     defs
@@ -731,7 +737,12 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
         "get_node_context" => {
             let a: RefArgs = args(arguments)?;
             // --- performance --- the semantic `related` list only on request
-            Ok(serde_json::to_value(vault.node_context_with(&a.r#ref, a.include_related.unwrap_or(false))?).map_err(|e| ToolError::Failed(e.to_string()))?)
+            let mut v = serde_json::to_value(vault.node_context_with(&a.r#ref, a.include_related.unwrap_or(false))?).map_err(|e| ToolError::Failed(e.to_string()))?;
+            // --- history --- inline comments are part of the note context
+            if let Some(c) = vault.comments_for_agents(&a.r#ref) {
+                v["comments"] = c;
+            }
+            Ok(v)
         }
         "get_canvas_topology" => {
             let a: CanvasArgs = args(arguments)?;
@@ -1068,6 +1079,15 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
         n if crate::core::gcal::tools::NAMES.contains(&n) => {
             let (value, action) = crate::core::gcal::tools::call(vault, n, arguments, agent)?.ok_or_else(|| ToolError::UnknownTool(n.to_string()))?;
             if crate::core::gcal::tools::WRITE.contains(&n) {
+                logged(value, action)
+            } else {
+                Ok(value)
+            }
+        }
+        // --- history ---
+        n if super::note_tools::NAMES.contains(&n) => {
+            let (value, action) = super::note_tools::call(vault, n, arguments, agent)?;
+            if super::note_tools::WRITE.contains(&n) && arguments.get("dry_run").and_then(Value::as_bool) != Some(true) {
                 logged(value, action)
             } else {
                 Ok(value)

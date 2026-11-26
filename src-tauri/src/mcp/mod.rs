@@ -22,3 +22,5 @@ pub use stdio::serve_stdio;
 
 /// Default port of the local HTTP/SSE server.
 pub const DEFAULT_PORT: u16 = 4317;
+// --- history ---
+pub mod note_tools;

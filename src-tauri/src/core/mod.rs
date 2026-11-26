@@ -68,6 +68,10 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- history --- version history, inline comments, extensions
+pub mod comments;
+pub mod extensions;
+pub mod history;
 // --- C2-work ---
 pub mod work_board;
 

@@ -37,6 +37,8 @@ flowchart LR
 | `edit_canvas` | Add, connect, update and remove items on a whiteboard, as a list of operations. Items are stickies, text, frames, shapes, live cards, section cards and links. Without coordinates, new nodes are placed in the named frame (the frame grows) or next to the board. Nodes are addressed by id, by an `id` the agent chose earlier in the call, or by their exact text or frame name. If no match is found, the error lists the names on the board. A board can also be addressed by the name of the note it sits next to. The tool returns the new topology and Mermaid. |
 | `annotate_pdf` | Highlight a passage, with an optional comment. The passage must appear in the PDF text, and its page is found automatically. Notes that embed the PDF get their Extracted Highlights section updated. The layer stores the passage only; the viewer finds it in the text layer the first time the page is shown and stores the rectangles. |
 | `get_agent_activity`, `undo_agent_change` | The log, and undo of one entry. |
+| `list_versions`, `get_version`, `restore_version` | The version history of a note or board (local snapshots + Git commits), one version's exact text or its diff to now, and a restore as a new save (dry run, logged, undoable). See [knowledge.md](knowledge.md#version-history-november-2026). |
+| `list_comments`, `add_comment`, `resolve_comment` | Inline comment threads on a note (quote, anchor state, conversation); start a thread on a quote or reply; resolve or reopen. The note file never changes. `get_node_context` includes the open threads. |
 
 **How it works:**
 

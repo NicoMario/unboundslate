@@ -47,6 +47,9 @@ mod gitsync;
 // --- engine --- board rendering benchmark (debug builds)
 #[path = "app_bench.rs"]
 mod bench;
+// --- history ---
+#[path = "app_history.rs"]
+mod history;
 // --- C2-work --- Board v4 settings and saved views
 #[path = "app_work.rs"]
 mod work_board;
@@ -1024,6 +1027,8 @@ pub fn run() {
         .try_init();
 
     tauri::Builder::default()
+        // --- history --- sandboxed extension frames
+        .register_uri_scheme_protocol("usext", |_ctx, request| history::extension_protocol(request))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
@@ -1219,6 +1224,23 @@ pub fn run() {
             gitsync::gitsync_set_enabled,
             gitsync::gitsync_dismiss,
             gitsync::gitsync_open,
+            // --- history ---
+            history::history_list,
+            history::history_get,
+            history::history_restore,
+            history::history_close,
+            history::history_undo_restore,
+            history::comments_get,
+            history::comments_add,
+            history::comments_reply,
+            history::comments_resolve,
+            history::comments_edit,
+            history::comments_delete,
+            history::comments_restore,
+            history::extensions_list,
+            history::extension_approve,
+            history::extension_set_enabled,
+            history::extension_apply_edit,
             // --- C2-work ---
             work_board::work_board_prefs,
             work_board::save_work_board_prefs,

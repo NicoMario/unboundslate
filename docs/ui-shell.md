@@ -2,7 +2,7 @@
 
 ## Before
 
-Phase 1 shipped a plain React three-pane shell: a sidebar with client list, section list and import buttons, a node list, a reading view and an inspector. It used the v1 tokens (Obsidian `#0F1117`, Cobalt, Inter, JetBrains Mono), rounded bordered cards, pill chips and a light/dark toggle. That was enough to look at the Rust engine, but it was a generic file browser. The approved direction from the design canvas (page "v3 · Product") is a calm, telemetry-like product with one next step per screen, and the v2/v3 reviews explicitly rejected the card-and-sidebar look.
+Phase 1 shipped a plain React three-pane shell: a sidebar with client list, section list and import buttons, a node list, a reading view and an inspector. It used the v1 tokens (Obsidian `#0F1117`, Cobalt, Inter, JetBrains Mono), rounded bordered cards, pill chips and a light/dark toggle. That was enough to look at the Rust engine, but it was a generic file browser. The approved v3 design direction is a calm, telemetry-like product with one next step per screen, and the v2/v3 reviews explicitly rejected the card-and-sidebar look.
 
 ## Now
 
@@ -34,7 +34,7 @@ Rules kept from the review: no rounded bordered cards, no pill chips, no sidebar
 
 ### Light mode
 
-**Before.** The app was dark only. The design canvas defined one dark palette, and about 120 colours were written as hex values in components (canvas, graph, Gantt, calendar, PDF), so a second palette could not be applied.
+**Before.** The app was dark only. The v3 design defined one dark palette, and about 120 colours were written as hex values in components (canvas, graph, Gantt, calendar, PDF), so a second palette could not be applied.
 
 **Now.** **Settings → Appearance** offers Dark (default), Light and Match macOS. The choice is stored on this Mac (`localStorage`), not in the vault, so it never syncs or reaches agents.
 
@@ -154,7 +154,6 @@ npm run dev                               # then open http://localhost:1420/prev
 
 ## Sources
 
-- Design canvas, pages "v3 · Product" (screens Today, Work, Command, Canvas) and "v2 · Brand & Product" (brand kit): (design canvas, not public)
 - Tailwind CSS v4 theme variables: https://tailwindcss.com/docs/theme
 - Geist and Geist Mono via Fontsource: https://fontsource.org/fonts/geist, https://fontsource.org/fonts/geist-mono
 - Tauri v2 window customization (drag regions, `core:window:allow-start-dragging`): https://v2.tauri.app/learn/window-customization/

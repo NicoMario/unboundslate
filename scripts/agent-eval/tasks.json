@@ -6,8 +6,8 @@
   ],
   "age_days": 30,
   "touch": [
-   "01 Inbox/Akquise-Ideen (Entwurf).md",
-   "10 Unternehmen/Software-Abonnements.md"
+   "01 Inbox/Vertriebsideen (Entwurf).md",
+   "10 Firma/Software-Abonnements.md"
   ]
  },
  "tasks": [
@@ -87,7 +87,7 @@
      "tool": "link_nodes",
      "args": {
       "source": "Engpässe finden und gewichten",
-      "target": "10 Unternehmen/Methoden/Preismodelle und Startpakete.md",
+      "target": "10 Firma/Methoden/Preismodelle und Startpakete.md",
       "relation": "related",
       "dry_run": true
      }
@@ -126,7 +126,7 @@
     {
      "tool": "get_node_context",
      "args": {
-      "ref": "20 Mandate/Nordlicht Wohnbau/06 Aufgaben/00 Übersicht.md"
+      "ref": "20 Mandate/Nordlicht Wohnbau/06 Maßnahmen/00 Übersicht.md"
      }
     },
     {
@@ -208,7 +208,7 @@
       "step": 1,
       "list": "results",
       "key": "path",
-      "value": "10 Unternehmen/Methoden/Preismodelle und Startpakete.md",
+      "value": "10 Firma/Methoden/Preismodelle und Startpakete.md",
       "k": 3
      }
     ],
@@ -244,7 +244,7 @@
    ],
    "expect": {
     "contains": [
-     "Akquise-Ideen (Entwurf).md",
+     "Vertriebsideen (Entwurf).md",
      "Software-Abonnements.md"
     ],
     "not_contains": [
@@ -763,7 +763,7 @@
     {
      "tool": "import_preview",
      "args": {
-      "source": "${vault}/99 Archiv/Import/termine.ics"
+      "source": "${vault}/90 Ablage/Import/termine.ics"
      }
     }
    ],
@@ -771,7 +771,7 @@
     {
      "tool": "import_preview",
      "args": {
-      "source": "${vault}/99 Archiv/Import/termine.ics"
+      "source": "${vault}/90 Ablage/Import/termine.ics"
      }
     }
    ],
@@ -803,7 +803,7 @@
     {
      "tool": "get_node_context",
      "args": {
-      "ref": "20 Mandate/Nordlicht Wohnbau/06 Aufgaben/00 Übersicht.md"
+      "ref": "20 Mandate/Nordlicht Wohnbau/06 Maßnahmen/00 Übersicht.md"
      }
     },
     {
@@ -854,7 +854,7 @@
       "step": 1,
       "list": "results",
       "key": "path",
-      "value": "10 Unternehmen/Steuertermine.md",
+      "value": "10 Firma/Fristenkalender.md",
       "k": 1
      }
     ]
@@ -957,7 +957,7 @@
    ],
    "expect": {
     "contains": [
-     "Akquise-Ideen",
+     "Vertriebsideen",
      "Paketpreise"
     ],
     "not_contains": [
@@ -1101,7 +1101,7 @@
      "tool": "move_note",
      "args": {
       "ref": "Engpässe finden und gewichten",
-      "folder": "10 Unternehmen/Analyse",
+      "folder": "10 Firma/Analyse",
       "dry_run": true
      }
     },
@@ -1109,7 +1109,7 @@
      "tool": "move_note",
      "args": {
       "ref": "Engpässe finden und gewichten",
-      "folder": "10 Unternehmen/Analyse"
+      "folder": "10 Firma/Analyse"
      }
     },
     {
@@ -1124,7 +1124,7 @@
      "tool": "move_note",
      "args": {
       "ref": "Engpässe finden und gewichten",
-      "folder": "10 Unternehmen/Analyse",
+      "folder": "10 Firma/Analyse",
       "dry_run": true
      }
     },
@@ -1132,7 +1132,7 @@
      "tool": "move_note",
      "args": {
       "ref": "Engpässe finden und gewichten",
-      "folder": "10 Unternehmen/Analyse"
+      "folder": "10 Firma/Analyse"
      }
     },
     {
@@ -1145,10 +1145,10 @@
    "expect": {
     "last_ok": true,
     "files_exist": [
-     "10 Unternehmen/Methoden/Engpässe finden und gewichten.md"
+     "10 Firma/Methoden/Engpässe finden und gewichten.md"
     ],
     "files_absent": [
-     "10 Unternehmen/Analyse/Engpässe finden und gewichten.md"
+     "10 Firma/Analyse/Engpässe finden und gewichten.md"
     ]
    }
   },
@@ -1187,14 +1187,14 @@
     {
      "tool": "write_note",
      "args": {
-      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "ref": "10 Firma/Software-Abonnements.md",
       "append": "Test 1"
      }
     },
     {
      "tool": "write_note",
      "args": {
-      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "ref": "10 Firma/Software-Abonnements.md",
       "append": "Test 2"
      }
     },
@@ -1221,14 +1221,14 @@
     {
      "tool": "write_note",
      "args": {
-      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "ref": "10 Firma/Software-Abonnements.md",
       "append": "Test 1"
      }
     },
     {
      "tool": "write_note",
      "args": {
-      "ref": "10 Unternehmen/Software-Abonnements.md",
+      "ref": "10 Firma/Software-Abonnements.md",
       "append": "Test 2"
      }
     },
@@ -1260,7 +1260,7 @@
      5
     ],
     "unchanged": [
-     "10 Unternehmen/Software-Abonnements.md"
+     "10 Firma/Software-Abonnements.md"
     ]
    }
   }

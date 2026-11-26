@@ -230,6 +230,7 @@ export function TemplatePicker({ hasSelection, onPick, onSave, onClose }: Props)
                 <span className="text-[13px] text-dim">{shown.category}</span>
                 <span className="text-[22px] leading-tight font-light text-bone">{shown.name}</span>
                 <span className="text-[14px] leading-snug text-soft">{shown.purpose}</span>
+                {shown.credit && <span className="text-[12px] leading-snug text-dim">{shown.credit}</span>}
               </div>
               <dl className="grid grid-cols-3 border-y border-line py-3">
                 {[

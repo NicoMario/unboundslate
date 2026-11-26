@@ -10,7 +10,7 @@ Until Phase 4 the README marked whole areas as shipped ("Obsidian ✅ Built-in",
 
 ## Now
 
-**Quality, not only features (2026-11-26).** A ✅ now also means the feature survived real-world vaults and the 25k/50k benchmarks: see the gates and results in [audit-2026-11.md](audit-2026-11.md). Rows the audit found broken on real data (editor round trip, tables, links with umlauts, Today/Work on a real vault, parallel agent writes) were fixed in the hardening sprint and re-tested there.
+**Quality, not only features (2026-11-26).** A ✅ now also means the feature survived copies of two real-world vaults and the 25k/50k benchmarks: see the gates and results in [audit-2026-11.md](audit-2026-11.md). Rows the audit found broken on real data (editor round trip, tables, links with umlauts, Today/Work on a real vault, parallel agent writes) were fixed in the hardening sprint and re-tested there.
 
 ```mermaid
 flowchart LR
@@ -156,6 +156,7 @@ flowchart LR
 | Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
 | Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
 | Signed and notarised app | ✗ | |
+| Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | Current tree cleaned and credited; CC BY-SA canvases credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
 
 ### Tools outside the specification
 

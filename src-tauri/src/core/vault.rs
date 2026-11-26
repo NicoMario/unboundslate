@@ -190,7 +190,7 @@ pub struct Vault {
     /// Events waiting for the automation rules (see core/automation.rs).
     pub(crate) automation: super::automation::AutomationState,
     // --- conventions/ux ---
-    /// A user's vocabulary (core/conventions.rs), applied when indexing.
+    /// The vault's own vocabulary (core/conventions.rs), applied when indexing.
     pub(crate) conventions: std::sync::RwLock<Arc<super::conventions::Conventions>>,
     // --- data safety ---
     /// Serializes every write and read-modify-write (also across processes).
@@ -733,7 +733,7 @@ impl Vault {
                         node.frontmatter.id = id;
                     }
                 }
-                // --- conventions/ux --- a user's client/status vocabulary, index only
+                // --- conventions/ux --- the vault's client/status vocabulary, index only
                 self.conventions().apply(&rel, &mut node.frontmatter);
                 // --- work (Trello/Jira) --- what the automation rules compare against
                 let before = if emit { self.index.get_summary_by_path(&rel)?.or(self.index.get_summary(&node.frontmatter.id)?) } else { None };

@@ -97,29 +97,29 @@ fn links_to_obsidian_file_formats_resolve_and_others_do_not() {
 #[test]
 fn identical_names_are_ambiguous_never_silently_picked() {
     let (_d, v) = vault(&[
-        ("A/00 Arbeitsstand.md", b"a\n"),
-        ("B/C/00 Arbeitsstand.md", b"b\n"),
-        ("A/Link.md", b"[[00 Arbeitsstand]]\n"),
+        ("A/00 Projektstand.md", b"a\n"),
+        ("B/C/00 Projektstand.md", b"b\n"),
+        ("A/Link.md", b"[[00 Projektstand]]\n"),
         ("Other.md", b"---\ntitle: Shared\n---\n"),
         ("Deep/Shared.md", b"x\n"),
     ]);
-    match v.index.resolve("00 Arbeitsstand") {
+    match v.index.resolve("00 Projektstand") {
         Err(CoreError::Ambiguous { candidates, .. }) => assert_eq!(candidates.len(), 2),
         other => panic!("expected ambiguous, got {other:?}"),
     }
-    let err = v.write_note(&NoteInput { status: Some("x".into()), ..note("00 Arbeitsstand") }).unwrap_err();
+    let err = v.write_note(&NoteInput { status: Some("x".into()), ..note("00 Projektstand") }).unwrap_err();
     assert!(err.to_string().contains("ambiguous"), "{err}");
-    assert_eq!(v.index.resolve("B/C/00 Arbeitsstand").unwrap().unwrap().path, "B/C/00 Arbeitsstand.md");
-    assert_eq!(v.index.resolve("C/00 Arbeitsstand").unwrap().unwrap().path, "B/C/00 Arbeitsstand.md");
+    assert_eq!(v.index.resolve("B/C/00 Projektstand").unwrap().unwrap().path, "B/C/00 Projektstand.md");
+    assert_eq!(v.index.resolve("C/00 Projektstand").unwrap().unwrap().path, "B/C/00 Projektstand.md");
     // A file name beats a title: `Shared` is the file Deep/Shared.md, as in Obsidian.
     assert_eq!(v.index.resolve("Shared").unwrap().unwrap().path, "Deep/Shared.md");
     // Ids come from the path: no collisions, no `~` suffixes.
-    let a = v.index.resolve("A/00 Arbeitsstand").unwrap().unwrap();
-    let b = v.index.resolve("B/C/00 Arbeitsstand").unwrap().unwrap();
+    let a = v.index.resolve("A/00 Projektstand").unwrap().unwrap();
+    let b = v.index.resolve("B/C/00 Projektstand").unwrap().unwrap();
     assert_ne!(a.id, b.id);
     assert!(!a.id.contains('~') && !b.id.contains('~'));
-    assert_eq!(a.label, "00 Arbeitsstand (A)");
-    assert_eq!(b.label, "00 Arbeitsstand (B/C)");
+    assert_eq!(a.label, "00 Projektstand (A)");
+    assert_eq!(b.label, "00 Projektstand (B/C)");
     // A body link picks the note in the linking note's folder, as Obsidian does.
     let link = v.index.resolve("A/Link").unwrap().unwrap();
     assert_eq!(v.index.outgoing(&link.id).unwrap()[0].target_id.as_deref(), Some(a.id.as_str()));

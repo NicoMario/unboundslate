@@ -1,6 +1,6 @@
 # UnboundSlate brand kit (v2)
 
-Design canvas with the full kit: (design canvas, not public) (page "v2 · Brand & Product").
+The kit below is the complete source: the mark, its construction grid, the colour roles and the type families. Product screens follow the v3 design system described in [docs/ui-shell.md](../docs/ui-shell.md) (hairlines instead of cards, square corners, light Geist weights, numbers set like telemetry).
 
 ## Mark: U-Node
 

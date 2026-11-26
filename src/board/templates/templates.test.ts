@@ -128,4 +128,10 @@ describe("template library v2", () => {
     expect(searchTemplates(CATALOG, "", "Icebreakers").every((t) => t.category === "Icebreakers")).toBe(true);
     expect(searchTemplates(CATALOG, "osterwalder", "All").map((t) => t.id)).toEqual(["bmc"]);
   });
+
+  it("credits the CC BY-SA canvases it is based on", () => {
+    for (const id of ["lean-canvas", "bmc", "value-proposition"]) {
+      expect(CATALOG.find((t) => t.id === id)?.credit).toMatch(/^Based on .+ \(CC BY-SA 3\.0\)$/);
+    }
+  });
 });

@@ -4,7 +4,7 @@ Status: 26 November 2026. Synthesis of the 24 teardowns in this folder. Every cl
 
 ## Before
 
-Until this research the backlog ([parity.md](../parity.md)) measured UnboundSlate against its own specification. That told us what was *built*, not how far each area is from the best tool people actually use. A user's verdict was that every category is still "galaxies away" in depth, polish, felt speed and beauty: the whiteboard is functional but neither strong, simple nor beautiful; the kanban is cramped; the knowledge side lacks the editor, navigation and organisation depth of Obsidian, OneNote and Notion.
+Until this research the backlog ([parity.md](../parity.md)) measured UnboundSlate against its own specification. That told us what was *built*, not how far each area is from the best tool people actually use. Hands-on use showed that every category was still far behind in depth, polish, felt speed and beauty: the whiteboard is functional but neither strong, simple nor beautiful; the kanban is cramped; the knowledge side lacks the editor, navigation and organisation depth of Obsidian, OneNote and Notion.
 
 ## Now
 
@@ -84,7 +84,7 @@ The rule for this list: an idea qualifies only if it uses something incumbents s
 
 ### Prioritised roadmap
 
-Ordered by impact on a user's three complaints, then by how much each step unlocks.
+Ordered by impact on those three gaps (whiteboard, kanban, knowledge), then by how much each step unlocks.
 
 ```mermaid
 gantt

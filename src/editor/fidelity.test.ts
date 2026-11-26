@@ -59,9 +59,9 @@ export const FIXTURES: Record<string, string> = {
   rules: "***\n\n___\n\n- - -\n",
   escapes: "a \\| b and 1\\. not a list and \\*stars\\* and C:\\\\path\n",
   autolinks: "See <https://example.com/a?b=c> and https://plain.example.com and <mail@example.com>.\n",
-  angleLinks: "siehe [Reproduktion](<Raumplanung Werkstatt.md>) und [Bild](Mein%20Bild.png) und [x](<a b.md> \"Titel\").\n",
+  angleLinks: "siehe [Raumplanung](<Raumplanung im Neubau.md>) und [Bild](Mein%20Bild.png) und [x](<a b.md> \"Titel\").\n",
   refLinks: "Read [the docs][d] and [d].\n\n[d]: https://example.com/docs \"Docs\"\n",
-  boldLinks: "**Maßgeblich ist [[Vertriebsplan|Plan]].** and **[[Neukunden|öffnen]]** and *[[Note]]*\n",
+  boldLinks: "**Maßgeblich ist [[Vertriebsplan|Plan]].** and **[[Einarbeitung|öffnen]]** and *[[Note]]*\n",
   currency: "**ca. 580 US-$/Monat für A, ca. 537 US-$ danach**. Also $5 and $10, and $x^2$ math.\n",
   inlineHtml: 'Text <span style="color:red">rot</span> weiter<br>neu <kbd>⌘</kbd>\n',
   blockHtml: "<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n\n<!-- a comment -->\n",
@@ -127,10 +127,10 @@ describe("one edit changes only that block", () => {
   });
 
   test("angle-bracket links survive an edit next to them", () => {
-    const md = "siehe [Reproduktion](<Raumplanung Werkstatt.md>) jetzt\n";
+    const md = "siehe [Raumplanung](<Raumplanung im Neubau.md>) jetzt\n";
     const ed = open(md);
     type(ed, "jetzt", "!");
-    expect(ed.getMarkdown()).toBe("siehe [Reproduktion](<Raumplanung Werkstatt.md>) jetzt!\n");
+    expect(ed.getMarkdown()).toBe("siehe [Raumplanung](<Raumplanung im Neubau.md>) jetzt!\n");
   });
 
   test("CRLF files stay CRLF", () => {

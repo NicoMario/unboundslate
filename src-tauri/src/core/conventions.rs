@@ -1,7 +1,7 @@
-//! Vault conventions: a user's vocabulary mapped onto the core model.
+//! Vault conventions: the vault's own vocabulary mapped onto the core model.
 //!
 //! Real vaults rarely say `client:`. One says `customer:` or `kunde:`, keeps
-//! every client below `20 Kunden/<name>/`, writes German status words and
+//! every client below `Kunden/<name>/`, writes German status words and
 //! tracks action items as `- [ ]` lines in ordinary notes. The mapping lives
 //! in `.unboundslate/conventions.json` (one per vault, edited in Settings)
 //! and is applied in exactly one place: when a note is indexed
@@ -924,14 +924,14 @@ pub(crate) mod tests {
         let c = owner_like();
         let none = |_: &str| None;
         assert_eq!(c.derive_client("20 Clients/Nordwind GmbH/02 Projects/a.md", "note", "a", &none).as_deref(), Some("Nordwind GmbH"));
-        assert_eq!(c.derive_client("20 Clients/_TEMPLATE Client/00 Cockpit.md", "customer", "00 Cockpit", &none), None);
-        assert_eq!(c.derive_client("40 Templates/Cockpit.md", "customer", "Cockpit", &|_| Some("Real".into())), None);
+        assert_eq!(c.derive_client("20 Clients/_TEMPLATE Client/00 Steckbrief.md", "customer", "00 Steckbrief", &none), None);
+        assert_eq!(c.derive_client("40 Templates/Steckbrief.md", "customer", "Steckbrief", &|_| Some("Real".into())), None);
         let field = |k: &str| (k == "customer").then(|| "Kranich AG".to_string());
         assert_eq!(c.derive_client("01 Inbox/x.md", "note", "x", &field).as_deref(), Some("Kranich AG"));
         let placeholder = |k: &str| (k == "customer").then(|| "REPLACE-ME".to_string());
         assert_eq!(c.derive_client("01 Inbox/x.md", "note", "x", &placeholder), None);
         let name = |k: &str| (k == "customer_name").then(|| "Kranich AG".to_string());
-        assert_eq!(c.derive_client("10 Company/cockpit.md", "customer", "Cockpit", &name).as_deref(), Some("Kranich AG"));
+        assert_eq!(c.derive_client("10 Company/steckbrief.md", "customer", "Steckbrief", &name).as_deref(), Some("Kranich AG"));
         // A nested pattern only matches when the rest of the path follows it.
         let nested = Conventions { client_folders: vec!["areas/{client}/work/".into()], ..Default::default() }.normalized();
         assert_eq!(nested.client_from_path("areas/Acme/work/x.md").as_deref(), Some("Acme"));
@@ -971,15 +971,15 @@ pub(crate) mod tests {
         assert!(Conventions { client_folders: vec!["x/".into()], ..Default::default() }.validate().is_err());
     }
 
-    /// A synthetic vault with a user's kind of conventions.
+    /// A synthetic vault with typical German consulting conventions.
     pub(crate) fn write_owner_like_vault(root: &Path) {
         let files: &[(&str, &str)] = &[
             ("01 Inbox/Idee.md", "---\ntype: note\nstatus: draft\n---\n# Idee\n"),
-            ("20 Clients/Nordwind GmbH/00 Cockpit.md", "---\ntype: customer\ncustomer_id: nordwind\ncustomer_name: Nordwind GmbH\nstatus: active\n---\n# Cockpit\n\n- [ ] Vertrag gegenzeichnen 📅 2026-12-01\n- [x] Kickoff\n"),
+            ("20 Clients/Nordwind GmbH/00 Steckbrief.md", "---\ntype: customer\ncustomer_id: nordwind\ncustomer_name: Nordwind GmbH\nstatus: active\n---\n# Steckbrief\n\n- [ ] Vertrag gegenzeichnen 📅 2026-12-01\n- [x] Kickoff\n"),
             ("20 Clients/Nordwind GmbH/05 Meetings/2026-11-20 – Kickoff.md", "---\ntype: meeting\ncustomer: Nordwind GmbH\nstatus: erledigt\n---\n# Kickoff\n\n- [ ] Zugang zum NAS klären (due: 2026-11-28) ⏫\n- [ ] Protokoll verschicken #intern\n"),
             ("20 Clients/Nordwind GmbH/06 Tasks/00 Overview.md", "---\ntype: index\ncustomer: Nordwind GmbH\n---\n# Tasks\n\n- [ ] \n"),
-            ("20 Clients/Kranich AG/00 Cockpit.md", "---\ntype: customer\ncustomer_name: Kranich AG\n---\n# Cockpit\n"),
-            ("20 Clients/_TEMPLATE Client/00 Cockpit.md", "---\ntype: customer\ncustomer_name: REPLACE-ME\n---\n- [ ] Template item\n"),
+            ("20 Clients/Kranich AG/00 Steckbrief.md", "---\ntype: customer\ncustomer_name: Kranich AG\n---\n# Steckbrief\n"),
+            ("20 Clients/_TEMPLATE Client/00 Steckbrief.md", "---\ntype: customer\ncustomer_name: REPLACE-ME\n---\n- [ ] Template item\n"),
             ("40 Templates/Meeting.md", "---\ntype: template\ncustomer: REPLACE-ME\n---\n- [ ] Agenda\n"),
             ("10 Company/Strategy Paper.md", "---\ntype: note\nstatus: active\n---\n# Strategy\n"),
         ];
@@ -1016,11 +1016,11 @@ pub(crate) mod tests {
         assert!(!p.changes.is_empty() && !p.evidence.is_empty());
 
         // Apply: index only, files untouched.
-        let before: Vec<String> = ["20 Clients/Nordwind GmbH/00 Cockpit.md", "40 Templates/Meeting.md"].iter().map(|f| std::fs::read_to_string(dir.path().join(f)).unwrap()).collect();
+        let before: Vec<String> = ["20 Clients/Nordwind GmbH/00 Steckbrief.md", "40 Templates/Meeting.md"].iter().map(|f| std::fs::read_to_string(dir.path().join(f)).unwrap()).collect();
         v.save_conventions(p.proposed.clone()).unwrap();
         let names: Vec<String> = v.index.clients().unwrap().into_iter().map(|c| c.name).collect();
         assert_eq!(names, vec!["Kranich AG".to_string(), "Nordwind GmbH".into()]);
-        let after: Vec<String> = ["20 Clients/Nordwind GmbH/00 Cockpit.md", "40 Templates/Meeting.md"].iter().map(|f| std::fs::read_to_string(dir.path().join(f)).unwrap()).collect();
+        let after: Vec<String> = ["20 Clients/Nordwind GmbH/00 Steckbrief.md", "40 Templates/Meeting.md"].iter().map(|f| std::fs::read_to_string(dir.path().join(f)).unwrap()).collect();
         assert_eq!(before, after);
         assert!(Conventions::exists(dir.path()));
         assert_eq!(Conventions::load(dir.path()), v.conventions().as_ref().clone());

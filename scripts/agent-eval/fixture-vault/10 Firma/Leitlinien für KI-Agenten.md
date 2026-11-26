@@ -2,7 +2,7 @@
 type: process
 status: active
 ---
-# Regeln für KI-Assistenten
+# Leitlinien für KI-Agenten
 
 - Neue Notizen mit `status: draft` in `01 Inbox`.
 - Bestehende Notizen nicht stillschweigend überschreiben.

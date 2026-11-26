@@ -12,7 +12,7 @@ attendees:
 - email: dana.reyes@acme.example
   name: Dana Reyes
   response: accepted
-- email: alex@slatehouse.example
+- email: alex.morgan@slatehouse.example
   name: Alex
   organizer: true
 recurrence:
@@ -20,7 +20,7 @@ recurrence:
 recurring_event_id: demo-gcal-acme-weekly
 color: '7'
 gcal_event_id: demo-gcal-acme-weekly-20261125
-gcal_account: alex@slatehouse.example
+gcal_account: alex.morgan@slatehouse.example
 gcal_calendar: primary
 demo: true
 ---

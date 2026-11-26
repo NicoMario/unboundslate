@@ -193,7 +193,7 @@ What makes Miro feel the way it does, and what we should beat rather than copy. 
 **Weaknesses to avoid**
 
 - **Clutter and mode overload.** Each new format (Docs, Tables, Slides, Prototypes, Talktrack, Engage, Flows, Sidekicks) adds panels and buttons; users name the learning curve as the second biggest complaint.
-- **Latency under load.** Browser rendering plus network sync: lag when zoomed out, slow loading with images, jitter with the pen. A native Tauri/WebKit app with local files and level-of-detail rendering should feel instant by comparison. That is our clearest quality win, if we measure it (see the 3 000-node benchmark in `canvas.md`; the goal is 10 000+ at 60 fps in the real window).
+- **Latency under load.** Browser rendering plus network sync: lag when zoomed out, slow loading with images, jitter with the pen. A native Tauri/WebKit app with local files and level-of-detail rendering should feel instant by comparison. That is our clearest quality win, if we measure it (see the 3 000-node benchmark in `canvas.md`; the goal is 10 000+ nodes at 60 fps in the real window).
 - **Facilitation that grabs control.** Summoning people's viewports is abrupt. Softer alternatives: a "come here" request that participants accept, a breadcrumb back to where they were, an outline everyone can follow on their own.
 
 ---

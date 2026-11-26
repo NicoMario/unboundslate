@@ -3,7 +3,7 @@
 //! - **Review state.** Every logged action can be marked reviewed (accepted)
 //!   or undone; [`Vault::agent_action_diff`] returns before/after per file.
 //! - **Scopes.** A scoped agent (an MCP token or `--scope` on the headless
-//!   server) may only write paths matching its globs, e.g. `20 Kunden/Acme/**`.
+//!   server) may only write paths matching its globs, e.g. `Kunden/Acme/**`.
 //!   The check runs on the files a tool actually changed; a write that strays
 //!   outside is rolled back and refused ([`scope_violation`]).
 //! - **External edits.** While an agent session is active (an MCP client made
@@ -346,9 +346,9 @@ mod tests {
 
     #[test]
     fn globs_match_folders_and_wildcards() {
-        assert!(glob_match("20 Kunden/Acme/**", "20 Kunden/Acme/05 Meetings/x.md"));
-        assert!(glob_match("20 Kunden/Acme", "20 Kunden/Acme/x.md"));
-        assert!(!glob_match("20 Kunden/Acme/**", "20 Kunden/Acme GmbH/x.md"));
+        assert!(glob_match("Kunden/Acme/**", "Kunden/Acme/05 Meetings/x.md"));
+        assert!(glob_match("Kunden/Acme", "Kunden/Acme/x.md"));
+        assert!(!glob_match("Kunden/Acme/**", "Kunden/Acme GmbH/x.md"));
         assert!(glob_match("notes/*.md", "notes/a.md"));
         assert!(!glob_match("notes/*.md", "notes/sub/a.md"));
         assert!(!glob_match("**/Vorlagen/**", "40 Vorlagen/x.md"));

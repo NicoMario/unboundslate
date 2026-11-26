@@ -561,7 +561,7 @@ struct FakeGithub {
 
 impl github::RepoApi for FakeGithub {
     fn login(&self) -> crate::core::CoreResult<String> {
-        Ok("alex".into())
+        Ok("alex-morgan".into())
     }
     fn list_repos(&self) -> crate::core::CoreResult<Vec<github::RepoInfo>> {
         Ok(vec![])
@@ -574,9 +574,9 @@ impl github::RepoApi for FakeGithub {
         std::process::Command::new(git::git_binary()).args(["init", "--quiet", "--bare"]).arg(&path).output().unwrap();
         self.created.lock().unwrap().push((name.into(), private));
         Ok(github::RepoInfo {
-            full_name: format!("alex/{name}"),
+            full_name: format!("alex-morgan/{name}"),
             private,
-            html_url: format!("https://github.com/alex/{name}"),
+            html_url: format!("https://github.com/alex-morgan/{name}"),
             clone_url: path.display().to_string(),
             ssh_url: String::new(),
             default_branch: None,
@@ -609,16 +609,16 @@ fn create_and_pick_a_repository_through_the_github_api() {
     let (_d1, a) = vault();
     write(&a, "notes/plan.md", &note(&TEN));
     let name = github::default_repo_name("Vault");
-    let setup = a.git_setup_for(Some(&fake), Some("alex".into()), &SetupChoice::Create { name: name.clone(), private: true }).unwrap();
+    let setup = a.git_setup_for(Some(&fake), Some("alex-morgan".into()), &SetupChoice::Create { name: name.clone(), private: true }).unwrap();
     assert_eq!(fake.created.lock().unwrap().as_slice(), &[(name.clone(), true)]);
     a.git_sync_setup(&setup, &ctx("Studio")).unwrap();
     let st = a.git_sync_status();
-    assert_eq!(st.repo.as_deref(), Some(format!("alex/{name}").as_str()));
-    assert_eq!(st.web_url.as_deref(), Some(format!("https://github.com/alex/{name}").as_str()));
-    assert_eq!(a.git_sync_config().unwrap().login.as_deref(), Some("alex"));
+    assert_eq!(st.repo.as_deref(), Some(format!("alex-morgan/{name}").as_str()));
+    assert_eq!(st.web_url.as_deref(), Some(format!("https://github.com/alex-morgan/{name}").as_str()));
+    assert_eq!(a.git_sync_config().unwrap().login.as_deref(), Some("alex-morgan"));
     // A second Mac picks the existing repository and gets the files.
     let (_d2, b) = vault();
-    let setup = b.git_setup_for(Some(&fake), Some("alex".into()), &SetupChoice::Existing { full_name: format!("alex/{name}") }).unwrap();
+    let setup = b.git_setup_for(Some(&fake), Some("alex-morgan".into()), &SetupChoice::Existing { full_name: format!("alex-morgan/{name}") }).unwrap();
     assert_eq!(setup.branch.as_deref(), Some("main"));
     b.git_sync_setup(&setup, &ctx("Air")).unwrap();
     assert_eq!(read(&b, "notes/plan.md"), note(&TEN));
@@ -627,7 +627,7 @@ fn create_and_pick_a_repository_through_the_github_api() {
     let dup = c.git_setup_for(Some(&fake), None, &SetupChoice::Create { name: name.clone(), private: true }).unwrap_err();
     assert!(dup.to_string().contains("exists already"), "{dup}");
     assert!(c.git_setup_for(Some(&fake), None, &SetupChoice::Create { name: "bad name".into(), private: true }).is_err());
-    assert!(c.git_setup_for(None, None, &SetupChoice::Existing { full_name: "alex/x".into() }).unwrap_err().to_string().contains("connect GitHub"));
+    assert!(c.git_setup_for(None, None, &SetupChoice::Existing { full_name: "alex-morgan/x".into() }).unwrap_err().to_string().contains("connect GitHub"));
     assert!(c.git_setup_for(None, None, &SetupChoice::Adopt).is_err());
     assert!(c.git_sync_config().is_none());
 }

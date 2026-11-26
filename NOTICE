@@ -1,0 +1,115 @@
+UnboundSlate
+Copyright (C) 2026 UnboundSlate contributors
+
+UnboundSlate is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See LICENSE for the full text.
+
+The UnboundSlate name and the U-Node logo (brand/, public/logo.svg,
+src-tauri/icons/) identify this project. The AGPL covers the code and the
+files in this repository; it does not grant permission to use the name or
+logo in a way that suggests endorsement of a modified version or another
+product.
+
+This file lists third-party work that UnboundSlate uses, adapts or downloads.
+Every dependency keeps its own licence. The exact, complete list of packages
+and versions is in package-lock.json (npm) and src-tauri/Cargo.lock (Rust);
+a full licence report for a binary release can be generated with
+`npx license-checker --summary` and `cargo about`.
+
+
+1. Board templates based on published canvases
+------------------------------------------------
+
+The following built-in board templates (src/board/templates/catalog.ts) are
+re-drawn adaptations of published canvases. Each is also credited in the
+template picker.
+
+- Lean Canvas, by Ash Maurya (LEANSTACK), adapted from the Business Model
+  Canvas. Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+  https://leanstack.com/lean-canvas
+- Business Model Canvas, by Strategyzer AG (Alexander Osterwalder).
+  Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+  https://www.strategyzer.com/library/the-business-model-canvas
+- Value Proposition Canvas, by Strategyzer AG.
+  Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+  https://www.strategyzer.com/library/the-value-proposition-canvas
+
+CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
+The adapted templates (their layout and labels) are shared under the same
+licence. UnboundSlate is not affiliated with or endorsed by LEANSTACK or
+Strategyzer AG.
+
+The other templates follow widely published facilitation methods (for
+example Crazy 8s, pre-mortem, retrospectives, BPMN shapes); their sources are
+listed in docs/canvas.md.
+
+
+2. Fonts
+--------
+
+Bundled through the @fontsource-variable packages, under the SIL Open Font
+License 1.1 (https://openfontlicense.org):
+
+- Geist and Geist Mono, by Vercel. https://vercel.com/font
+- Newsreader, by Production Type. https://fonts.google.com/specimen/Newsreader
+
+
+3. Icons
+--------
+
+- Lucide (lucide-react), ISC License. https://lucide.dev
+
+
+4. Machine-learning model (downloaded at runtime, not bundled)
+--------------------------------------------------------------
+
+- EmbeddingGemma 300M, by Google. Used for optional on-device semantic
+  search. The weights are NOT part of this repository or of any release
+  build: the app downloads them from Hugging Face only after the user clicks
+  Install model (Agents screen), which names the licence before the download.
+  They are provided under the Gemma Terms of Use
+  (https://ai.google.dev/gemma/terms), which are not an open-source licence.
+  Do not bundle the weights in redistributed builds.
+
+
+5. Main libraries (by category)
+-------------------------------
+
+Desktop shell and core (Rust)
+- Tauri and its plugins (MIT or Apache-2.0)
+- tokio, axum, serde, serde_json, serde_yaml, notify, regex, chrono, uuid,
+  walkdir, anyhow, thiserror, tracing, ureq (MIT and/or Apache-2.0)
+- rusqlite with the bundled SQLite (MIT; SQLite is in the public domain),
+  sqlite-vec (MIT or Apache-2.0)
+- fastembed and ONNX Runtime for local embeddings (Apache-2.0, MIT)
+- lopdf, pdf-writer, svg2pdf, tiny-skia, pulldown-cmark, htmd (MIT,
+  Apache-2.0 or BSD-3-Clause)
+- chacha20poly1305, argon2, hmac, sha2 (RustCrypto, MIT or Apache-2.0)
+- keyring (MIT or Apache-2.0)
+- webpki-roots (CDLA-Permissive-2.0)
+
+User interface (npm)
+- React and React DOM (MIT), zustand (MIT)
+- TipTap and ProseMirror (MIT)
+- pdf.js / pdfjs-dist (Apache-2.0)
+- KaTeX (MIT), lowlight / highlight.js (MIT / BSD-3-Clause)
+- d3-force (ISC)
+- Tailwind CSS (MIT)
+
+Build and test tools (not shipped in the app)
+- Vite, Vitest, TypeScript, jsdom, @resvg/resvg-js (MIT, Apache-2.0,
+  MPL-2.0); caniuse-lite data (CC-BY-4.0)
+
+All of these licences are compatible with the AGPL-3.0-or-later.
+
+
+6. Product names
+----------------
+
+Mural, Miro, Notion, Obsidian, OneNote, Jira, Trello, Linear, GitHub, Google
+Calendar, AFFiNE, Excalidraw, FigJam, Plane, AppFlowy, Anytype and other
+product names in this repository are trademarks of their respective owners.
+They are mentioned only to describe compatibility and for comparison.
+UnboundSlate is not affiliated with, sponsored or endorsed by any of them.

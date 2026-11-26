@@ -8,8 +8,8 @@
 type Any = Record<string, any>;
 
 const REPOS = [
-  { full_name: "alex/unboundslate-research-notes", private: true, html_url: "https://github.com/alex/unboundslate-research-notes", clone_url: "https://github.com/alex/unboundslate-research-notes.git", ssh_url: "", default_branch: null, empty: true, pushed_at: null },
-  { full_name: "alex/notes", private: true, html_url: "https://github.com/alex/notes", clone_url: "https://github.com/alex/notes.git", ssh_url: "", default_branch: "main", empty: false, pushed_at: "2026-11-24T16:12:00Z" },
+  { full_name: "alex-morgan/unboundslate-research-notes", private: true, html_url: "https://github.com/alex-morgan/unboundslate-research-notes", clone_url: "https://github.com/alex-morgan/unboundslate-research-notes.git", ssh_url: "", default_branch: null, empty: true, pushed_at: null },
+  { full_name: "alex-morgan/notes", private: true, html_url: "https://github.com/alex-morgan/notes", clone_url: "https://github.com/alex-morgan/notes.git", ssh_url: "", default_branch: "main", empty: false, pushed_at: "2026-11-24T16:12:00Z" },
   { full_name: "slatehouse/handbook", private: false, html_url: "https://github.com/slatehouse/handbook", clone_url: "https://github.com/slatehouse/handbook.git", ssh_url: "", default_branch: "main", empty: false, pushed_at: "2026-11-20T10:02:00Z" },
 ];
 
@@ -52,9 +52,9 @@ export function gitSyncMock(cmd: string, a: Any, params: URLSearchParams): unkno
   const status = () => ({
     configured: g.configured,
     enabled: g.enabled,
-    remote_url: g.configured ? "https://github.com/alex/unboundslate-research-notes.git" : null,
-    repo: g.configured ? "alex/unboundslate-research-notes" : null,
-    web_url: g.configured ? "https://github.com/alex/unboundslate-research-notes" : null,
+    remote_url: g.configured ? "https://github.com/alex-morgan/unboundslate-research-notes.git" : null,
+    repo: g.configured ? "alex-morgan/unboundslate-research-notes" : null,
+    web_url: g.configured ? "https://github.com/alex-morgan/unboundslate-research-notes" : null,
     branch: g.configured ? "main" : null,
     last_sync: g.configured ? (mode === "conflict" ? "2026-11-26T09:12:30+01:00" : "2026-11-26T09:38:04+01:00") : null,
     last_attempt: g.configured ? "2026-11-26T09:38:04+01:00" : null,
@@ -74,7 +74,7 @@ export function gitSyncMock(cmd: string, a: Any, params: URLSearchParams): unkno
     case "gitsync_connection":
       return {
         connected: g.connected,
-        login: g.connected ? "alex" : null,
+        login: g.connected ? "alex-morgan" : null,
         error: null,
         device_flow: true,
         gh_cli: !g.connected,
@@ -89,7 +89,7 @@ export function gitSyncMock(cmd: string, a: Any, params: URLSearchParams): unkno
       return { status: "pending", login: null, interval: null };
     case "gitsync_use_gh":
       g.connected = true;
-      return "alex";
+      return "alex-morgan";
     case "gitsync_repos":
       return REPOS;
     case "gitsync_setup":

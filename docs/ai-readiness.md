@@ -8,7 +8,7 @@ The specification promises "100 % structured, machine-readable context for AI ag
 - The "semantic" search used a word-hashing embedding. It matched shared words, not meaning, and found nothing across languages (0 of 8 in the evaluation below).
 - Handwriting on PDFs was stored as strokes. The `ocr_text` field existed, but nothing filled it, so pen notes never reached agents. Screenshots carried no text.
 - Agents had to guess the vault's conventions (fields, allowed values, folders).
-- (Before the agent tooling work, November 2026.) Agents could not list notes without a search query, see what changed, or read open checkboxes; reads cost 2.8–10× the note; natural-language searches returned nothing; Obsidian `.canvas` and Excalidraw drawings were invisible; and edits an agent made directly on disk were not visible anywhere. The audit measured 17 of 29 realistic tasks solved on real-world vaults.
+- (Before the agent tooling work, November 2026.) Agents could not list notes without a search query, see what changed, or read open checkboxes; reads cost 2.8–10× the note; natural-language searches returned nothing; Obsidian `.canvas` and Excalidraw drawings were invisible; and edits an agent made directly on disk were not visible anywhere. The audit measured 17 of 29 realistic tasks solved on copies of two real-world vaults.
 
 ## Now
 
@@ -59,7 +59,7 @@ flowchart LR
 
 ### Data safety for parallel agents, editors and other programs (November 2026)
 
-**Before.** The audit on copies of real-world vaults ([audit-2026-11.md](audit-2026-11.md), P0 items 1–4 and 6) found that 40 parallel `write_note` appends to one note lost 25–60 % of the acknowledged appends and in 4 of 12 rounds the whole original body: every thread used the same temp file name, and read-modify-write had no lock. Agent writes followed symlinks out of the vault, four write tools ignored `dry_run` and wrote for real, unknown arguments were silently ignored, a forced out-of-order undo brought reverted lines back, and the editor's autosave overwrote whatever had changed on disk.
+**Before.** The audit on copies of two real-world vaults ([audit-2026-11.md](audit-2026-11.md), P0 items 1–4 and 6) found that 40 parallel `write_note` appends to one note lost 25–60 % of the acknowledged appends and in 4 of 12 rounds the whole original body: every thread used the same temp file name, and read-modify-write had no lock. Agent writes followed symlinks out of the vault, four write tools ignored `dry_run` and wrote for real, unknown arguments were silently ignored, a forced out-of-order undo brought reverted lines back, and the editor's autosave overwrote whatever had changed on disk.
 
 **Now.**
 
@@ -89,9 +89,9 @@ sequenceDiagram
 - **Undo** as described above (revert only the action's lines; otherwise supersede later actions).
 - **Secrets.** Notes are scanned for likely secrets (private keys, Google OAuth client secrets and API keys, AWS keys, GitHub, OpenAI, Anthropic, Stripe and Slack tokens, JWTs, `password:`/`client_secret:`/`api_key=` assignments with a long mixed value). `get_node_context` returns `secrets_warning`, the note header in the app shows it, `Vault::secret_findings()` lists the affected notes. Semantic chunks and search snippets hold `⟦secret:<fingerprint>⟧` instead of the value. Agent-log snapshots mask every secret that is still in the file after the action; undo puts the value back from the current file.
 
-**Measured on copies of the real vaults** (consulting: 451 notes, 26 symlinks out of the vault; saas: 135 notes). The checks are `tests/data_safety_acceptance.rs` (run on a throw-away copy, see its header) and a REST driver that starts one or two `unboundslate-mcp` processes on the same copy and fires 40 parallel `write_note` appends per note, 3 notes, 4 rounds:
+**Measured on copies of two real-world vaults** (vault A: 451 notes, 26 symlinks out of the vault; vault B: 135 notes). The checks are `tests/data_safety_acceptance.rs` (run on a throw-away copy, see its header) and a REST driver that starts one or two `unboundslate-mcp` processes on the same copy and fires 40 parallel `write_note` appends per note, 3 notes, 4 rounds:
 
-| Check | consulting | saas |
+| Check | vault A | vault B |
 | --- | --- | --- |
 | 40 parallel appends, in process (5 notes) | 200 of 200 present, 200 reported ok, 5 of 5 bodies intact | 200 / 200, 5 / 5 |
 | 40 parallel appends over REST, one process | 480 of 480 present and reported ok, 480 log entries, 0 temp files left | 480 / 480 |
@@ -100,7 +100,7 @@ sequenceDiagram
 | Symlink escape attempts (write, create, task, move, move dry run, read, trash per link; `..`, absolute, `.git`, `.obsidian`, `import_preview /etc/hosts`) | 214 of 214 refused, sentinel folders unchanged | 6 of 6 refused |
 | Every write tool with `dry_run` (376 calls on 60 notes, boards, templates) | 0 of 965 files changed, 0 log entries | 0 of 142 files changed |
 
-Before the fix the audit measured 25–60 % of acknowledged appends lost. The first two-process run after the fix lost nothing but reported 120 (consulting) and 6 (saas) writes as failed that had been written, because the shared SQLite index answered "database is locked" during re-indexing. The index connection now waits for the other process (`busy_timeout`, `BEGIN IMMEDIATE` for write transactions), and an agent action that fails after writing files reports `partially applied: … logged as act-…` instead of a plain error.
+Before the fix the audit measured 25–60 % of acknowledged appends lost. The first two-process run after the fix lost nothing but reported 120 (vault A) and 6 (vault B) writes as failed that had been written, because the shared SQLite index answered "database is locked" during re-indexing. The index connection now waits for the other process (`busy_timeout`, `BEGIN IMMEDIATE` for write transactions), and an agent action that fails after writing files reports `partially applied: … logged as act-…` instead of a plain error.
 
 Permanent regression tests with synthetic data: `core/safety_tests.rs` (40 concurrent appends, two vaults on one folder, compare-and-swap, symlink escapes, dry run of every write tool, unknown arguments, out-of-order undo, secrets in the log), `core/safe_save.rs`, `core/writelock.rs`, `core/secret_scan.rs`, `core/sync/merge.rs`.
 
@@ -140,7 +140,7 @@ Measured on the demo vault with eight queries that share almost no words with th
 
 ### Agent tooling (November 2026): read tools, budgets, review inbox, scopes
 
-The agent audit on real-world vaults (29 realistic tasks) found that agents could not list notes without a query, see what changed, or read open action items; that responses cost 2.8–10× the note they returned; that natural-language searches returned nothing; that Obsidian canvases and Excalidraw drawings were invisible; and that nothing showed a person what an agent had done in one place. This work closes those gaps. The code is in `src-tauri/src/mcp/agent_tools.rs`, `mcp/budget.rs`, `mcp/scopes.rs`, `core/review.rs`, `core/excalidraw.rs` and the review part of `core/agent.rs`.
+The agent audit on copies of two real-world vaults (29 realistic tasks) found that agents could not list notes without a query, see what changed, or read open action items; that responses cost 2.8–10× the note they returned; that natural-language searches returned nothing; that Obsidian canvases and Excalidraw drawings were invisible; and that nothing showed a person what an agent had done in one place. This work closes those gaps. The code is in `src-tauri/src/mcp/agent_tools.rs`, `mcp/budget.rs`, `mcp/scopes.rs`, `core/review.rs`, `core/excalidraw.rs` and the review part of `core/agent.rs`.
 
 ```mermaid
 flowchart LR
@@ -163,12 +163,12 @@ flowchart LR
 | Tool | Answers | Example |
 | --- | --- | --- |
 | `list_nodes` | "All drafts in the Inbox", "all meetings of a client" — without a search query. Filters: folder (prefix or glob), exclude, type, status, client, tag, frontmatter `field`, modified date; sort by path, title, modified, created; pages with `offset`. Files the index cannot read are listed under `not_indexed` with the reason. | `{"folder": "01 Inbox", "status": "draft"}` |
-| `recent_changes` | "What changed since Monday, and who changed it": `agent:<name> (act-…)`, `external edit during <agent> session`, `sync:<device>` or `person or other app`. | `{"since": "3d", "folder": "20 Kunden/Acme"}` |
+| `recent_changes` | "What changed since Monday, and who changed it": `agent:<name> (act-…)`, `external edit during <agent> session`, `sync:<device>` or `person or other app`. | `{"since": "3d", "folder": "Kunden/Acme"}` |
 | `open_items` | Open `- [ ]` checkboxes across notes (templates excluded) plus open task notes, sorted by due date, with the heading they sit under, the file line, and owner and due date parsed from the line (`**Mara:** … Fällig: 30.11.`, `@anna`, `📅 2026-12-01`, `bis 3.12.`). | `{"client": "Acme", "due_before": "2026-12-31"}` |
 | `context_pack` | One call, one Markdown briefing within `max_tokens` (default 2500): key notes (cockpits/overviews) with excerpts, open items, recent decisions (decision notes and `Entscheidung:` lines), meetings (next and last), recent changes, boards described, PDF highlights, planned tasks with the critical path. Every line ends with its source path. | `{"client": "Acme", "max_tokens": 3000}` |
 | `undo_agent_session` | "Undo everything you just did": every open change of one agent, newest first. | `{"agent": "claude-code"}` |
 
-A client is matched by the `client` field, a `customer` field (and `customer_name`, `kunde`) or a folder named after the client, so `20 Kunden/<Kunde>/` vaults work without changing a byte.
+A client is matched by the `client` field, a `customer` field (and `customer_name`, `kunde`) or a folder named after the client, so vaults with one folder per client (e.g. `Kunden/<Kunde>/`) work without changing a byte.
 
 **Smaller, explicit responses**
 
@@ -201,7 +201,7 @@ A client is matched by the `client` field, a `customer` field (and `customer_nam
 
 - **Review agent changes** lists every logged change with filters (to review / accepted / undone / all, agent, tool, client or folder). **Review** shows per file the changes, the content before and the content after; **Accept** marks it reviewed; **Undo** puts it back (with "Undo anyway" when a person edited the file since). **Accept all shown** clears a reviewed batch. The log now stores the content after each change (up to 512 KB per file) and `reviewed_at`.
 - **Edits outside the tools.** While an MCP client is active (a call in the last 30 minutes), the file watcher logs edits that did not come through the app or the tools as `external_edit`, for example Claude Code editing a note directly. The content before is rebuilt from the index (the body is stored verbatim; the frontmatter block is taken from the new file when it did not change) and verified against the indexed content hash; an unverified rebuild is marked "before rebuilt from the index". Consecutive edits of one file within five minutes fold into one entry. The setting offers "while an agent is connected" (default), "always" and "off".
-- **Scoped agents.** A scoped token (created under Agents, stored in `<config>/agents.json`, outside the vault) or `--scope "<glob>"` on the headless server limits writes to matching paths, e.g. `20 Kunden/Acme/**`. The server checks the files a tool actually changed; anything outside, and any hidden folder, is rolled back and refused with an error that names the allowed globs. Dry runs are checked too, and a scoped agent cannot undo changes outside its scope. Read-only tokens see no write tools.
+- **Scoped agents.** A scoped token (created under Agents, stored in `<config>/agents.json`, outside the vault) or `--scope "<glob>"` on the headless server limits writes to matching paths, e.g. `Kunden/Acme/**`. The server checks the files a tool actually changed; anything outside, and any hidden folder, is rolled back and refused with an error that names the allowed globs. Dry runs are checked too, and a scoped agent cannot undo changes outside its scope. Read-only tokens see no write tools.
 
 **Evaluation** (`scripts/agent-eval/`)
 
@@ -258,7 +258,7 @@ Results ("before" = the release build from before this work, "after" = this bran
 | Total response tokens | 18574 | 8195 |
 | tools/list size (bytes) | 29154 | 39633 |
 
-**Copies of real-world vaults** (607 notes; same 29 tasks, task file kept outside the repository):
+**Copies of two real-world vaults** (607 notes, kept private; same 29 tasks, task file kept outside the repository):
 
 | | Before | After |
 |---|---|---|
@@ -271,7 +271,7 @@ Results ("before" = the release build from before this work, "after" = this bran
 
 The per-task median over all tasks rises because twelve tasks that used to end in an empty or wrong answer (a few dozen bytes) now return the answer. The two remaining failures: "find everything about pricing" (research snapshots still outrank the canonical note unless the agent passes `exclude`, which the tool description suggests), and an English question about product experiments against German notes (without the semantic model too few words are shared).
 
-The same 29 tasks were also run locally on copies of real-world vaults with a task file that stays outside the repository; only the numbers are reported here.
+The same 29 tasks were also run locally on copies of two real-world vaults with a task file that stays outside the repository; only the numbers are reported here.
 
 ## Watch out for
 
@@ -286,7 +286,7 @@ The same 29 tasks were also run locally on copies of real-world vaults with a ta
 - **The write lock is per vault, not per file.** Writes take milliseconds, so this is invisible in practice, but a long multi-file action (a `move_note` that rewrites links in many notes) makes other writers wait until it is done. The cross-process part is an advisory `flock`: it protects UnboundSlate processes from each other, not from other programs; those are covered by the hash check, which leaves a window of microseconds between the check and the rename. On a file system without `flock` (some network shares) the app logs a warning and continues with the in-process lock and the hash check.
 - **A conflict is an error, not a retry.** When another program changes a note in the middle of an agent call, the call fails with `conflict:`. Agents should read the note again and retry.
 - **Secret detection is pattern based.** It finds known key formats and `key: value` assignments with a long value of letters and digits; it does not find a password written as prose, and it may flag a long ID after `token:`. The values stay in the note itself (and in the vault trash and sync store); the warning asks the user to move them to a password manager. An agent action that *removes* a secret keeps that secret in its log snapshot, because undo needs it.
-- **Symlinks out of the vault are no longer readable.** A folder linked to another vault (common in a real-world vault) is skipped by the scanner as before, and reads and writes through it are refused.
+- **Symlinks out of the vault are no longer readable.** A folder linked to another vault (common in vaults that share folders) is skipped by the scanner as before, and reads and writes through it are refused.
 - **Writes outside the tools are not logged.** An agent that edits files directly on disk (for example Claude Code with file access) bypasses the log. Only MCP and REST writes are journaled. The file watcher still picks those edits up.
 - **Model licence and download.** EmbeddingGemma is under the Gemma Terms of Use, which include a prohibited-use policy; the download is opt-in and the licence is named in the app. The download uses Hugging Face; if `~/.cache/huggingface/token` exists, the hf-hub library sends it with the download. The model files need about 330 MB.
 - **Embedding a large vault takes time.** At about 40 ms per passage, 25,000 notes with three passages each take about 50 minutes in the background on first install. Semantic search covers what is done; the Agents screen shows the progress.
@@ -313,7 +313,7 @@ The same 29 tasks were also run locally on copies of real-world vaults with a ta
 - LZ-String (compression used by the Excalidraw plugin; reference vectors from version 1.5.0): https://github.com/pieroxy/lz-string
 - MCP pagination (`cursor` / `nextCursor`) and structured tool output: https://modelcontextprotocol.io/specification/2025-06-18/server/utilities/pagination
 - Unicode Standard Annex #15, normalization forms (NFC/NFD): https://unicode.org/reports/tr15/
-- The November 2026 agent audit of UnboundSlate on real-world vaults (local report, not committed; it quotes real notes).
+- The November 2026 agent audit of UnboundSlate on copies of two real-world vaults (local report, not committed; it quotes real notes).
 - No studies or YouTube videos were used for the agent tooling work.
 
 - Data safety: the November 2026 audit reports (local, not committed) and [audit-2026-11.md](audit-2026-11.md); Rust `std::fs::File::lock` / `try_lock` (advisory `flock` on Unix, stable since Rust 1.89): https://doc.rust-lang.org/std/fs/struct.File.html; the macOS manual pages `flock(2)`, `fsync(2)` and `rename(2)` (`man 2 flock`). The secret patterns use the publicly known token prefixes (GitHub `ghp_`/`github_pat_`, Google `GOCSPX-` and `AIza`, AWS `AKIA`, Stripe `sk_live_`, Slack `xox…`, OpenAI `sk-`, Anthropic `sk-ant-`); no external list or study was used.

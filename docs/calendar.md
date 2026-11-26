@@ -74,7 +74,7 @@ free: true                       # shown as free, does not block time
 task: task-gh-142                # time blocks only
 meeting_note: Acme weekly sync 2026-11-25
 gcal_event_id: …
-gcal_account: alex@example.com
+gcal_account: alex.morgan@example.com
 gcal_calendar: primary
 ---
 # Acme weekly sync

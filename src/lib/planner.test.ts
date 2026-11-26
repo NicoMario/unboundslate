@@ -114,8 +114,8 @@ describe("plan", () => {
 describe("intent", () => {
   const pages = [
     { id: "p1", title: "Datenschutzregeln", path: "Datenschutzregeln.md" },
-    { id: "p2", title: "00 Übersicht", path: "20 Kunden/Nordwind/00 Übersicht.md" },
-    { id: "p3", title: "2026-11-22 – Ablage", path: "20 Kunden/Nordwind/05 Meetings/2026-11-22 – Ablage.md" },
+    { id: "p2", title: "00 Übersicht", path: "Kunden/Nordwind/00 Übersicht.md" },
+    { id: "p3", title: "2026-11-22 – Ablage", path: "Kunden/Nordwind/05 Meetings/2026-11-22 – Ablage.md" },
   ];
   const c = { ...ctx, pages };
   it("never plans a task for a page title or unknown words", () => {
@@ -156,10 +156,10 @@ describe("intent", () => {
     expect(sat.notes.some((n) => n.tone === "info" && n.text.startsWith("No client"))).toBe(true);
   });
   it("writes where the vault's conventions say", () => {
-    const conventions = { placement: { client: "20 Kunden/{client}/", tasks: "20 Kunden/{client}/06 Aufgaben/", meetings: "", notes: "01 Inbox/", tasks_no_client: "01 Inbox/", meetings_no_client: "" }, file_names: "title", meeting_file_name: "" } as never;
+    const conventions = { placement: { client: "Kunden/{client}/", tasks: "Kunden/{client}/Aufgaben/", meetings: "", notes: "01 Inbox/", tasks_no_client: "01 Inbox/", meetings_no_client: "" }, file_names: "title", meeting_file_name: "" } as never;
     const p = plan("Angebot für Acme morgen", { ...c, conventions });
     if (p.kind !== "plan") throw new Error("expected plan");
-    expect(p.notes.at(-1)?.text).toContain("20 Kunden/Acme Corp/06 Aufgaben/Angebot.md");
+    expect(p.notes.at(-1)?.text).toContain("Kunden/Acme Corp/Aufgaben/Angebot.md");
   });
 });
 

@@ -11,11 +11,11 @@ attendees:
 - email: sam.patel@globex.example
   name: Sam Patel
   response: needsAction
-- email: alex@slatehouse.example
+- email: alex.morgan@slatehouse.example
   name: Alex
   organizer: true
 gcal_event_id: demo-gcal-globex-review
-gcal_account: alex@slatehouse.example
+gcal_account: alex.morgan@slatehouse.example
 gcal_calendar: primary
 demo: true
 ---

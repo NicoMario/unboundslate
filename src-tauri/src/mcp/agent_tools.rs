@@ -1636,7 +1636,12 @@ pub fn node_context(vault: &Vault, a: &Value, budget: budget::Budget) -> Result<
     let node = resolve_ref(vault, reference, None)?;
     if budget.full {
         let ctx = vault.node_context(&node.path)?;
-        return serde_json::to_value(ctx).map_err(|e| fail(e.to_string()));
+        // --- history --- inline comments are part of the note context
+        let mut v = serde_json::to_value(ctx).map_err(|e| fail(e.to_string()))?;
+        if let Some(c) = vault.comments_for_agents(&node.path) {
+            v["comments"] = c;
+        }
+        return Ok(v);
     }
     let include: HashSet<String> = {
         let l = list_arg(a, "include");
@@ -1654,6 +1659,12 @@ pub fn node_context(vault: &Vault, a: &Value, budget: budget::Budget) -> Result<
         o.retain(|_, v| !(v.is_null() || v.as_array().is_some_and(|x| x.is_empty())));
     }
     let mut out = json!({"node": lean(&node), "frontmatter": fm});
+    // --- history --- open comment threads on the note (quote, anchor state, conversation)
+    if node.kind == "markdown" {
+        if let Some(c) = vault.comments_for_agents(&node.path) {
+            out["comments"] = c;
+        }
+    }
     // --- data safety --- the secret warning survives the compact view
     if let Some(w) = super::super::core::secret_scan::warning(&body) {
         out["secrets_warning"] = json!(w);

@@ -1,0 +1,90 @@
+/* --- history --- diff view (tokens only; both themes) */
+.us-diff {
+  font-family: var(--font-mono, "Geist Mono Variable", ui-monospace, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--color-soft);
+  border-top: 1px solid var(--color-line);
+}
+.us-diff-line {
+  display: grid;
+  grid-template-columns: 44px 44px 18px minmax(0, 1fr);
+  min-height: 20px;
+}
+.us-diff-half {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+.us-diff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 1px;
+  background: var(--color-line);
+}
+.us-diff-row > .us-diff-line {
+  background: var(--color-void);
+}
+.us-diff-no {
+  color: var(--color-dim);
+  text-align: right;
+  padding-right: 10px;
+  font-size: 11px;
+  user-select: none;
+}
+.us-diff-sign {
+  color: var(--color-dim);
+  user-select: none;
+}
+.us-diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-right: 12px;
+}
+.us-diff-del,
+.us-diff-row > .us-diff-del {
+  background: color-mix(in srgb, var(--color-amber) 9%, var(--color-void));
+}
+.us-diff-del .us-diff-sign {
+  color: var(--color-amber);
+}
+.us-diff-ins,
+.us-diff-row > .us-diff-ins {
+  background: color-mix(in srgb, var(--color-verified) 9%, var(--color-void));
+}
+.us-diff-ins .us-diff-sign {
+  color: var(--color-verified);
+}
+.us-diff-row > .us-diff-empty {
+  background: var(--color-sunk);
+}
+.us-diff-word-del {
+  background: color-mix(in srgb, var(--color-amber) 30%, transparent);
+  color: var(--color-bone);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--color-amber) 80%, transparent);
+}
+.us-diff-word-ins {
+  background: color-mix(in srgb, var(--color-verified) 30%, transparent);
+  color: var(--color-bone);
+}
+.us-diff-gap {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 0 6px 106px;
+  color: var(--color-dim);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  font-size: 11.5px;
+}
+.us-diff-gap:hover {
+  color: var(--color-signal);
+}
+.us-diff-compact .us-diff-line {
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+.us-diff-compact .us-diff-no {
+  display: none;
+}
+.us-diff-compact .us-diff-gap {
+  padding-left: 16px;
+}

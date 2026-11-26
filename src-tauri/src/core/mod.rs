@@ -64,6 +64,10 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- history --- version history, inline comments, extensions
+pub mod comments;
+pub mod extensions;
+pub mod history;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

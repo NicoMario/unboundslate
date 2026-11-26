@@ -1,0 +1,13 @@
+{
+  "id": "word-count",
+  "name": "Word count & reading time",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Words, characters, paragraphs and reading time of the open note (frontmatter, code blocks and Markdown markup left out).",
+  "author": "UnboundSlate",
+  "main": "main.js",
+  "capabilities": ["note.read"],
+  "contributes": {
+    "commands": [{ "id": "count", "title": "Word count & reading time" }]
+  }
+}

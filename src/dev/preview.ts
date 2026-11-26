@@ -16,6 +16,8 @@ import { calendarMock } from "./calendarMock";
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
+// --- history ---
+import { historyMock } from "./historyMock";
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -164,6 +166,9 @@ mockIPC((cmd, args) => {
   // --- onboarding ---
   const ob = onboardingMock(cmd, a);
   if (ob !== undefined) return ob;
+  // --- history ---
+  const hi = historyMock(cmd, a, fx);
+  if (hi !== undefined) return hi;
   switch (cmd) {
     case "get_app_info":
       return {

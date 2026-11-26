@@ -44,6 +44,9 @@ mod onboarding;
 // --- github sync ---
 #[path = "app_gitsync.rs"]
 mod gitsync;
+// --- history ---
+#[path = "app_history.rs"]
+mod history;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1015,6 +1018,8 @@ pub fn run() {
         .try_init();
 
     tauri::Builder::default()
+        // --- history --- sandboxed extension frames
+        .register_uri_scheme_protocol("usext", |_ctx, request| history::extension_protocol(request))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
@@ -1201,6 +1206,23 @@ pub fn run() {
             gitsync::gitsync_set_enabled,
             gitsync::gitsync_dismiss,
             gitsync::gitsync_open,
+            // --- history ---
+            history::history_list,
+            history::history_get,
+            history::history_restore,
+            history::history_close,
+            history::history_undo_restore,
+            history::comments_get,
+            history::comments_add,
+            history::comments_reply,
+            history::comments_resolve,
+            history::comments_edit,
+            history::comments_delete,
+            history::comments_restore,
+            history::extensions_list,
+            history::extension_approve,
+            history::extension_set_enabled,
+            history::extension_apply_edit,
         ])
         .build(tauri::generate_context!())
         .expect("error while running UnboundSlate")

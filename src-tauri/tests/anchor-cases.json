@@ -1,0 +1,17 @@
+{
+  "about": "Shared re-anchoring cases for core/comments.rs and src/comments/anchor.ts. « » mark the commented text in `before` and where it must be found in `after`; no marks in `after` means the comment must be reported as orphaned.",
+  "cases": [
+    { "name": "insert before the anchor", "before": "Alpha beta. «The budget is approved» for Q1.", "after": "New intro line.\nAlpha beta. «The budget is approved» for Q1.", "expect": "exact" },
+    { "name": "delete before the anchor", "before": "Alpha beta. «The budget is approved» for Q1.", "after": "«The budget is approved» for Q1.", "expect": "exact" },
+    { "name": "delete after the anchor", "before": "Alpha beta. «The budget is approved» for Q1. More text follows here.", "after": "Alpha beta. «The budget is approved» for Q1.", "expect": "exact" },
+    { "name": "edit inside the quote", "before": "Alpha beta. «The budget is approved» for Q1.", "after": "Alpha beta. «The revised budget is approved» for Q1.", "expect": "fuzzy" },
+    { "name": "typo fixed inside the quote", "before": "Notes from Nordlicht: «The budjet is aproved by finance» and filed.", "after": "Notes from Nordlicht: «The budget is approved by finance» and filed.", "expect": "fuzzy" },
+    { "name": "edit inside the quote and around it", "before": "Intro: «Kickoff with Globex on Monday at ten» then lunch.", "after": "Agenda for the week: «Kickoff with Globex on Tuesday at ten», then lunch.", "expect": "fuzzy" },
+    { "name": "line wrapped differently", "before": "We agreed that «the budget is approved for Q1» today.", "after": "We agreed that «the budget\nis approved   for Q1» today.", "expect": "exact" },
+    { "name": "two occurrences, context decides", "before": "Yes. «Ship it» now. Later: Ship it tomorrow.", "after": "Inserted. Yes. «Ship it» now. Later: Ship it tomorrow.", "expect": "exact" },
+    { "name": "two occurrences, second one", "before": "Yes. Ship it now. Later: «Ship it» tomorrow.", "after": "Yes. Ship it now. Later: «Ship it» tomorrow.", "expect": "exact" },
+    { "name": "quoted text deleted", "before": "Alpha beta. «The budget is approved» for Q1.", "after": "Alpha beta. for Q1.", "expect": "orphaned" },
+    { "name": "quoted text replaced by something else", "before": "Status: «Waiting for the signed contract from Acme» (owner Alex).", "after": "Status: Done (owner Alex).", "expect": "orphaned" },
+    { "name": "whole paragraph removed", "before": "First paragraph.\n\nSecond paragraph with «a decision about pricing» inside.\n\nThird paragraph.", "after": "First paragraph.\n\nThird paragraph.", "expect": "orphaned" }
+  ]
+}

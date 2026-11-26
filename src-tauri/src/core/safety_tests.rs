@@ -170,11 +170,20 @@ fn every_write_tool_honours_dry_run() {
     // One real agent action, so undo_agent_change has something to preview.
     let real = call(&v, "write_note", json!({"ref": "Welcome.md", "append": "real"})).unwrap();
     let act = real["logged"]["id"].as_str().unwrap().to_string();
+    // --- history --- a version to restore and a thread to resolve
+    let versions = call(&v, "list_versions", json!({"ref": "Welcome.md"})).unwrap();
+    let old_version = versions["versions"].as_array().unwrap().last().unwrap()["id"].as_str().unwrap().to_string();
+    let thread = call(&v, "add_comment", json!({"ref": "Welcome.md", "quote": "real", "text": "Why?"})).unwrap()["result"]["thread"].as_str().unwrap().to_string();
     let before = snapshot(dir.path());
     let mut covered: Vec<&str> = Vec::new();
     let mut calls = dry_run_calls();
     calls.push(("undo_agent_change", json!({"id": act})));
     calls.push(("undo_agent_session", json!({"agent": "test"})));
+    // --- history ---
+    calls.push(("restore_version", json!({"ref": "Welcome.md", "version": old_version})));
+    calls.push(("add_comment", json!({"ref": "Welcome.md", "quote": "real", "text": "Another"})));
+    calls.push(("add_comment", json!({"ref": "Welcome.md", "thread": thread, "text": "Reply"})));
+    calls.push(("resolve_comment", json!({"ref": "Welcome.md", "thread": thread})));
     for (tool, mut args) in calls {
         args["dry_run"] = json!(true);
         let r = call(&v, tool, args.clone()).unwrap_or_else(|e| panic!("{tool} {args}: {e:?}"));

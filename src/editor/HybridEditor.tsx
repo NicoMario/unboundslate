@@ -10,6 +10,7 @@ import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
 import { api, type NodeSummary, type SaveOutcome } from "../lib/api";
 import { listFoldKey } from "./outline";
+import { InlineComments } from "../comments/editorComments"; // --- history ---
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -62,7 +63,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
   saveCb.current = onSave;
 
   const editor = useEditor({
-    extensions: useMemo(() => editorExtensions(host), [host]),
+    extensions: useMemo(() => [...editorExtensions(host), InlineComments], [host]), // --- history --- inline comment highlights, ⌘⌥M
     content: parts.current.body,
     contentType: "markdown",
     immediatelyRender: true,

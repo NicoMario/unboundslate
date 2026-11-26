@@ -12,6 +12,10 @@ import { DatabaseView } from "../database/DatabaseView";
 import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
+// --- history --- page panels (history, comments, tools) and the history view
+import { NoteHeaderActions, NoteRail, NoteSession } from "../notepanel/NoteRail";
+import { usePanel } from "../notepanel/store";
+import { HistoryMain } from "../history/HistoryPanel";
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -51,6 +55,8 @@ export function Knowledge() {
   const current = doc?.context.node.id;
   const [wide, setWide] = useState(false);
   const isDb = doc?.context.node.node_type === "database" || wide;
+  const panel = usePanel((s) => s.panel); // --- history --- a chosen panel shows at every width
+  const railAlways = panel !== "links";
 
   return (
     // --- conventions/ux --- the links rail only from 1280 px, so the page keeps its width
@@ -58,7 +64,9 @@ export function Knowledge() {
       className={`grid min-h-0 flex-1 ${
         view === "graph" || isDb
           ? "grid-cols-[240px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)]"
-          : "grid-cols-[240px_minmax(0,1fr)] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]"
+          : railAlways // --- history ---
+            ? "grid-cols-[220px_minmax(0,1fr)_300px] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_320px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_340px]"
+            : "grid-cols-[240px_minmax(0,1fr)] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]"
       }`}
     >
       <Tree docs={docs} view={view} onView={switchView} />
@@ -76,10 +84,17 @@ export function Knowledge() {
         <PdfDocument key={doc.context.node.id} />
       ) : (
         <>
-          {doc ? <Document key={doc.context.node.id} onWide={setWide} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
+          {/* --- history --- the History panel shows the diff in place of the page */}
+          {doc && panel === "history" && !isDb ? (
+            <HistoryMain key={doc.context.node.id} noteId={doc.context.node.id} path={doc.context.node.path} title={doc.context.node.title} current={doc.raw} onClose={() => usePanel.getState().setPanel("links")} />
+          ) : doc ? (
+            <Document key={doc.context.node.id} onWide={setWide} />
+          ) : (
+            <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>
+          )}
           {!isDb && (
-            <div className="hidden min-h-0 min-[1280px]:flex min-[1280px]:flex-col">
-              <Links />
+            <div className={`${railAlways ? "flex" : "hidden min-[1280px]:flex"} min-h-0 flex-col`}>
+              <NoteRail links={<Links />} />
             </div>
           )}
         </>
@@ -458,6 +473,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
 
   return (
     <main className="flex min-w-0 flex-col overflow-y-auto">
+      <NoteSession noteId={node.id} path={node.path} raw={doc.raw} /> {/* --- history --- */}
       <div className="flex flex-col gap-6 px-14 pt-10">
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
@@ -477,6 +493,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
           ) : (
             isMarkdown && (
               <span className="flex shrink-0 items-baseline gap-6">
+                <NoteHeaderActions /> {/* --- history --- */}
                 <TextAction muted onClick={() => void openAsCanvas()} title="Open the board of this page on the Canvas screen">
                   Open board
                 </TextAction>

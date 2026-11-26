@@ -52,6 +52,7 @@ flowchart LR
 - **The light palette keeps the v3 rules:** paper instead of Void, ink (`bone` = `#0B0D10`) for text and for the single primary button, hairlines instead of cards, Signal only for nodes, focus and live state. Contrast as in dark: text ≥ 4.5:1 (bone 18:1, steel 6.2:1, dim 5.0:1 on Void), outlines ≥ 3:1 (edge 3.5:1), Signal 5.5:1.
 - **Content colours stay as stored:** sticky and pen presets, PDF highlight colours and Google Calendar event colours are data in the files, so they look the same in both themes.
 - **Preview:** `preview.html?screen=today&theme=light`.
+- **Window and exports:** the window opens in its theme without a dark flash, and board exports use the current theme (see *Watch out for*).
 
 ### Shell
 
@@ -139,7 +140,8 @@ npm run dev                               # then open http://localhost:1420/prev
 
 ## Watch out for
 
-- **Light mode limits:** the native window background is dark (`tauri.conf.json`), so a light window can flash dark for a frame while it opens. Board exports (SVG/PNG/PDF in `exportSvg.ts`) are always drawn in the dark palette. Code highlighting uses the tokens and follows the theme.
+- **Light mode and the window:** the main window starts hidden (`"visible": false` in `tauri.conf.json`); the page applies the theme, sets the native window and webview background and the title-bar appearance to match (`setBackgroundColor`, `setTheme`), then shows the window (`revealWindow`). A hidden WebKit view gets no animation frames, so this waits for a task, not `requestAnimationFrame`. If the page never gets that far, Rust shows the window after 3 s. Measured on a debug build: the window appears after about 1.8 s, already in its theme.
+- **Exports follow the theme:** board exports (SVG, PNG, PDF) are drawn with the palette of the theme the board is shown in (`ExportPalette` in `exportSvg.ts`, filled by `exporter.ts`); without one they are dark. Content colours (stickies, pens) are the same in both.
 - **The planner is rule-based (English and German).** The same rules run in Rust for the Quick-Capture window and agents (`core/capture.rs`, shared cases in `src-tauri/tests/capture-cases.json`). It does not call a language model. Conflict notes check open tasks and the day's time blocks; they are not a calendar solver.
 - **Tab order in WebKit**: `useTabFocus` gives every button and link without an explicit tabindex `tabindex="0"`, because the macOS webview skips them otherwise.
 - **Layout**: Work hides its object tree below 1280 px and drops the Type and Points columns of the Outline when the column is narrower than 860 px (container query); Knowledge shows the links rail from 1280 px; the canvas "What agents read" column can be closed ("Agents view", closed by default below 1440 px).

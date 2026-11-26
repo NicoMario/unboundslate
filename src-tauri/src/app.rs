@@ -1012,6 +1012,18 @@ pub fn run() {
             start_sync_loop(app.handle());
             // --- calendar ---
             calendar::start(app.handle());
+            // --- light mode --- the main window starts hidden and the page shows it
+            // after its first frame in the chosen theme (src/lib/theme.ts); this is
+            // the fallback should the page never get that far.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if let Some(win) = handle.get_webview_window("main") {
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.show();
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

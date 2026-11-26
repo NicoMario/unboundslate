@@ -3,6 +3,7 @@
 // The palette lives in styles.css; this module only sets `data-theme` on <html>
 // and lets canvas-drawn views (graph, minimap) read the resolved colours.
 import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 
 export type ThemeChoice = "dark" | "light" | "system";
 export type Theme = "dark" | "light";
@@ -37,7 +38,48 @@ export function applyTheme(choice: ThemeChoice = themeChoice()): Theme {
   if (theme === "light") root.dataset.theme = "light";
   else delete root.dataset.theme;
   window.dispatchEvent(new CustomEvent(EVENT, { detail: theme }));
+  nativeSynced = syncNativeWindow(theme);
   return theme;
+}
+
+/**
+ * The native window and webview behind the page get the theme's background
+ * (no dark frame while a light window opens or resizes), and the title bar
+ * (traffic lights) follows the theme.
+ */
+let nativeSynced: Promise<void> = Promise.resolve();
+
+async function syncNativeWindow(theme: Theme): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    const win = getCurrentWebviewWindow();
+    const bg = cssColor(win.label === "capture" ? "carbon" : "void");
+    await Promise.all([win.setBackgroundColor(bg), win.setTheme(theme)]);
+  } catch {
+    /* older runtime or missing permission: the page still renders in the theme */
+  }
+}
+
+/**
+ * The main window starts hidden (tauri.conf.json) and is shown once React has
+ * rendered with the theme applied and the native background matches, so it
+ * never flashes the other theme. (A hidden WebKit view gets no animation
+ * frames, so this waits for a task, not for requestAnimationFrame.) The Rust
+ * side shows the window after a few seconds anyway, should this never run.
+ */
+export function revealWindow(): void {
+  if (!isTauri()) return;
+  setTimeout(async () => {
+    try {
+      await nativeSynced;
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      if (win.label === "main" && !(await win.isVisible())) await win.show();
+    } catch {
+      /* the Rust fallback shows it */
+    }
+  }, 0);
 }
 
 export function setThemeChoice(choice: ThemeChoice): Theme {

@@ -9,7 +9,8 @@ import { flushSync } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import geistUrl from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import { api, assetUrl, inTauri, type CanvasDoc, type NodeSummary } from "../lib/api";
-import { boardToSvg, framePages, type Measure, type SvgOptions } from "./exportSvg";
+import { boardToSvg, framePages, type ExportPalette, type Measure, type SvgOptions } from "./exportSvg";
+import { cssColor } from "../lib/theme";
 import { ICONS } from "./icons";
 
 export type ExportFormat = "png" | "svg" | "pdf" | "md" | "json";
@@ -85,7 +86,31 @@ async function options(doc: CanvasDoc, vault: string, live: Map<string, NodeSumm
     imageHref: (f) => images.get(f),
     liveTitle: (r) => live.get(r)?.title,
     css: withFont ? await embeddedFont() : undefined,
+    palette: themePalette(),
   };
+}
+
+/** The export is drawn in the theme the board is shown in (light or dark). */
+function themePalette(): Partial<ExportPalette> {
+  const tokens: Record<keyof ExportPalette, string> = {
+    void: "void",
+    carbon: "carbon",
+    graphite: "graphite",
+    line: "line",
+    rule: "rule",
+    bone: "bone",
+    soft: "soft",
+    steel: "steel",
+    wire: "wire",
+    wireDim: "wire-dim",
+    signal: "signal",
+  };
+  const out: Partial<ExportPalette> = {};
+  for (const [k, t] of Object.entries(tokens)) {
+    const v = cssColor(t);
+    if (/^#[0-9a-f]{6}$/i.test(v)) out[k as keyof ExportPalette] = v;
+  }
+  return out;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {

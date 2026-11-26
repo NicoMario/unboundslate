@@ -24,14 +24,43 @@ export interface SvgOptions {
   background?: string;
   /** Draw comment pins (count of open threads). */
   comments?: boolean;
+  /** Theme colours as hex (an exported file has no CSS variables). Dark by default. */
+  palette?: Partial<ExportPalette>;
 }
+
+/** The tokens an export draws with; the exporter fills them from the current theme. */
+export interface ExportPalette {
+  void: string;
+  carbon: string;
+  graphite: string;
+  line: string;
+  rule: string;
+  bone: string;
+  soft: string;
+  steel: string;
+  wire: string;
+  wireDim: string;
+  signal: string;
+}
+
+export const DARK_PALETTE: ExportPalette = {
+  void: "#050607",
+  carbon: "#0C0E11",
+  graphite: "#16191E",
+  line: "#1B1F25",
+  rule: "#23272E",
+  bone: "#F2F3F5",
+  soft: "#C9CDD4",
+  steel: "#8A919C",
+  wire: "#3A414C",
+  wireDim: "#5E6570",
+  signal: "#38BDF8",
+};
 
 const FONT = "Geist Variable, Geist, Helvetica Neue, Helvetica, Arial, sans-serif";
 const MONO = "Geist Mono Variable, Menlo, monospace";
-const BONE = "#F2F3F5";
-const STEEL = "#8A919C";
-const CARBON = "#0C0E11";
-const RULE = "#23272E";
+// The palette of the render in progress (renderSvg is synchronous).
+let P: ExportPalette = DARK_PALETTE;
 
 export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -132,7 +161,7 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
   const fill = st.fill && st.fill !== "none" ? colorOf(st.fill) ?? st.fill : null;
   const { x, y, width: w, height: h } = n;
   const text = n.type === "group" ? n.label ?? "" : n.text ?? "";
-  const tColor = st.textColor ? colorOf(st.textColor) ?? st.textColor : BONE;
+  const tColor = st.textColor ? colorOf(st.textColor) ?? st.textColor : P.bone;
   const weight = st.bold ? 500 : 300;
   const align = (st.align ?? "left") as "left" | "center" | "right";
   const anchorOf = (a: string) => (a === "center" ? "middle" : a === "right" ? "end" : "start");
@@ -140,21 +169,21 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
   let s = "";
   switch (n.type) {
     case "group": {
-      const stroke = st.stroke ? colorOf(st.stroke) ?? st.stroke : RULE;
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill ? mix(fill, "#050607", 0.1) : "none"}" stroke="${stroke}" stroke-width="${st.strokeWidth ?? 1}"${dash(st.dash, st.strokeWidth ?? 1)}/>`;
+      const stroke = st.stroke ? colorOf(st.stroke) ?? st.stroke : P.rule;
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill ? mix(fill, P.void, 0.1) : "none"}" stroke="${stroke}" stroke-width="${st.strokeWidth ?? 1}"${dash(st.dash, st.strokeWidth ?? 1)}/>`;
       if (color) s += `<rect x="${x}" y="${y - 19}" width="8" height="8" fill="${color}"/>`;
-      s += textBlock([text || "Frame"], x + (color ? 14 : 0), y - 28, 14, STEEL);
+      s += textBlock([text || "Frame"], x + (color ? 14 : 0), y - 28, 14, P.steel);
       break;
     }
     case "sticky": {
-      const c = color ?? "#5E6570";
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${mix(color ?? STEEL, CARBON, 0.09)}"/><rect x="${x}" y="${y}" width="${w}" height="2" fill="${c}"/>`;
+      const c = color ?? P.wireDim;
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${mix(color ?? P.steel, P.carbon, 0.09)}"/><rect x="${x}" y="${y}" width="${w}" height="2" fill="${c}"/>`;
       const size = st.fontSize ?? 15;
       const body = n.hidden ? "Private until revealed" : text;
-      s += textBlock(fitLines(body, w - 32, h - 40, size, o.measure, weight), ax(x + 16, w - 32), y + 12, size, n.hidden ? "#5E6570" : tColor, { anchor: anchorOf(align), weight });
+      s += textBlock(fitLines(body, w - 32, h - 40, size, o.measure, weight), ax(x + 16, w - 32), y + 12, size, n.hidden ? P.wireDim : tColor, { anchor: anchorOf(align), weight });
       const foot = n.author ?? (n.tags?.length ? `#${n.tags.join(" #")}` : "");
-      if (foot) s += textBlock([foot], x + 16, y + h - 24, 11, STEEL, { family: MONO, weight: 400 });
-      if (n.votes) s += textBlock(["●".repeat(Math.min(n.votes, 9))], x + w - 16, y + h - 24, 11, BONE, { anchor: "end", family: MONO });
+      if (foot) s += textBlock([foot], x + 16, y + h - 24, 11, P.steel, { family: MONO, weight: 400 });
+      if (n.votes) s += textBlock(["●".repeat(Math.min(n.votes, 9))], x + w - 16, y + h - 24, 11, P.bone, { anchor: "end", family: MONO });
       break;
     }
     case "text": {
@@ -164,9 +193,9 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
     }
     case "shape": {
       const def = shapeDef(n.shape);
-      const stroke = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#3A414C";
+      const stroke = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? P.wire;
       const sw = st.strokeWidth ?? 1;
-      const bg = st.fill === "none" ? "none" : fill ?? (color ? mix(color, CARBON, 0.1) : CARBON);
+      const bg = st.fill === "none" ? "none" : fill ?? (color ? mix(color, P.carbon, 0.1) : P.carbon);
       s += `<g transform="translate(${x} ${y})"><path d="${def.path(w, h)}" fill="${bg}" stroke="${stroke}" stroke-width="${sw}"${dash(st.dash, sw)} stroke-linejoin="round"/>`;
       if (def.detail) s += `<path d="${def.detail(w, h)}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`;
       s += "</g>";
@@ -186,29 +215,29 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       const cw = w / cols;
       const rh = h / cells.length;
       const size = st.fontSize ?? 13;
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${CARBON}" stroke="${RULE}"/><rect x="${x}" y="${y}" width="${w}" height="${r1(rh)}" fill="#16191E"/>`;
-      for (let c = 1; c < cols; c++) s += `<line x1="${r1(x + c * cw)}" y1="${y}" x2="${r1(x + c * cw)}" y2="${y + h}" stroke="#1B1F25"/>`;
-      for (let r = 1; r < cells.length; r++) s += `<line x1="${x}" y1="${r1(y + r * rh)}" x2="${x + w}" y2="${r1(y + r * rh)}" stroke="#1B1F25"/>`;
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${P.carbon}" stroke="${P.rule}"/><rect x="${x}" y="${y}" width="${w}" height="${r1(rh)}" fill="${P.graphite}"/>`;
+      for (let c = 1; c < cols; c++) s += `<line x1="${r1(x + c * cw)}" y1="${y}" x2="${r1(x + c * cw)}" y2="${y + h}" stroke="${P.line}"/>`;
+      for (let r = 1; r < cells.length; r++) s += `<line x1="${x}" y1="${r1(y + r * rh)}" x2="${x + w}" y2="${r1(y + r * rh)}" stroke="${P.line}"/>`;
       cells.forEach((row, r) =>
         Array.from({ length: cols }, (_, c) => {
           const v = row[c] ?? "";
-          if (v) s += textBlock(fitLines(v, cw - 20, rh - 10, size, o.measure), x + c * cw + 10, y + r * rh + 5, size, r ? "#C9CDD4" : BONE);
+          if (v) s += textBlock(fitLines(v, cw - 20, rh - 10, size, o.measure), x + c * cw + 10, y + r * rh + 5, size, r ? P.soft : P.bone);
         }),
       );
       break;
     }
     case "icon": {
-      const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? BONE;
+      const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? P.bone;
       const size = Math.max(16, Math.min(w, h - (text ? 28 : 0)) * 0.8);
       const body = o.iconBody?.(n.icon ?? "");
       if (body)
         s += `<g transform="translate(${r1(x + (w - size) / 2)} ${y}) scale(${r1((size / 24) * 1000) / 1000})" fill="none" stroke="${c}" stroke-width="${st.strokeWidth ?? 1.5}" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
-      if (text) s += textBlock([text], x + w / 2, y + size + 4, 13, "#C9CDD4", { anchor: "middle" });
+      if (text) s += textBlock([text], x + w / 2, y + size + 4, 13, P.soft, { anchor: "middle" });
       break;
     }
     case "line": {
       const pts = n.points ?? [];
-      const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? STEEL;
+      const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? P.steel;
       const sw = st.strokeWidth ?? 1.5;
       markers.add(c);
       const d = pts.map(([px, py], i) => `${i ? "L" : "M"}${r1(x + px)} ${r1(y + py)}`).join(" ");
@@ -217,20 +246,20 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       if (text && pts.length) {
         const a = pts[Math.floor((pts.length - 1) / 2)];
         const b = pts[Math.ceil((pts.length - 1) / 2)];
-        s += textBlock([text], x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2 - 8, 12, STEEL, { anchor: "middle" });
+        s += textBlock([text], x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2 - 8, 12, P.steel, { anchor: "middle" });
       }
       break;
     }
     case "ink": {
       const sw = st.strokeWidth ?? 2;
-      const c = color ?? (st.stroke ? colorOf(st.stroke) ?? st.stroke : BONE);
+      const c = color ?? (st.stroke ? colorOf(st.stroke) ?? st.stroke : P.bone);
       s += `<path transform="translate(${x} ${y})" d="${n.path ?? ""}" fill="none" stroke="${c}" stroke-width="${sw}"${dash(st.dash, sw)} stroke-linecap="round" stroke-linejoin="round"/>`;
       break;
     }
     case "node_card": {
       const title = (n.node_ref && o.liveTitle?.(n.node_ref)) ?? n.label ?? n.node_ref ?? "Card";
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${CARBON}" stroke="${RULE}"/><rect x="${x}" y="${y}" width="2" height="${h}" fill="#38BDF8"/>`;
-      s += textBlock(fitLines(title, w - 32, h - 24, 15, o.measure), x + 16, y + 12, 15, BONE);
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${P.carbon}" stroke="${P.rule}"/><rect x="${x}" y="${y}" width="2" height="${h}" fill="${P.signal}"/>`;
+      s += textBlock(fitLines(title, w - 32, h - 24, 15, o.measure), x + 16, y + 12, 15, P.bone);
       break;
     }
     case "file": {
@@ -241,14 +270,14 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       }
       const name = (n.file ?? "").split("/").pop()?.replace(/\.md$/, "") ?? "";
       const sub = n.subpath?.replace(/^#\^?/, "");
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${CARBON}" stroke="${RULE}"/><rect x="${x}" y="${y}" width="2" height="${h}" fill="#38BDF8"/>`;
-      s += textBlock([`↪ ${name}${sub ? ` › ${sub}` : ""}`], x + 16, y + 8, 11, STEEL, { family: MONO, weight: 400 });
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${P.carbon}" stroke="${P.rule}"/><rect x="${x}" y="${y}" width="2" height="${h}" fill="${P.signal}"/>`;
+      s += textBlock([`↪ ${name}${sub ? ` › ${sub}` : ""}`], x + 16, y + 8, 11, P.steel, { family: MONO, weight: 400 });
       break;
     }
     case "link": {
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${CARBON}" stroke="${RULE}"/>`;
-      s += textBlock([n.label ?? n.url ?? ""], x + 16, y + h / 2 - 20, 15, BONE);
-      s += textBlock([n.url ?? ""], x + 16, y + h / 2 + 2, 11, STEEL, { family: MONO, weight: 400 });
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${P.carbon}" stroke="${P.rule}"/>`;
+      s += textBlock([n.label ?? n.url ?? ""], x + 16, y + h / 2 - 20, 15, P.bone);
+      s += textBlock([n.url ?? ""], x + 16, y + h / 2 + 2, 11, P.steel, { family: MONO, weight: 400 });
       break;
     }
   }
@@ -259,22 +288,22 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
   if (rs.length) {
     const b = nodeBox(n);
     const label = rs.map(([k, who]) => `${REACTIONS.find((x) => x.key === k)?.glyph ?? k} ${who.length}`).join("   ");
-    s += textBlock([label], b.x, b.y + b.height + 4, 11, STEEL, { family: MONO, weight: 400 });
+    s += textBlock([label], b.x, b.y + b.height + 4, 11, P.steel, { family: MONO, weight: 400 });
   }
   return s;
 }
 
 function edgeSvg(e: CanvasEdge, a: CanvasNode, b: CanvasNode, markers: Set<string>): string {
   const geo = edgePath(a, b, e);
-  const c = colorOf(e.color) ?? "#5E6570";
+  const c = colorOf(e.color) ?? P.wireDim;
   const w = e.style?.width ?? 1.25;
   markers.add(c);
   const m = `url(#m${c.replace("#", "")})`;
   let s = `<path d="${geo.d}" fill="none" stroke="${c}" stroke-width="${w}"${dash(e.style?.dash, w)} stroke-linecap="round" stroke-linejoin="round"${(e.toEnd ?? "arrow") === "arrow" ? ` marker-end="${m}"` : ""}${e.fromEnd === "arrow" ? ` marker-start="${m}"` : ""}/>`;
   if (e.label) {
     const lw = e.label.length * 6.8 + 16;
-    s += `<rect x="${r1(geo.mid.x - lw / 2)}" y="${r1(geo.mid.y - 10)}" width="${r1(lw)}" height="20" fill="#050607"/>`;
-    s += `<text x="${r1(geo.mid.x)}" y="${r1(geo.mid.y + 4)}" text-anchor="middle" font-size="12" font-family="${FONT}" fill="${STEEL}">${esc(e.label)}</text>`;
+    s += `<rect x="${r1(geo.mid.x - lw / 2)}" y="${r1(geo.mid.y - 10)}" width="${r1(lw)}" height="20" fill="${P.void}"/>`;
+    s += `<text x="${r1(geo.mid.x)}" y="${r1(geo.mid.y + 4)}" text-anchor="middle" font-size="12" font-family="${FONT}" fill="${P.steel}">${esc(e.label)}</text>`;
   }
   return s;
 }
@@ -287,6 +316,7 @@ export function pickNodes(doc: CanvasDoc, ids: Set<string> | null): CanvasNode[]
 
 /** Render `nodes` (in board order) and the connectors among them into an SVG of `area`. */
 export function renderSvg(doc: CanvasDoc, nodes: CanvasNode[], area: Box, o: SvgOptions): string {
+  P = { ...DARK_PALETTE, ...o.palette };
   const pad = o.pad ?? 32;
   const vx = Math.floor(area.x - pad);
   const vy = Math.floor(area.y - pad);
@@ -310,8 +340,8 @@ export function renderSvg(doc: CanvasDoc, nodes: CanvasNode[], area: Box, o: Svg
       const n = t.target ? byId.get(t.target) : null;
       if (t.target && (!n || !ids.has(n.id))) continue;
       const p = n ? { x: nodeBox(n).x + nodeBox(n).width, y: nodeBox(n).y } : { x: t.x ?? 0, y: t.y ?? 0 };
-      body += `<rect x="${r1(p.x - 2)}" y="${r1(p.y - 18)}" width="20" height="20" fill="${BONE}"/>`;
-      body += `<text x="${r1(p.x + 8)}" y="${r1(p.y - 4)}" text-anchor="middle" font-size="11" font-family="${MONO}" fill="#050607">${1 + (t.replies?.length ?? 0)}</text>`;
+      body += `<rect x="${r1(p.x - 2)}" y="${r1(p.y - 18)}" width="20" height="20" fill="${P.bone}"/>`;
+      body += `<text x="${r1(p.x + 8)}" y="${r1(p.y - 4)}" text-anchor="middle" font-size="11" font-family="${MONO}" fill="${P.void}">${1 + (t.replies?.length ?? 0)}</text>`;
     }
   }
   const defs = [...markers]
@@ -320,7 +350,7 @@ export function renderSvg(doc: CanvasDoc, nodes: CanvasNode[], area: Box, o: Svg
   const css = o.css ? `<style>${o.css}</style>` : "";
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}">` +
-    `<defs>${css}${defs}</defs><rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${o.background ?? "#050607"}"/>${body}</svg>`
+    `<defs>${css}${defs}</defs><rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${o.background ?? P.void}"/>${body}</svg>`
   );
 }
 

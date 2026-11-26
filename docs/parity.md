@@ -10,6 +10,8 @@ Until Phase 4 the README marked whole areas as shipped ("Obsidian ✅ Built-in",
 
 ## Now
 
+**Quality, not only features (2026-11-26).** A ✅ now also means the feature survived real-world vaults and the 25k/50k benchmarks: see the gates and results in [audit-2026-11.md](audit-2026-11.md). Rows the audit found broken on real data (editor round trip, tables, links with umlauts, Today/Work on a real vault, parallel agent writes) were fixed in the hardening sprint and re-tested there.
+
 ```mermaid
 flowchart LR
     s1["1 · Honest backlog ✅<br/>(this file, README)"] --> s2["2 · AI readiness ✅<br/>agent writes + undo, real embeddings,<br/>schema, OCR"]

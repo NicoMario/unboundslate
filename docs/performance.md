@@ -1,0 +1,137 @@
+# Performance and scale
+
+Status: November 2026, after the performance work of the hardening plan in [audit-2026-11.md](audit-2026-11.md) (P0 items 7–10).
+
+## Before
+
+The performance audit (commit `5308a9c`, release build) found that the core engine did not scale past a few hundred notes:
+
+- **Link resolution after every write.** `Index::resolve_links` was one `UPDATE` over every link in the vault, with an unindexed path-suffix sub-query, and it ran after every single file. Cold indexing grew with about N³: 472 notes took 18 s, 1,000 notes 756 s, 25,000 notes would have taken months. One external edit at 25k blocked the index for 21 minutes.
+- **One connection for everything.** All reads and writes shared one `Mutex<Connection>`. 68 of 79 Tauri commands were synchronous, so they ran on the main thread and froze the window while they waited for that lock.
+- **Every note switch ran a brute-force semantic search** ("related"): 65 ms at 472 notes, 1.3 s at 25k, 3.6 s at 50k. The query sorted every passage and spilled to disk.
+- **Silent row caps.** `Index::list` stopped at 10,000 rows and the store at 5,000: the work plan showed 0 of 2,000 tasks at 25k, the knowledge graph lost 74 % of its edges.
+- **Warm start read and hashed every file** (9–14 s at 50k) and the headless server only listened after the scan.
+- **Full-text search** joined every match to the wide `nodes` table and computed snippets for all of them (50k: p95 160 ms).
+
+## Now
+
+### Results
+
+Measured with `scripts/bench/run_bench.py` (REST API of the release `unboundslate-mcp`, Apple Silicon, 10 cores, 24 GB) on copies of real-world vaults (459 + 135 indexed notes, only numbers are reported) and on synthetic vaults from `scripts/bench/gen_vault.py`. Other jobs loaded the machine during all runs (load average 3–5), so the numbers carry roughly ±15 % noise. "Before" is the audit's measurement on its vaults (472 real notes, synthetic 25k/50k with the same shape); "—" means the audit has no number.
+
+| Budget (Lastenheft §3, audit gates) | Size | Before | Now | Verdict |
+| --- | --- | --- | --- | --- |
+| Cold index, 25k notes < 60 s, API responsive meanwhile | 600 real | 17.9 s (472 notes) | 1.3 s + 0.24 s (two vaults) | pass |
+| | 25k | ~160 days (extrapolated) | **32 s**; API p95 during the scan 22 ms | **pass** |
+| | 50k | — | 96 s; API p95 during the scan 49 ms | no budget |
+| Time until the API answers | 600 / 25k / 50k | = scan time (headless) | 252 ms / 110 ms / 175 ms | pass |
+| Warm start (nothing changed), < 1 s at 25k | 600 | 0.16 s | 0.03 s | pass |
+| | 25k | 1.2–4.9 s; 1,258 s with one changed file | **0.32 s** | **pass** |
+| | 50k | 9.2–14.2 s | 0.60 s | pass |
+| Note switch (`/api/nodes/<id>`) p95 < 30 ms | 600 | 76 ms | 0.6 ms | pass |
+| | 25k | 1,368 ms | **0.5 ms** | **pass** |
+| | 50k | 3,845 ms | 0.5 ms | pass |
+| Full-text search p95 < 50 ms at 50k | 600 | 6.4 ms | 1.7 ms | pass |
+| | 25k | 80 ms | 19.6 ms | pass |
+| | 50k | 160 ms | **28.9 ms** (warm start: 29.0 ms) | **pass** |
+| Semantic search p95 (hashing embedder) | 600 / 25k / 50k | 73 / 1,462 / 3,755 ms | 2.4 / 21.1 / 32.3 ms | pass |
+| Hybrid search p95 | 600 / 25k / 50k | 77 / 1,419 / 3,809 ms | 5.7 / 36.3 / 68.5 ms | see watch-outs |
+| Semantic recall@10 vs. brute force | 600 / 25k / 50k | (brute force = 1.0) | 0.96 + 0.95 / 0.97 / 0.91 | see watch-outs |
+| 120 KB pasted query (must not hang) | 600 / 25k / 50k | 724 ms (472) | 5 / 60 / 86 ms | pass |
+| Question with no note containing all words | 600 / 25k / 50k | 0 hits | 20 hits (OR + BM25) in 3 / 24 / 55 ms | pass |
+| Watcher: external edit → searchable | 600 / 25k / 50k | 0.3 s / 21 min / — | 0.35 / 0.34 / 0.30 s | pass |
+| Work plan: tasks returned | 25k / 50k | 0 of 2,000 / 0 of 4,000 | **2,000 / 4,000** (117 / 323 ms) | pass |
+| Knowledge graph: nodes, edges | 25k | 10,000 of 25,000; 24,663 of 93,387 edges | **24,941 of 24,941; 93,698 of 93,698** (183 ms) | pass |
+| | 50k | — | 49,818 of 49,818; 211,480 of 211,480 (433 ms) | pass |
+| `query_database`, 5,000 rows | 25k / 50k | 73 / 158 ms (1,000 rows) | 5,000 of 5,000 rows; 98 / 199 ms (1,000 rows over REST) | pass |
+| All nodes in one list call | 25k / 50k | capped at 10,000 | 24,941 / 49,818 nodes in 169 / 408 ms | pass |
+| Link targets identical to the reference SQL | 600 real | — | 0 of 2,544 and 0 of 247 different | pass |
+| Incremental (per file) vs. full resolution | 600 / 25k / 50k | — | 0 different; re-index p50 2.9 / 5.4 / 2.5 ms | pass |
+| RAM, headless process (phys. footprint) idle / after all queries | 600 | 9.7 / 32 MB | 7.5 / 23 MB | pass |
+| | 25k | — | 49 / 124 MB | pass |
+| | 50k | 218 MB after queries | 87 / 239 MB | see watch-outs |
+| Neural model (EmbeddingGemma 300M) footprint while embedding | 135 real notes | 1,874 MB | 1,211 MB | still too high |
+| Search while the neural model embeds | 135 real notes | 0.7–3.1 s | p50 211 ms, p95 605 ms | better, not instant |
+| Index size on disk | 25k / 50k | 797 MB / 1.7 GB (smaller vault) | 1,026 MB / 2,270 MB | see watch-outs |
+
+The synthetic vaults: 25k = 17,938 notes, 2,000 tasks, a 5,000-row database, 50 canvases, 10 notes of 200–600 KB and one 5,000-line note (173 MB of Markdown, 103,932 links); 50k = 40,888 notes, 4,000 tasks, 5,000 rows, 100 canvases (390 MB, 234,538 links). Words follow a Zipf distribution, business words like "Kunde" occur in 40–70 % of the notes, which is harsher than real vaults.
+
+### How it works
+
+```mermaid
+flowchart LR
+    ui["Tauri commands<br/>(async, off the main thread)"] & mcp["MCP / REST server"] --> read
+    scan["full scan<br/>(background thread)"] --> batch
+    watch["watcher / saves / agents"] --> write
+    subgraph Index["core/index.rs"]
+        read["read pool<br/>4 read-only connections"]
+        write["writer<br/>(re-entrant lock)"]
+        batch["write batch<br/>≤ 400 files or 250 ms"]
+        vec["passage signatures<br/>(in memory, lazy)"]
+    end
+    batch --> write
+    write -->|"WAL commit"| db[("index.sqlite<br/>WAL, 16 KB pages")]
+    read -->|"last committed state"| db
+    read --> vec
+```
+
+- **One writer, four readers.** SQLite runs in WAL mode; readers see the last committed batch and never wait for the writer. The writer lock is re-entrant, so the scan can hold it across a batch and still call the index's own methods. A thread that holds the writer reads through it and sees its own uncommitted rows.
+- **Batched full scans.** The scan commits every 400 files or 250 ms; between batches other writes (an editor save, an agent) get in. Progress is in `get_vault_overview.indexing`, `/api/health` and `scan_progress` events (the UI does not reload on them). The headless server and the app answer from the first millisecond.
+- **Warm start.** The index stores each file's modification time and size; a scan skips unchanged files without reading or hashing them. The app's "Rescan" (`rescan_vault`) reads and hashes everything anyway.
+- **Link resolution per changed file.** A write re-resolves only the links that file can affect: its own outgoing links, links that pointed at its old id, and links whose match key equals one of its keys (id, path, path suffixes, file name, title; `links.key_target` is indexed, path suffixes use an indexed reversed key). During a scan this is deferred; at the end the scan resolves either the collected changes or, above 300 changes, every link at once in Rust with hash maps. The rules are exactly those of the fidelity work (NFC, case-insensitive keys, same folder first, then the shortest path, `[[#Heading]]` = the note itself); `unboundslate-mcp check --verify-links` compares the result with that single-statement SQL.
+
+```mermaid
+sequenceDiagram
+    participant S as full scan
+    participant I as Index (writer)
+    participant R as readers (UI, agents)
+    S->>I: begin_bulk, BEGIN
+    loop each file (unchanged mtime+size: skipped)
+        S->>I: upsert (links stored, resolution deferred)
+        I-->>R: COMMIT every 400 files / 250 ms
+    end
+    S->>I: end_bulk: resolve affected links (or all, in Rust)
+    S->>I: merge FTS segments (after ≥ 2,000 new files)
+    I-->>R: scan_complete
+```
+
+- **Note switch.** `get_node` no longer runs the semantic "related" search; the UI loads it afterwards with `related_nodes`, agents with `get_node_context {include_related: true}`. Bodies live in their own table, so metadata scans no longer read hundreds of MB.
+- **Full-text search.** The ranking runs on the FTS table alone (`ORDER BY rank LIMIT k`, BM25 weights stored as the FTS5 rank configuration); only the top rows are joined and get a snippet, built in Rust from the indexed text (FTS5's `snippet()` with a `rowid` filter re-reads the whole doclist of a common term, 25 ms per row). Queries keep at most 16 distinct words of at most 64 characters from the first 1,000 characters; a statement is interrupted after 1.5 s. When no note contains all words, the search retries with the 8 longest meaningful words joined by OR (German and English question words removed), ranked by BM25. After a scan that indexed ≥ 2,000 files the FTS segments are merged.
+- **Semantic search.** Each passage vector is stored as int8 (a quarter of f32) plus a ternary signature (positive/negative bits and the mean magnitude) in a narrow table. On the first semantic query the signatures are loaded into memory (about 100 bytes per passage); every query scores all passages with popcounts, keeps the two best passages of the best 1,500–3,000 notes and re-ranks only those with the stored vectors. The signatures are released after 10 minutes without a semantic search. `UNBOUNDSLATE_SEMANTIC_POOL` overrides the number of notes re-ranked (benchmarks).
+- **No silent caps.** `Index::list_all` and `list_types` have no limit; `list` pages with `offset`; the UI fetches all nodes (`api.listAllNodes`); MCP `resources/list` pages with `nextCursor`; `knowledge_graph` can be sampled to `max_nodes` best-connected nodes and then says `sampled: true` with the totals.
+- **Neural model.** ONNX Runtime gets at most half the cores (max. 4) and 512 tokens per passage; the background worker embeds 8 passages per call, so a search waits for at most one small batch.
+
+### How to run the benchmark
+
+```bash
+scripts/bench/bench.sh /path/to/scratch [copy-of-a-real-vault …]
+# or step by step:
+python3 scripts/bench/gen_vault.py /path/g25k 25000 --rows 5000
+python3 scripts/bench/run_bench.py --bin src-tauri/target/release/unboundslate-mcp --vault /path/g25k --cold --port 4593
+src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental 50 --recall 50
+```
+
+`run_bench.py` prints one JSON report (cold start, latencies during the scan, note switch, search modes, question fallback, 120 KB query, work plan, database, list, watcher, warm start, memory). `check` prints work plan / graph / database counts and, optionally, the link comparison (`--verify-links`), incremental-vs-full resolution (`--incremental N`) and semantic recall (`--recall N`). Never use real vaults directly: copy them first; the reports contain numbers only.
+
+## Watch out for
+
+- **Index format 4.** An index of another version is deleted and rebuilt on the next start (a cold scan: 32 s at 25k).
+- **mtime + size fast path.** A tool that changes a file's content but keeps its size and modification time (e.g. `rsync -t` of a same-size edit) is not seen by the warm start; the watcher, saves and "Rescan" still catch it.
+- **Semantic recall is approximate**: 0.91–0.97 of the brute-force top 10 for long queries (the "related" query is the note's title and first 700 characters); short queries are near-exact. Raise the pool if needed (at 25k: 14 ms with 1,500 notes re-ranked, 18 ms with 3,000).
+- **Hybrid search at 50k** has p95 69 ms (full-text + semantic); there is no explicit budget for it.
+- **Memory at 50k.** The passage signatures take ~130 MB at 50k (released after 10 idle minutes); the desktop app adds the webview (~80 MB), so 250 MB idle holds up to ~25k notes after a semantic search, not at 50k right after one. Smaller options: one vector per note for "related", or signatures only of the first passages of large notes.
+- **Index size** is ~6× the Markdown: bodies, the FTS content and the passages each hold the text. Dropping `chunks.text` (re-chunk the body for snippets) would save ~20 %.
+- **The neural model** still needs ~1.2 GB while it embeds (ONNX Runtime arenas; fastembed exposes no arena option) and embeds ~19 passages/s (25k notes ≈ 7 h). A separate process or a smaller default model remains open (audit F10).
+- **The UI reloads every node list on each vault event.** With 50k nodes one `listAllNodes` costs ~0.4 s in the backend plus IPC; incremental store updates from `indexed` / `removed` events would remove that.
+- **Graph view and sidebar at 25k+** are frontend-bound (d3 pre-layout ~0.6 s at 10k nodes, sidebar not virtualized); `knowledge_graph` offers `max_nodes` for a sampled view.
+- **Large notes in the editor (frontend, not changed here):** a 5,000-line note (474 KB) blocks the UI for about 1.3 s in the production build because `HybridEditor` parses the whole Markdown on the main thread (`contentType: "markdown"` at creation and again in `setContent`), and `onUpdate` serializes the whole document on every keystroke (33 ms per key). Measured by the audit; the fix (parse in a worker or open a source view first, avoid the double parse) belongs to the editor work.
+- **Measurement noise.** Other jobs ran on the machine during all runs; repeat on an idle machine before comparing small differences.
+
+## Sources
+
+- SQLite documentation: Write-Ahead Logging (concurrent readers, checkpoints), https://www.sqlite.org/wal.html; PRAGMA reference (`page_size`, `cache_size`, `mmap_size`, `wal_autocheckpoint`, `shrink_memory`), https://www.sqlite.org/pragma.html; FTS5 (rank configuration, `optimize`, BM25, auxiliary functions), https://www.sqlite.org/fts5.html.
+- rusqlite documentation (progress handler, scalar functions, prepared-statement cache), https://docs.rs/rusqlite/0.37.0/rusqlite/.
+- Tauri v2 documentation, calling Rust from the frontend (async commands run off the main thread), https://v2.tauri.app/develop/calling-rust/.
+- fastembed-rs `InitOptions` (`with_intra_threads`, `with_max_length`), https://docs.rs/fastembed/5.17.4/fastembed/.
+- The performance audit (local, not committed: it quotes real notes) and its prototype fix for `resolve_links`.
+- No studies or videos were used.

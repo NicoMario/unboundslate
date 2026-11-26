@@ -13,6 +13,8 @@ pub mod tools;
 pub mod agent_tools;
 pub mod budget;
 pub mod scopes;
+// --- content ---
+pub mod board_tools;
 
 pub use http::{serve_http, HttpConfig};
 pub use protocol::McpServer;
@@ -20,3 +22,5 @@ pub use stdio::serve_stdio;
 
 /// Default port of the local HTTP/SSE server.
 pub const DEFAULT_PORT: u16 = 4317;
+// --- history ---
+pub mod note_tools;

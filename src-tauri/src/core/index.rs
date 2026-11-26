@@ -819,6 +819,11 @@ impl Index {
         self.embedder.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
+    // --- content --- board clustering embeds stickies with the same model
+    pub fn embedder_handle(&self) -> Arc<dyn Embedder> {
+        self.embedder()
+    }
+
     pub fn embedder_name(&self) -> &'static str {
         self.embedder().name()
     }

@@ -463,7 +463,9 @@ impl Vault {
     /// `.obsidian` or `.unboundslate` (except the app's own rule file).
     pub fn writable_path(&self, rel: &str) -> CoreResult<PathBuf> {
         let abs = self.abs_path(rel)?;
-        let internal = rel == format!("{META_DIR}/automations.json");
+        let internal = rel == format!("{META_DIR}/automations.json")
+            // --- history --- inline comment sidecars (journaled, so agent comments are undoable)
+            || (rel.starts_with(&format!("{META_DIR}/comments/")) && rel.ends_with(".json") && rel.matches('/').count() == 2 && !rel.rsplit('/').next().unwrap_or(".").starts_with('.'));
         if !internal && rel.split('/').any(|c| c.starts_with('.') && c.len() > 1) {
             return Err(CoreError::PathEscape(format!("{rel} (hidden files and folders are not written)")));
         }

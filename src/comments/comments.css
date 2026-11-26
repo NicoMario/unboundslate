@@ -1,0 +1,14 @@
+/* --- history --- inline comment highlights (decorations; the Markdown is unchanged) */
+.editor .us-comment {
+  background: color-mix(in srgb, var(--color-amber) 16%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-amber) 70%, transparent);
+  cursor: pointer;
+}
+.editor .us-comment-active {
+  background: color-mix(in srgb, var(--color-amber) 32%, transparent);
+  border-bottom-color: var(--color-amber);
+}
+.editor .us-comment-resolved {
+  background: transparent;
+  border-bottom: 1px dashed var(--color-edge);
+}

@@ -14,6 +14,8 @@ pub mod canvas_mural;
 // --- C1-facilitation ---
 pub mod canvas_facilitation;
 pub mod board_export;
+// --- content --- templates, layout and AI board actions
+pub mod board_ai;
 pub mod capture;
 pub mod database;
 pub mod demo;
@@ -68,6 +70,12 @@ pub mod excalidraw;
 pub mod review;
 // --- editor --- attachments dropped into notes, daily notes
 pub mod editor_files;
+// --- history --- version history, inline comments, extensions
+pub mod comments;
+pub mod extensions;
+pub mod history;
+// --- C2-work ---
+pub mod work_board;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

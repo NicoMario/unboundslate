@@ -1,0 +1,13 @@
+{
+  "id": "sort-lines",
+  "name": "Sort lines",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Sorts the items of every top-level list in the open note A–Z (nested items move with their parent). Proposes the edit as a dry run.",
+  "author": "UnboundSlate",
+  "main": "main.js",
+  "capabilities": ["note.read", "note.write"],
+  "contributes": {
+    "commands": [{ "id": "sort", "title": "Sort list items A–Z" }]
+  }
+}

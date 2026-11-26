@@ -166,6 +166,7 @@ impl Vault {
                 Ok((_, s)) => s.clone(),
                 Err(e) => format!("{tool} failed part-way: {e}"),
             };
+            self.history_agent_changes(tool, &changes, agent); // --- history --- snapshots before and after
             Some(self.record_action(tool, agent, summary, changes)?)
         };
         // --- data safety --- never report a plain failure for files that were written.

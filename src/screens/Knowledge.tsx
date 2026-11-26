@@ -12,10 +12,13 @@ import { DatabaseView } from "../database/DatabaseView";
 import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
-import { OutlinePanel } from "../editor/OutlinePanel"; // --- editor ---
 import { DailyNav } from "../editor/daily"; // --- editor ---
 import { SplitPane, TabRow } from "../editor/Panes"; // --- editor ---
 import { closeAt, loadTabs, tabs, tabsStore, useTabs } from "../editor/tabs"; // --- editor ---
+// --- history --- page panels (history, comments, tools) and the history view
+import { NoteHeaderActions, NoteRail, NoteSession } from "../notepanel/NoteRail";
+import { usePanel } from "../notepanel/store";
+import { HistoryMain } from "../history/HistoryPanel";
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -55,6 +58,8 @@ export function Knowledge() {
   const current = doc?.context.node.id;
   const [wide, setWide] = useState(false);
   const isDb = doc?.context.node.node_type === "database" || wide;
+  const panel = usePanel((s) => s.panel); // --- history --- a chosen panel shows at every width
+  const railAlways = panel !== "links";
 
   // --- editor --- tabs and split view, remembered per vault (src/editor/tabs.ts)
   const vaultPath = useSlate((s) => s.info?.vault_path ?? "");
@@ -94,8 +99,6 @@ export function Knowledge() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const pdfOpen = !!doc && isPdf(doc.context.node);
-  // --- editor --- below 1280 px the links / outline column opens on request ("Links" in the page header)
-  const [narrowSide, setNarrowSide] = useState(false);
   const split = view !== "graph" && !pdfOpen && t.split ? t.split : null;
 
   return (
@@ -106,7 +109,9 @@ export function Knowledge() {
           ? "grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_minmax(0,1fr)]"
           : view === "graph" || isDb
           ? "grid-cols-[240px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)]"
-          : `${narrowSide ? "grid-cols-[220px_minmax(0,1fr)_260px]" : "grid-cols-[240px_minmax(0,1fr)]"} min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]`
+          : railAlways // --- history ---
+            ? "grid-cols-[220px_minmax(0,1fr)_300px] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_320px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_340px]"
+            : "grid-cols-[240px_minmax(0,1fr)] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]"
       }`}
     >
       <Tree docs={docs} view={view} onView={switchView} />
@@ -124,11 +129,18 @@ export function Knowledge() {
         <PdfDocument key={doc.context.node.id} />
       ) : (
         <>
-          {doc ? <Document key={doc.context.node.id} onWide={setWide} compact={!!split} onSide={() => setNarrowSide(!narrowSide)} sideOpen={narrowSide} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
+          {/* --- history --- the History panel shows the diff in place of the page */}
+          {doc && panel === "history" && !isDb ? (
+            <HistoryMain key={doc.context.node.id} noteId={doc.context.node.id} path={doc.context.node.path} title={doc.context.node.title} current={doc.raw} onClose={() => usePanel.getState().setPanel("links")} />
+          ) : doc ? (
+            <Document key={doc.context.node.id} onWide={setWide} compact={!!split} />
+          ) : (
+            <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>
+          )}
           {split && <SplitPane id={split} /> /* --- editor --- */}
           {!isDb && !split && (
-            <div className={`${narrowSide ? "flex flex-col" : "hidden"} narrow-side min-h-0 min-[1280px]:flex min-[1280px]:flex-col`}>
-              <Links />
+            <div className={`${railAlways ? "flex" : "hidden min-[1280px]:flex"} min-h-0 flex-col`}>
+              <NoteRail links={<Links />} />
             </div>
           )}
         </>
@@ -402,7 +414,7 @@ function startsWithTitle(body: string, title: string): boolean {
   return !!m && m[1].trim().toLowerCase() === title.trim().toLowerCase();
 }
 
-function Document({ onWide, compact = false, onSide, sideOpen }: { onWide: (wide: boolean) => void; compact?: boolean; onSide?: () => void; sideOpen?: boolean }) {
+function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void; compact?: boolean }) {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
   const [showProps, setShowProps] = useState<boolean | null>(null);
@@ -508,6 +520,7 @@ function Document({ onWide, compact = false, onSide, sideOpen }: { onWide: (wide
   return (
     <main className="flex min-w-0 flex-col overflow-y-auto">
       <TabRow /> {/* --- editor --- */}
+      <NoteSession noteId={node.id} path={node.path} raw={doc.raw} /> {/* --- history --- */}
       <div className={`flex flex-col gap-6 pt-10 ${compact ? "px-10" : "px-14"}`}>
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
@@ -528,12 +541,7 @@ function Document({ onWide, compact = false, onSide, sideOpen }: { onWide: (wide
           ) : (
             isMarkdown && (
               <span className="flex shrink-0 items-baseline gap-6">
-                {onSide && !compact && (
-                  // --- editor --- narrow windows: show the links / outline column on request
-                  <TextAction muted className="min-[1280px]:hidden" onClick={onSide} aria-expanded={sideOpen} title="Links and outline of this page">
-                    {sideOpen ? "Hide links" : "Links"}
-                  </TextAction>
-                )}
+                <NoteHeaderActions /> {/* --- history --- */}
                 <TextAction muted onClick={() => void openAsCanvas()} title="Open the board of this page on the Canvas screen">
                   Open board
                 </TextAction>
@@ -621,27 +629,8 @@ function Document({ onWide, compact = false, onSide, sideOpen }: { onWide: (wide
   );
 }
 
-// --- editor --- the right column shows the page's links or its outline.
-type Side = "links" | "outline";
-const SIDE_KEY = "us-knowledge-side";
-
 function Links() {
   const { doc, openDoc, setError, pushUndo } = useSlate();
-  const [side, setSideState] = useState<Side>(() => {
-    try {
-      return localStorage.getItem(SIDE_KEY) === "outline" ? "outline" : "links";
-    } catch {
-      return "links";
-    }
-  });
-  const setSide = (v: Side) => {
-    setSideState(v);
-    try {
-      localStorage.setItem(SIDE_KEY, v);
-    } catch {
-      /* per-viewer convenience only */
-    }
-  };
   // --- performance --- "Related by meaning" is a semantic search: loaded after the note opens.
   const docId = doc?.context.node.id;
   const [related, setRelated] = useState<{ id: string; nodes: NodeSummary[] } | null>(null);
@@ -684,16 +673,7 @@ function Links() {
   ];
   return (
     <aside aria-label="Links" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-line py-10 pr-12 pl-8">
-      {/* --- editor --- */}
-      <div role="tablist" aria-label="Right column" className="-mb-2 flex gap-5 text-[13px]">
-        {(["links", "outline"] as const).map((v) => (
-          <button key={v} role="tab" aria-selected={side === v} onClick={() => setSide(v)} className={`transition-colors duration-150 ${side === v ? "text-bone" : "text-steel hover:text-bone"}`}>
-            {v === "links" ? "Links" : "Outline"}
-          </button>
-        ))}
-      </div>
-      {side === "outline" && <OutlinePanel noteId={c.node.id} onOpen={(r) => void openDoc(r)} />}
-      {side === "links" && sections.map((s) => (
+      {sections.map((s) => (
         <div key={s.title} className="flex flex-col">
           <span className="flex justify-between pb-2 text-steel">
             {s.title} <span className="font-mono text-[12px]">{s.rows.length}</span>
@@ -741,7 +721,7 @@ function Links() {
           )}
         </div>
       ))}
-      {side === "links" && c.open_blockers.length > 0 && (
+      {c.open_blockers.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-steel">Blocked by</span>
           {c.open_blockers.map((b) => (

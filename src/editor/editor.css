@@ -362,11 +362,3 @@ body.is-resizing-image {
 .tab-row .tab.is-active {
   border-bottom-color: var(--color-bone);
 }
-
-/* --- editor --- the links / outline column opened in a narrow window */
-@media (max-width: 1279px) {
-  .narrow-side > aside {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-}

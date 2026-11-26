@@ -25,10 +25,17 @@ import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry } from "../components/ui";
 import { BoardNode, dashArray } from "./BoardNode";
-import { DRAG_MIME, IconPalette, ShapePalette, TemplatePalette } from "./Library";
+import { DRAG_MIME, IconPalette, ShapePalette } from "./Library";
 import { StyleBar } from "./StyleBar";
 import { shapeDef } from "./shapes";
-import { TEMPLATES } from "./templates";
+// --- content --- templates v2, auto-layout, AI board actions, live agent edits
+import { clearPrompt, placeTemplate, templateCanvas, type BoardTemplate, type TemplateMeta } from "./templates";
+import { TemplatePicker } from "./templates/Picker";
+import { layoutForKey } from "./layout";
+import { ActionPreview, ArrangeMenu, layout as runBoardLayout, startCluster, Trail } from "./ai/Actions";
+import { boardAi } from "./ai/api";
+import { mergeBoards, useTrail } from "./ai/live";
+import { useLiveBoard } from "./ai/useLive";
 import { CommentComposer, CommentsPanel } from "./Comments";
 import { Minimap } from "./Minimap";
 import { ShortcutHelp } from "./Shortcuts";
@@ -103,7 +110,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 ];
 type Placeable = "sticky" | "text" | "frame" | "shape" | "table" | "icon";
 const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [200, 200], text: [280, 72], frame: [560, 360], table: [480, 160], icon: [96, 112] };
-type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | null;
+type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | "arrange" | null; // --- content --- arrange
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
@@ -314,18 +321,36 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   useEffect(() => () => void flush(), [flush]);
 
-  // External change (agent, file edit, Doc → Canvas): take it when we have no unsaved edits.
-  useEffect(() => {
-    const incoming = JSON.stringify(board.canvas);
-    if (incoming === lastSaved.current) {
-      setTopology(board.topology);
-      return;
-    }
-    if (JSON.stringify(docRef.current) !== lastSaved.current) return;
-    lastSaved.current = incoming;
-    setDoc(board.canvas);
-    setTopology(board.topology);
-  }, [board]);
+  // External change (agent, file edit, Doc → Canvas).
+  // --- content --- merged into unsaved local edits (3-way per item) instead
+  // of waiting, and what changed is outlined briefly (the agent draws live).
+  const [trail, markTrail] = useTrail();
+  const takeIncoming = useCallback(
+    (b: BoardDoc) => {
+      const incoming = JSON.stringify(b.canvas);
+      if (incoming === lastSaved.current) {
+        setTopology(b.topology);
+        return;
+      }
+      const base = JSON.parse(lastSaved.current) as CanvasDoc;
+      const dirty = JSON.stringify(docRef.current) !== lastSaved.current;
+      const m = mergeBoards(base, docRef.current, b.canvas);
+      lastSaved.current = incoming;
+      setDoc(m.doc);
+      docRef.current = m.doc;
+      setTopology(b.topology);
+      markTrail(m.changed);
+      if (dirty) {
+        // Local edits still to save: save the merge soon.
+        setSaving("dirty");
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = window.setTimeout(() => void flush(), 500);
+      }
+    },
+    [flush, markTrail],
+  );
+  useEffect(() => takeIncoming(board), [board, takeIncoming]);
+  useLiveBoard(board.path, takeIncoming);
 
   const refocus = () => window.setTimeout(() => root.current?.focus({ preventScroll: true }), 0);
 
@@ -454,27 +479,32 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     addNodes([created], [{ id: newId("edge", taken()), fromNode: src.id, fromSide: side, toNode: created.id, toSide: opposite[side], style }], created.id);
   };
 
-  const insertTemplate = (id: string) => {
+  // --- content --- templates v2: place into free space, record the script,
+  // and start typing in the first prompt sticky (open → pick → type).
+  const insertTemplate = (t: BoardTemplate) => {
     setPanel(null);
-    const t = TEMPLATES.find((x) => x.id === id);
-    if (!t) return;
     const ids = taken();
-    const r = t.build(0, 0, (p) => {
-      const n = newId(p, ids);
+    const p = placeTemplate(docRef.current, t, centre(), (prefix) => {
+      const n = newId(prefix, ids);
       ids.add(n);
       return n;
     });
-    const b = bounds(r.nodes)!;
-    // Into free space: right of what is on the board, else the view centre.
-    const all = bounds(docRef.current.nodes);
-    const c = centre();
-    const dx = all ? snap(all.x + all.width + 160 - b.x) : snap(c.x - b.x - b.width / 2);
-    const dy = all ? snap(all.y - b.y) : snap(c.y - b.y - b.height / 2);
-    const nodes = r.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy }));
-    addNodes(nodes, r.edges);
-    setView(fitView(bounds(nodes), size.w, size.h, 64, 1));
-    refocus();
+    commit(p.doc);
+    setSel(new Set(p.first ? [p.first] : []));
+    setEdgeSel(null);
+    setView(fitView(p.bounds, size.w, size.h, 64, 1));
+    if (p.first) setEditing(p.first);
+    else refocus();
   };
+  const saveTemplate = async (meta: TemplateMeta, selection: boolean) => {
+    try {
+      const path = await boardAi.saveTemplate({ ...meta }, templateCanvas(docRef.current, selection ? sel : null, meta));
+      notify(`Saved as a template: ${path}`);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const actionCtx = { path: board.path, doc, sel, commit: (next: CanvasDoc) => commit(next), flush };
 
   const placeImage = useCallback(
     async (rel: string, at?: Point) => {
@@ -824,7 +854,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (!n) return;
     const key = n.type === "group" ? "label" : "text";
     if ((n[key] ?? "") === text) return;
-    commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...x, [key]: text || undefined } : x)) });
+    // --- content --- a prompt sticky someone wrote on is a normal sticky
+    commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...clearPrompt(x, text), [key]: text || undefined } : x)) });
   };
 
   const commitCells = (id: string, cells: string[][]) => {
@@ -1083,6 +1114,18 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       e.preventDefault();
       const lock = !doc.nodes.find((n) => sel.has(n.id))?.locked;
       commit({ ...doc, nodes: doc.nodes.map((n) => (sel.has(n.id) ? { ...n, locked: lock || undefined } : n)) });
+      return;
+    }
+    // --- content --- ⌥T tidy, ⌥C arrange in frames, ⌥M mind map, ⌥S stack, ⌥D spread, ⌥K cluster by topic
+    const lay = layoutForKey(e);
+    if (lay) {
+      e.preventDefault();
+      if (!runBoardLayout(actionCtx, lay)) notify(lay === "tidy" || lay === "stack" || lay === "spread" ? "Select two or more items first." : "Nothing to arrange.");
+      return;
+    }
+    if (e.altKey && !mod && e.code === "KeyK") {
+      e.preventDefault();
+      void startCluster(actionCtx);
       return;
     }
     if (mod) return;
@@ -1361,6 +1404,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             </button>
           )}
           {!!timer && remaining > 0 && <TimerControl remaining={remaining} running onStart={() => {}} onStop={() => setTimer(null)} />}
+          {/* --- content --- layout and synthesis */}
+          <button aria-expanded={panel === "arrange"} onClick={() => setPanel(panel === "arrange" ? null : "arrange")} title="Tidy, cluster by topic, spec, backlog, summary" className={panel === "arrange" ? "text-bone" : "hover:text-bone"}>
+            Arrange ▾
+          </button>
           <button aria-expanded={panel === "facilitate"} onClick={() => setPanel(panel === "facilitate" ? null : "facilitate")} title="Vote, private mode, timer" className={panel === "facilitate" ? "text-bone" : "hover:text-bone"}>
             Facilitate ▾
           </button>
@@ -1419,7 +1466,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               </div>
             </div>
           )}
-          {panel && panel !== "export" && panel !== "facilitate" && (
+          {/* --- content --- */}
+          {panel === "arrange" && <ArrangeMenu {...actionCtx} onClose={() => setPanel(null)} />}
+          {panel === "templates" && <TemplatePicker hasSelection={sel.size > 0} onPick={insertTemplate} onSave={saveTemplate} onClose={() => { setPanel(null); refocus(); }} />}
+          <ActionPreview {...actionCtx} view={view} onShow={(nodes) => setView(fitView(bounds(nodes), size.w, size.h, 96, 1))} onOpen={(path) => onOpen(path)} />
+          <Trail trail={trail} doc={doc} view={view} />
+          {panel && panel !== "export" && panel !== "facilitate" && panel !== "arrange" && panel !== "templates" && (
             <div data-overlay="" className="absolute bottom-20 left-1/2 z-30 -translate-x-1/2">
               {panel === "shapes" && (
                 <ShapePalette
@@ -1443,7 +1495,6 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                   }}
                 />
               )}
-              {panel === "templates" && <TemplatePalette onPick={insertTemplate} />}
             </div>
           )}
           {present === null && (

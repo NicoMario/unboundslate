@@ -692,3 +692,30 @@ textarea.math-source {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* --- content --- what an agent (or another program) just changed: a signal outline that fades */
+@keyframes us-trail {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 0.8; }
+  100% { opacity: 0; }
+}
+.us-trail {
+  animation-name: us-trail;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .us-trail { animation-timing-function: steps(1, end); }
+}
+
+/* --- content --- text on the board stage is set in Geist at the size the item asks for
+   (template headings 32 px, hints 15 px), not in the 18 px reading serif of notes. */
+.stage-field .prose-slate {
+  font-family: var(--font-sans);
+  font-size: inherit;
+  font-weight: 300;
+  line-height: 1.3;
+  max-width: none;
+}
+.stage-field .prose-slate p { margin: 0 0 0.4em; }

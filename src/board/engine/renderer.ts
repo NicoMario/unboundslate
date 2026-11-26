@@ -15,7 +15,7 @@ import type { CanvasNode } from "../../lib/api";
 import { colorOf, type Box, type Point, type View } from "../model";
 import { rotationOf } from "../mural";
 import { shapeDef } from "../shapes";
-import { INK, paperOf } from "../stage";
+import { INK } from "../stage";
 import { fontsVersion } from "./text";
 import {
   alpha,
@@ -31,6 +31,7 @@ import {
   paintMargin,
   paintNode,
   path2d,
+  stickyPaper,
   type PaintEnv,
   type Palette,
 } from "./paint";
@@ -368,9 +369,9 @@ export class Renderer {
     }
     for (const e of list) {
       const geo = e.geo;
-      if (this.overlay.dom.has(e.e.id)) continue;
       const selected = sel === e.e.id;
-      paintEdge(g, e.e, geo, this.scene.path(e), e.pts, k, P, selected);
+      // A connector whose label is being edited keeps its line; the DOM editor replaces the label.
+      paintEdge(g, e.e, geo, this.scene.path(e), e.pts, k, P, selected, this.overlay.dom.has(e.e.id));
     }
     return list.length;
   }
@@ -386,7 +387,7 @@ export class Renderer {
       g.translate(-(n.x + n.width / 2), -(n.y + n.height / 2));
     }
     if (n.type === "sticky") {
-      g.fillStyle = paperOf(n.color);
+      g.fillStyle = stickyPaper(n, P);
       g.fillRect(n.x, n.y, n.width, n.height);
       if (!n.hidden) bars(g, n.text ?? "", n.x, n.y, n.width, n.height, Math.max(12, Math.round(Math.min(n.width, n.height) * 0.08)), alpha(INK, 0.3));
     } else if (n.type === "shape") {
@@ -661,7 +662,7 @@ function scratchCanvas(w: number, h: number): HTMLCanvasElement {
 
 /** Flat colour of an item seen from far away. */
 export function blockColor(n: CanvasNode, P: Palette): string {
-  if (n.type === "sticky") return paperOf(n.color);
+  if (n.type === "sticky") return stickyPaper(n, P);
   const c = colorOf(n.color);
   if (n.type === "shape") {
     const st = n.style ?? {};

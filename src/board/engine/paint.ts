@@ -142,22 +142,30 @@ function lines(g: CanvasRenderingContext2D, ls: string[], x: number, top: number
 
 // ---- stickies --------------------------------------------------------------
 
+/** Paper of a sticky; a template's example sticky (a prompt) is faded into the stage. */
+export function stickyPaper(n: CanvasNode, P: Palette): string {
+  return n.prompt ? mixHex(paperOf(n.color), P.stage, 0.72) : paperOf(n.color);
+}
+
 export function paintSticky(g: CanvasRenderingContext2D, n: CanvasNode, env: PaintEnv) {
   const { x, y, width: w, height: h } = n;
   const s = env.scale;
-  // Paper with the stage shadow: 0 1px 1px near, 0 8px 18px -10px far.
-  g.save();
-  g.fillStyle = paperOf(n.color);
-  g.shadowColor = env.P.shadowFar;
-  g.shadowBlur = 18 * s;
-  g.shadowOffsetY = 8 * s;
-  g.fillRect(x + 10, y + 10, w - 20, h - 20);
-  g.shadowColor = env.P.shadowNear;
-  g.shadowBlur = 1 * s;
-  g.shadowOffsetY = 1 * s;
-  g.fillRect(x, y, w, h);
-  g.restore();
-  g.fillStyle = paperOf(n.color);
+  const paper = stickyPaper(n, env.P);
+  if (!n.prompt) {
+    // Paper with the stage shadow: 0 1px 1px near, 0 8px 18px -10px far.
+    g.save();
+    g.fillStyle = paper;
+    g.shadowColor = env.P.shadowFar;
+    g.shadowBlur = 18 * s;
+    g.shadowOffsetY = 8 * s;
+    g.fillRect(x + 10, y + 10, w - 20, h - 20);
+    g.shadowColor = env.P.shadowNear;
+    g.shadowBlur = 1 * s;
+    g.shadowOffsetY = 1 * s;
+    g.fillRect(x, y, w, h);
+    g.restore();
+  }
+  g.fillStyle = paper;
   g.fillRect(x, y, w, h);
   const L = stickyLayout(n, env.voting);
   const st = n.style ?? {};
@@ -168,7 +176,7 @@ export function paintSticky(g: CanvasRenderingContext2D, n: CanvasNode, env: Pai
     g.textBaseline = "middle";
     g.fillText("Private until revealed", x + w / 2, y + L.pad + L.areaH / 2);
   } else if (L.lines.length) {
-    const color = st.textColor ? colorOf(st.textColor) ?? st.textColor : INK;
+    const color = st.textColor ? colorOf(st.textColor) ?? st.textColor : n.prompt ? INK_SOFT : INK;
     const lh = L.size * 1.25;
     const block = L.lines.length * lh;
     const top = y + L.pad + (L.areaH - block) / 2;
@@ -601,7 +609,7 @@ export function pathPoints(d: string): number[] {
   return out;
 }
 
-export function paintEdge(g: CanvasRenderingContext2D, e: CanvasEdge, geo: EdgeGeometry, path: Path2D, pts: number[], k: number, P: Palette, selected: boolean) {
+export function paintEdge(g: CanvasRenderingContext2D, e: CanvasEdge, geo: EdgeGeometry, path: Path2D, pts: number[], k: number, P: Palette, selected: boolean, noLabel = false) {
   const c = edgeColor(e, P, selected);
   const sw = edgeWidth(e, k);
   g.strokeStyle = c;
@@ -615,7 +623,7 @@ export function paintEdge(g: CanvasRenderingContext2D, e: CanvasEdge, geo: EdgeG
   const n = pts.length;
   if ((e.toEnd ?? "arrow") === "arrow" && n >= 4) arrowHead(g, geo.to, pts[n - 2] - pts[n - 4], pts[n - 1] - pts[n - 3], 8 * sw);
   if (e.fromEnd === "arrow" && n >= 4) arrowHead(g, geo.from, pts[0] - pts[2], pts[1] - pts[3], 8 * sw);
-  if (e.label) {
+  if (e.label && !noLabel) {
     const lw = e.label.length * 6.8 + 16;
     g.fillStyle = P.void;
     g.fillRect(geo.mid.x - lw / 2, geo.mid.y - 10, lw, 20);

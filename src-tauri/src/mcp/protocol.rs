@@ -142,6 +142,7 @@ impl McpServer {
                         "protocolVersion": version,
                         "capabilities": {
                             "tools": { "listChanged": false },
+                            "prompts": { "listChanged": false }, // --- content ---
                             "resources": { "subscribe": false, "listChanged": true }
                         },
                         "serverInfo": { "name": SERVER_NAME, "title": "UnboundSlate", "version": env!("CARGO_PKG_VERSION") },
@@ -206,7 +207,8 @@ impl McpServer {
                       "description": "Raw Markdown (frontmatter + body) of a note or task" },
                     { "uriTemplate": "slate://canvas/{id}/mermaid", "name": "canvas-mermaid", "title": "Canvas as Mermaid", "mimeType": "text/vnd.mermaid" },
                     { "uriTemplate": "slate://canvas/{id}/topology", "name": "canvas-topology", "title": "Canvas topology", "mimeType": "application/json" },
-                    { "uriTemplate": "slate://canvas/{id}/markdown", "name": "canvas-markdown", "title": "Canvas described in Markdown", "mimeType": "text/markdown" }
+                    { "uriTemplate": "slate://canvas/{id}/markdown", "name": "canvas-markdown", "title": "Canvas described in Markdown", "mimeType": "text/markdown" },
+                    { "uriTemplate": "slate://canvas/{id}/summary", "name": "canvas-summary", "title": "Canvas summary (local, extractive)", "mimeType": "text/markdown" }
                 ]}),
             ),
             "resources/read" => {
@@ -218,7 +220,15 @@ impl McpServer {
                     Err(m) => error(id, RESOURCE_NOT_FOUND, m),
                 }
             }
-            "prompts/list" => result(id, json!({ "prompts": [] })),
+            // --- content --- the summarize_board prompt
+            "prompts/list" => result(id, json!({ "prompts": super::board_tools::prompts() })),
+            "prompts/get" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                match super::board_tools::get_prompt(&self.vault(), name, params.get("arguments").unwrap_or(&Value::Null)) {
+                    Ok(v) => result(id, v),
+                    Err(m) => error(id, INVALID_PARAMS, m),
+                }
+            }
             "logging/setLevel" => result(id, json!({})),
             other => error(id, METHOD_NOT_FOUND, format!("method `{other}` not found")),
         }
@@ -289,6 +299,8 @@ impl McpServer {
             return Ok(match view {
                 "mermaid" => json!({ "uri": uri, "mimeType": "text/vnd.mermaid", "text": topo.mermaid }),
                 "markdown" => json!({ "uri": uri, "mimeType": "text/markdown", "text": topo.markdown }),
+                // --- content --- the local extractive summary
+                "summary" => json!({ "uri": uri, "mimeType": "text/markdown", "text": self.vault().board_summary(canvas_id).map_err(|e| e.to_string())? }),
                 _ => json!({ "uri": uri, "mimeType": "application/json", "text": serde_json::to_string_pretty(&topo).unwrap_or_default() }),
             });
         }

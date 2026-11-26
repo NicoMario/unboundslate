@@ -161,6 +161,10 @@ fn dry_run_calls() -> Vec<(&'static str, Value)> {
         ("upsert_automation", json!({"name": "Dry rule", "trigger": {"kind": "task_created"}, "actions": [{"kind": "add_tag", "value": "dry"}]})),
         ("upsert_automation", json!({"id": "r-demo-merged", "remove": true})),
         ("schedule_task", json!({"task": "clients/acme-corp/tasks/latency-test-plan.md", "start": "2099-03-02T10:00", "minutes": 30})),
+        // --- content --- board actions
+        ("cluster_board", json!({"canvas": "clients/acme-corp/architecture-workshop.canvas.json", "method": "lexical", "k": 2})),
+        ("board_to_notes", json!({"canvas": "clients/acme-corp/architecture-workshop.canvas.json", "kind": "backlog"})),
+        ("board_to_notes", json!({"canvas": "clients/acme-corp/architecture-workshop.canvas.json", "kind": "spec"})),
     ]
 }
 

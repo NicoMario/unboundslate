@@ -12,6 +12,8 @@ import { plan } from "../lib/planner";
 import { workMock } from "./preview-work";
 // --- calendar ---
 import { calendarMock } from "./calendarMock";
+// --- onboarding ---
+import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -36,7 +38,9 @@ if (nowParam) {
   }
   (globalThis as Any).Date = FixedDate;
 }
-localStorage.setItem("us-screen", params.get("screen") ?? "today");
+// --- onboarding --- ?screen=onboarding shows the first launch; ?tab= opens a Settings tab
+localStorage.setItem("us-screen", onboardingPreview ? "today" : params.get("screen") ?? "today");
+if (params.get("tab")) localStorage.setItem("us-settings-tab", params.get("tab")!);
 if (params.get("scope")) localStorage.setItem("us-scope", params.get("scope")!);
 else localStorage.removeItem("us-scope");
 
@@ -153,6 +157,9 @@ mockIPC((cmd, args) => {
   // --- calendar ---
   const cal = calendarMock(cmd, a, fx, blocksFor);
   if (cal !== undefined) return cal;
+  // --- onboarding ---
+  const ob = onboardingMock(cmd, a);
+  if (ob !== undefined) return ob;
   switch (cmd) {
     case "get_app_info":
       return {
@@ -165,6 +172,7 @@ mockIPC((cmd, args) => {
         api_token: "preview-token",
         stdio_command: 'unboundslate mcp --vault "~/Demo Vault"',
         recent_vaults: [],
+        ...onboardingInfo(), // --- onboarding ---
       };
     case "list_clients":
       return fx.clients;

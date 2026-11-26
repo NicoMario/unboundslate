@@ -16,7 +16,7 @@ USAGE:
 
 OPTIONS:
     --vault <PATH>     Vault folder (default: $UNBOUNDSLATE_VAULT, then the vault chosen in the app,
-                       then the demo vault)
+                       then the demo vault if it was created; else an error)
     --http             Serve Streamable HTTP (/mcp), legacy SSE (/sse) and REST (/api) instead of stdio
     --port <PORT>      HTTP port (default 4317)
     --token <TOKEN>    Bearer token for HTTP (default: $UNBOUNDSLATE_TOKEN, then the app's token)
@@ -96,7 +96,12 @@ pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
         .or_else(|| std::env::var_os("UNBOUNDSLATE_VAULT").map(PathBuf::from))
         .or_else(|| cfg.vault_path.clone())
         .unwrap_or_else(config::default_demo_vault);
-    if opts.demo || (!vault_path.exists() && vault_path == config::default_demo_vault()) {
+    // --- onboarding --- the demo is fictional: only with --demo, never as a silent fallback
+    if !opts.demo && !vault_path.exists() && vault_path == config::default_demo_vault() {
+        eprintln!("No vault chosen yet. Open UnboundSlate and choose where your files live, or pass --vault <PATH> (--demo writes the fictional sample data).");
+        return 2;
+    }
+    if opts.demo {
         if let Err(e) = demo::write_demo_vault(&vault_path) {
             eprintln!("cannot write demo vault: {e}");
             return 1;

@@ -27,7 +27,7 @@ export function Mark({ size = 20 }: { size?: number }) {
  * so the bar starts after them and the empty areas drag the window.
  */
 export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
-  const { screen, go, openSettings, conventionsHint } = useSlate();
+  const { screen, go, openSettings, conventionsHint, info } = useSlate();
   const now = useNow(15_000);
   return (
     <header data-tauri-drag-region className="flex h-14 shrink-0 items-stretch border-b border-line pr-12 pl-[92px]">
@@ -51,6 +51,12 @@ export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
       <div data-tauri-drag-region className="flex-1" />
       <div className="flex items-center gap-8">
         {trailing}
+        {/* --- onboarding --- the sample vault says it is fictional */}
+        {info?.is_demo && screen !== "settings" && (
+          <button onClick={() => openSettings("vault")} className="text-steel hover:text-bone" title="Fictional sample data. Open your own folder under Settings → Vault.">
+            Sample data · fictional
+          </button>
+        )}
         {/* --- conventions/ux --- one amber text token when the vault's conventions wait for confirmation */}
         {conventionsHint && screen !== "settings" && (
           <button onClick={() => openSettings("conventions")} className="text-amber hover:text-bone" title="Review how this vault names clients and tasks">

@@ -38,6 +38,9 @@ mod calendar;
 // --- conventions/ux ---
 #[path = "app_conventions.rs"]
 mod conventions;
+// --- onboarding ---
+#[path = "app_onboarding.rs"]
+mod onboarding;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -48,6 +51,10 @@ pub struct SlateState {
     generation: Mutex<u64>,
     /// One GitHub sync at a time (manual and background).
     github_lock: Mutex<()>,
+    // --- onboarding ---
+    /// No vault is open yet; the shared vault is an empty placeholder.
+    needs_onboarding: std::sync::atomic::AtomicBool,
+    missing_vault: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -69,6 +76,15 @@ pub struct AppInfo {
     pub api_token: String,
     pub stdio_command: String,
     pub recent_vaults: Vec<String>,
+    // --- onboarding ---
+    /// No vault chosen yet (fresh install, or the chosen folder is gone): show the onboarding.
+    pub needs_onboarding: bool,
+    /// The configured vault folder that was not found at launch.
+    pub missing_vault: Option<String>,
+    /// The sync client or network volume the vault lives in.
+    pub location: Option<crate::core::cloud::SyncLocation>,
+    /// Where the index and the write lock live.
+    pub state_dir: String,
 }
 
 impl SlateState {
@@ -122,6 +138,11 @@ fn activate_vault(app: &AppHandle, path: PathBuf) -> CmdResult<Arc<Vault>> {
     let mut cfg = state.config.lock().unwrap_or_else(|p| p.into_inner());
     cfg.remember_vault(vault.root().to_path_buf());
     let _ = cfg.save();
+    drop(cfg);
+    // --- onboarding --- the first real vault also starts the agent server
+    state.needs_onboarding.store(false, std::sync::atomic::Ordering::SeqCst);
+    *state.missing_vault.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    start_mcp(app);
     Ok(vault)
 }
 
@@ -140,6 +161,11 @@ fn get_app_info(state: State<'_, SlateState>) -> CmdResult<AppInfo> {
         api_token: cfg.api_token.clone(),
         stdio_command: format!("{exe} mcp --vault \"{}\"", vault.root().display()),
         recent_vaults: cfg.recent_vaults.iter().map(|p| p.display().to_string()).collect(),
+        // --- onboarding ---
+        needs_onboarding: state.needs_onboarding.load(std::sync::atomic::Ordering::SeqCst),
+        missing_vault: state.missing_vault.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|p| p.display().to_string()),
+        location: vault.sync_location().cloned(),
+        state_dir: vault.state_dir().display().to_string(),
     })
 }
 
@@ -527,6 +553,11 @@ fn import_vault(state: State<'_, SlateState>, source: String, format: String, de
 }
 
 fn start_mcp(app: &AppHandle) {
+    // --- onboarding --- once per process, when the first vault is open
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let state = app.state::<SlateState>();
     let cfg = state.config.lock().unwrap_or_else(|p| p.into_inner()).clone();
     if !cfg.mcp_enabled {
@@ -983,17 +1014,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let mut cfg = AppConfig::load();
-            let path = match cfg.vault_path.clone().filter(|p| p.is_dir()) {
-                Some(p) => p,
-                None => {
-                    let demo_path = config::default_demo_vault();
-                    demo::write_demo_vault(&demo_path)?;
-                    cfg.vault_path = Some(demo_path.clone());
-                    demo_path
-                }
+            // --- onboarding --- no vault chosen (or it is gone): the UI shows the
+            // onboarding over an empty placeholder; the demo is only written on request.
+            let cfg = AppConfig::load();
+            let path = cfg.vault_path.clone().filter(|p| p.is_dir());
+            let missing = cfg.vault_path.clone().filter(|p| !p.is_dir());
+            let initial = match &path {
+                Some(p) => Vault::open(p)?,
+                None => Vault::open_ephemeral(config::config_dir().join("no-vault"))?,
             };
-            let initial = Vault::open(&path)?;
             app.manage(SlateState {
                 vault: Arc::new(RwLock::new(initial)),
                 watcher: Mutex::new(None),
@@ -1001,10 +1030,13 @@ pub fn run() {
                 mcp_status: Mutex::new(McpStatus::default()),
                 generation: Mutex::new(0),
                 github_lock: Mutex::new(()),
+                needs_onboarding: std::sync::atomic::AtomicBool::new(path.is_none()),
+                missing_vault: Mutex::new(missing),
             });
-            activate_vault(app.handle(), path)?;
             mcp::scopes::apply(&mcp::scopes::load()); // --- agent tooling ---
-            start_mcp(app.handle());
+            if let Some(path) = path {
+                activate_vault(app.handle(), path)?;
+            }
             #[cfg(desktop)]
             register_capture_shortcut(app.handle())?;
             start_github_loop(app.handle());
@@ -1142,6 +1174,15 @@ pub fn run() {
             conventions::save_conventions,
             conventions::set_checkbox,
             conventions::rename_note,
+            // --- onboarding ---
+            onboarding::onboarding_locations,
+            onboarding::inspect_folder,
+            onboarding::detect_location,
+            onboarding::create_vault,
+            onboarding::forget_recent_vault,
+            onboarding::reveal_vault,
+            onboarding::recent_vaults,
+            onboarding::cloud_health,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UnboundSlate");

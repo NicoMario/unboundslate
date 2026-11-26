@@ -13,6 +13,8 @@ import { Agents } from "./screens/Agents";
 import { SettingsScreen } from "./screens/Settings";
 import { QuickSwitcher } from "./components/QuickSwitcher";
 import { useTabFocus } from "./components/useTabFocus";
+// --- onboarding ---
+import { Onboarding } from "./screens/Onboarding";
 
 // The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
 const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
@@ -23,7 +25,7 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 export default function App() {
-  const { boot, refresh, screen, commandOpen, switcherOpen } = useSlate();
+  const { boot, refresh, screen, commandOpen, switcherOpen, booted, onboarding } = useSlate();
   useTabFocus();
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function App() {
     const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule)]);
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
+      if (s.onboarding) return; // --- onboarding --- no shell shortcuts until a vault is open
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -96,6 +99,16 @@ export default function App() {
       </div>
     );
   }
+
+  // --- onboarding --- nothing until the first refresh says whether a vault is open
+  if (!booted) return <div className="h-full bg-void" />;
+  if (onboarding)
+    return (
+      <>
+        <Onboarding key={onboarding.cancellable ? "switch" : "first"} />
+        <Toast />
+      </>
+    );
 
   return (
     <div className="flex h-full flex-col">

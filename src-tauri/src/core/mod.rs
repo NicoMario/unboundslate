@@ -48,6 +48,9 @@ pub mod pages;
 // --- work (Trello/Jira) ---
 pub mod automation;
 pub mod checklist;
+// --- onboarding ---
+pub mod cloud;
+pub mod starter;
 // --- conventions/ux ---
 pub mod conventions;
 pub mod lifecycle;

@@ -119,9 +119,19 @@ Requirements: macOS 11+ (Apple Silicon or Intel), Rust 1.89+, Node.js 20+.
 
 ```bash
 npm install
-npm run tauri dev          # desktop app (opens the demo vault on first launch)
+npm run tauri dev          # desktop app (first launch: the onboarding)
 npm run tauri build        # release bundle: src-tauri/target/<target>/release/bundle/
 ```
+
+### First launch
+
+The app asks where your files should live, in one full-window onboarding:
+
+- **New empty vault**: a name and a place. Documents and every iCloud Drive, Google Drive, OneDrive and Dropbox folder found on this Mac are offered with one click; **Choose folder…** opens any other. The vault starts with a single “Start here” note.
+- **Open an existing folder**: for example an Obsidian vault. The app shows what is in it, opens it without changing a note and proposes its conventions (clients, statuses, checkbox tasks) for confirmation.
+- **Try with sample data**: the fictional demo agency, kept in the app's own folder.
+
+A vault in a cloud folder just syncs: the search index and the write lock stay on this Mac (`~/Library/Caches/dev.unboundslate.desktop/vaults/`), conflict copies and files that are not downloaded yet are listed under **Settings → Vault health**. Switch vaults, see recent ones or open the sample data under **Settings → Vault**. Details: [docs/onboarding.md](docs/onboarding.md).
 
 ### Connect an agent
 
@@ -147,7 +157,7 @@ npm test           # UI logic (Vitest): planner, Markdown round trip, PDF geomet
 npm run build
 ```
 
-UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/preview.html?screen=today` (Tauri bridge mocked with demo fixtures, see [docs/ui-shell.md](docs/ui-shell.md)).
+UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/preview.html?screen=today` (or `?screen=onboarding` for the first launch) (Tauri bridge mocked with demo fixtures, see [docs/ui-shell.md](docs/ui-shell.md)).
 
 ---
 

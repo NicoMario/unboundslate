@@ -16,6 +16,8 @@ import { calendarMock } from "./calendarMock";
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
+// --- C2-work --- Board v4 settings, views, field edits; ?board=rich
+import { boardMock, enrichBoard } from "./preview-board";
 import { workshopBoard } from "./preview-workshop"; // --- C1-facilitation ---
 
 type Any = Record<string, any>;
@@ -165,6 +167,10 @@ mockIPC((cmd, args) => {
   // --- onboarding ---
   const ob = onboardingMock(cmd, a);
   if (ob !== undefined) return ob;
+  // --- C2-work ---
+  enrichBoard(fx);
+  const bd = boardMock(cmd, a, fx);
+  if (bd !== undefined) return bd;
   switch (cmd) {
     case "get_app_info":
       return {

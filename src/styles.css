@@ -40,6 +40,8 @@
   --color-sunk: #0a0c0f; /* below Void: empty calendar slots */
   --color-faint: #15181d; /* de-emphasised lines next to a focus */
   --color-grid: #1a1e24; /* canvas dot grid */
+  /* --- C2-work --- overdue on the board (due chips), distinct from Amber "due soon" */
+  --color-alert: #f2555a;
 
   /* Corners: 0–2 px only. */
   --radius-xs: 1px;
@@ -83,6 +85,7 @@
   --color-sunk: #eef0f2;
   --color-faint: #e6e9ed;
   --color-grid: #d9dde2;
+  --color-alert: #c0262d; /* --- C2-work --- */
 }
 
 html,

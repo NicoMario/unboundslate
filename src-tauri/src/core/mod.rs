@@ -66,6 +66,8 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- C2-work ---
+pub mod work_board;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

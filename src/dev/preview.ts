@@ -16,6 +16,7 @@ import { calendarMock } from "./calendarMock";
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
+import { workshopBoard } from "./preview-workshop"; // --- C1-facilitation ---
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -243,6 +244,8 @@ mockIPC((cmd, args) => {
       const ctx = n && fx.docs[n.id]?.context;
       if (!n || n.kind !== "canvas") throw `not a canvas: ${a.reference}`;
       fx.boards ??= {};
+      // --- C1-facilitation --- ?board=workshop (or workshop-live) shows a workshop board
+      if (params.get("board")?.startsWith("workshop") && !fx.boards[n.id]) fx.boards[n.id] = workshopBoard(n.path, n.id, { live: params.get("board") === "workshop-live" });
       return fx.boards[n.id] ?? { path: n.path, id: n.id, canvas: fx.canvases?.[n.id], topology: ctx.canvas_topology, doc: null };
     }
     case "save_board": {

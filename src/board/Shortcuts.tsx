@@ -45,6 +45,37 @@ const GROUPS: [string, [string, string][]][] = [
       ["Esc", "Deselect, close"],
     ],
   ],
+  // --- facilitation ---
+  [
+    "Facilitate",
+    [
+      ["⌘⏎", "Present / stop"],
+      ["← → Space", "Previous / next step"],
+      ["⌥O", "Outline and notes"],
+      ["⌥P", "Presenter view"],
+      ["⌥T / ⇧⌥T", "Timer 5 min, pause / stop"],
+      ["⌥1 / ⌥5", "Timer +1 / +5 min"],
+      ["⌥H", "Private mode"],
+      ["⌥R / ⇧⌥R", "Reveal with / without authors"],
+      ["⌥V", "Vote / end vote"],
+      ["⌥N", "Next voter"],
+      ["⌥-click", "Take a vote back"],
+      ["Hold Q", "Laser (L too, presenting)"],
+      ["1 – 4", "Float +1 ✓ ? !"],
+      ["⌥C", "Celebrate"],
+    ],
+  ],
+  // --- content ---
+  [
+    "Arrange",
+    [
+      ["⌥G", "Tidy up into a grid"],
+      ["⌥F", "Arrange in frames"],
+      ["⌥M", "Mind map layout"],
+      ["⌥S / ⌥D", "Stack / spread"],
+      ["⌥K", "Cluster by topic"],
+    ],
+  ],
 ];
 
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {
@@ -58,14 +89,14 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
-      <div className="w-[760px] max-w-[calc(100%-32px)] border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="max-h-[calc(100%-32px)] w-[1000px] max-w-[calc(100%-32px)] overflow-y-auto border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex items-baseline justify-between border-b border-line px-6 py-4">
           <span className="text-[22px] font-light text-bone">Keyboard</span>
           <button onClick={onClose} className="text-steel hover:text-bone">
             Close
           </button>
         </div>
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {GROUPS.map(([title, rows], gi) => (
             <div key={title} className={`flex flex-col px-6 py-4 ${gi ? "border-l border-line" : ""}`}>
               <span className="pb-2 text-steel">{title}</span>

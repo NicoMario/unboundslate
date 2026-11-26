@@ -105,8 +105,9 @@ describe("layout", () => {
   });
 
   it("maps ⌥ keys by code", () => {
-    expect(layoutForKey({ altKey: true, metaKey: false, ctrlKey: false, code: "KeyT" })).toBe("tidy");
-    expect(layoutForKey({ altKey: false, metaKey: false, ctrlKey: false, code: "KeyT" })).toBeNull();
+    expect(layoutForKey({ altKey: true, metaKey: false, ctrlKey: false, code: "KeyG" })).toBe("tidy");
+    expect(layoutForKey({ altKey: false, metaKey: false, ctrlKey: false, code: "KeyG" })).toBeNull();
+    expect(layoutForKey({ altKey: true, metaKey: false, ctrlKey: false, code: "KeyT" })).toBeNull();
     expect(layoutForKey({ altKey: true, metaKey: true, ctrlKey: false, code: "KeyT" })).toBeNull();
   });
 });

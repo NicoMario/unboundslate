@@ -52,7 +52,7 @@ export default defineConfig({
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
     // pdf.js and the editor are loaded lazily; their chunks are big by design.
     chunkSizeWarningLimit: 2000,
-    // Two pages: the app and the ⌥Space quick-capture window.
-    rollupOptions: { input: { main: resolve(__dirname, "index.html"), capture: resolve(__dirname, "capture.html") } },
+    // Pages: the app, the ⌥Space quick-capture window and the presenter view (--- facilitation ---).
+    rollupOptions: { input: { main: resolve(__dirname, "index.html"), capture: resolve(__dirname, "capture.html"), presenter: resolve(__dirname, "presenter.html") } },
   },
 });

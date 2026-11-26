@@ -218,7 +218,8 @@ export function runLayout(doc: CanvasDoc, sel: Set<string>, action: LayoutAction
 }
 
 /** Keyboard: ⌥ plus a letter (by key code, since ⌥ changes the character on a Mac). */
-export const LAYOUT_KEYS: Record<string, LayoutAction> = { KeyT: "tidy", KeyC: "cluster", KeyM: "tree", KeyS: "stack", KeyD: "spread" };
+// ⌥T (timer), ⌥C (celebrate) and the other facilitation keys are taken.
+export const LAYOUT_KEYS: Record<string, LayoutAction> = { KeyG: "tidy", KeyF: "cluster", KeyM: "tree", KeyS: "stack", KeyD: "spread" };
 
 export function layoutForKey(e: { altKey: boolean; metaKey: boolean; ctrlKey: boolean; code: string }): LayoutAction | null {
   if (!e.altKey || e.metaKey || e.ctrlKey) return null;

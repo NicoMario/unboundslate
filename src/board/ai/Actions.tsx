@@ -91,8 +91,8 @@ export function layout(c: Ctx, action: LayoutAction): boolean {
 }
 
 const LAYOUTS: { id: LayoutAction; label: string; key: string; needs: "selection" | "any" }[] = [
-  { id: "tidy", label: "Tidy up", key: "⌥T", needs: "selection" },
-  { id: "cluster", label: "Arrange in frames", key: "⌥C", needs: "any" },
+  { id: "tidy", label: "Tidy up", key: "⌥G", needs: "selection" },
+  { id: "cluster", label: "Arrange in frames", key: "⌥F", needs: "any" },
   { id: "tree", label: "Mind map layout", key: "⌥M", needs: "any" },
   { id: "stack", label: "Stack", key: "⌥S", needs: "selection" },
   { id: "spread", label: "Spread", key: "⌥D", needs: "selection" },

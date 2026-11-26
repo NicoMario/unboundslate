@@ -77,11 +77,11 @@ flowchart LR
 | E2.2 | Automatic clustering by colour, tag or frame | ✅ | Cluster by topic on the device (local model or TF-IDF + k-means) with preview, labelled frames, one undo; MCP `cluster_board` ([canvas.md](canvas.md#templates-layout-and-ai-actions-v4)). Colour and frame clusters in the topology |
 | E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
 | E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 25 templates in 7 categories with facilitation scripts, own templates in the vault, tables, 194 icons, images via paste / drop / picker with OCR |
-| E2.2 | Frames as slides, outline | ✅ | |
-| E2.2 | Follow-me mode | ✗ | Needs real-time collaboration |
-| E2.2 | Timer | ✅ | |
-| E2.2 | Anonymous voting with evaluation | ◐ | Dot voting and ranking; not anonymous per person |
-| E2.2 | Private mode, revealed at once | ✅ | |
+| E2.2 | Frames as slides, outline | ✅ | Outline with custom order, facilitator notes and hidden steps; animated camera ([canvas.md](canvas.md#facilitation-v4)) |
+| E2.2 | Follow-me mode | ✗ | Needs real-time collaboration; the `summon` / `follow` messages exist (`facilitation/session.ts`) for that layer |
+| E2.2 | Timer | ✅ | Presets and custom minutes, pause, +1/+5, amber last 30 s, synthesised end chime, optional focus sound |
+| E2.2 | Anonymous voting with evaluation | ◐ | Voting sessions with per-voter limits, anonymity, scope, results, Select top N and Markdown for agents; voters take turns on one Mac (no voting from other devices yet) |
+| E2.2 | Private mode, revealed at once | ✅ | Reveal with or without authors |
 | E2.3 | Semantic topology, Mermaid, MCP export | ✅ | Plus a Markdown description with positions, tables, process flows and branches |
 | E2.4 | Live notes and tasks on the board | ✅ | |
 | E2.4 | GitHub issues, PDF pages, web previews on the board | ◐ | Issues as task cards; PDF pages and web previews are missing |
@@ -152,14 +152,14 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | --- | --- | --- |
 | Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 first pass (26 Nov 2026); shapes and connectors not yet restyled |
 | 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✗ | Workstream C1-engine |
-| Presentation outline with custom order, notes, hidden steps | ✗ | Present walks frames in reading order only |
-| Timer pause, +1/+5 min, end chime, focus sound | ✗ | |
-| Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | Dot voting and ranking only |
-| Laser pointer, celebration, floating reactions | ✗ | |
-| Summon / Follow / presenter view on a second screen | ✗ | Needs a session layer; single-user presenter view first |
-| Private mode reveal with or without authors | ◐ | |
+| Presentation outline with custom order, notes, hidden steps | ✅ | C1-facilitation: `outline` extension, drag to reorder, notes, hide until revealed, eased camera (≤ 540 ms), `03 / 08` progress; agents read `## Outline` |
+| Timer pause, +1/+5 min, end chime, focus sound | ✅ | C1-facilitation: WebAudio chime and focus sound (off by default), no audio files |
+| Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | C1-facilitation: all settings, live counter, results panel, Select top N, Markdown to board/clipboard, `## Voting sessions` for agents. Missing: CSV, voting from participants' own devices |
+| Laser pointer, celebration, floating reactions | ✅ | C1-facilitation: hold Q (L while presenting), paper confetti in sticky colours, reactions 1–4; reduced motion respected |
+| Summon / Follow / presenter view on a second screen | ◐ | C1-facilitation: presenter view window (notes, outline, timer, remote control), tested in the preview with two windows, not yet run in the desktop build; Summon / Follow defined as messages, need the multi-user layer |
+| Private mode reveal with or without authors | ✅ | C1-facilitation; without authors removes the names from the file |
 | Templates with facilitation guidance (duration, group size, steps), save own templates | ✅ | 25 templates, picker with categories, thumbnails from data, purpose/duration/group/steps; script stored on the board (`workshops`); save board or selection to `templates/boards/`. No how-to videos |
-| Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥T), arrange in frames (⌥C), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
+| Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥G), arrange in frames (⌥F), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
 | In-app clustering, summary, board to spec/backlog | ✅ | Arrange ▾ → Cluster by topic (preview, apply, ⌘Z), Summary / Spec / Backlog / Checklist / Markdown notes (dry run, write, one Undo removes notes and sticky links); same over MCP. Summary is extractive (no LLM in the app); `summarize_board` prompt for an external agent |
 | Ghost layer: agent proposals shown in place to accept/reject | ◐ | Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
 | Mermaid paste becomes editable shapes | ✗ | Mermaid export only |

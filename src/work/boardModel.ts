@@ -20,6 +20,8 @@ export interface BoardFilter {
   client: string | null;
   due: DueFilter;
   mine: boolean;
+  /** Only cards of this cycle (`cycle:` value), see cycles.ts. */
+  cycle?: string | null;
   /** Non-matching cards are dimmed (default) or hidden. */
   hide: boolean;
 }
@@ -27,7 +29,7 @@ export interface BoardFilter {
 export const EMPTY_BOARD_FILTER: BoardFilter = { text: "", assignee: null, tag: null, client: null, due: "", mine: false, hide: false };
 
 export function filterActive(f: BoardFilter): boolean {
-  return !!(f.text.trim() || f.assignee || f.tag || f.client || f.due || f.mine);
+  return !!(f.text.trim() || f.assignee || f.tag || f.client || f.due || f.mine || f.cycle);
 }
 
 const low = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
@@ -52,6 +54,7 @@ export function matchesBoard(i: WorkItem, f: BoardFilter, me = ""): boolean {
   if (f.tag && !i.task.tags.some((t) => low(t) === low(f.tag))) return false;
   if (f.client && low(i.task.client ?? NO_CLIENT) !== low(f.client)) return false;
   if (f.mine && !isMe(i.assignee, me)) return false;
+  if (f.cycle && i.fields?.cycle !== f.cycle) return false;
   const d = i.days_until_due;
   if (f.due === "overdue" && !(d !== null && d < 0 && !i.done)) return false;
   if (f.due === "soon" && !(d !== null && d >= 0 && d <= 1 && !i.done)) return false;

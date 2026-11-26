@@ -29,6 +29,7 @@ export const WORK_ACTIONS: WorkAction[] = [
   { id: "prev-col", label: "Move card to previous column", keys: "," },
   { id: "next-col", label: "Move card to next column", keys: "." },
   { id: "new", label: "New card in this column", keys: "c n" },
+  { id: "cycle", label: "Add to or remove from the current cycle", keys: "y" },
   { id: "filter", label: "Filter cards", keys: "f /" },
   { id: "mine", label: "Only my cards", keys: "q" },
   { id: "clear-filter", label: "Clear filter (in the filter field)", keys: "x" },

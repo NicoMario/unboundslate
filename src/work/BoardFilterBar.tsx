@@ -57,8 +57,8 @@ export const BoardFilterBar = forwardRef<
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-steel">
-      <label className={`flex w-[240px] items-baseline gap-2 border-b py-1 ${active ? "border-signal" : "border-rule"} focus-within:border-signal`}>
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-steel">
+      <label className={`flex w-[200px] items-baseline gap-2 border-b py-1 ${active ? "border-signal" : "border-rule"} focus-within:border-signal`}>
         <span className="font-mono text-[12px] text-dim" aria-hidden="true">
           f
         </span>
@@ -75,10 +75,10 @@ export const BoardFilterBar = forwardRef<
               p.onExit();
             } else if (e.key === "x" && !f.text) {
               e.preventDefault();
-              p.onChange({ ...f, text: "", assignee: null, tag: null, client: null, due: "", mine: false });
+              p.onChange({ ...f, text: "", assignee: null, tag: null, client: null, due: "", mine: false, cycle: null });
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-bone outline-none placeholder:text-dim"
+          className="focus-line min-w-0 flex-1 bg-transparent text-bone outline-none placeholder:text-dim focus-visible:outline-none"
         />
       </label>
       {facetLabel("assignee", f.assignee, "Assignee")}
@@ -94,9 +94,9 @@ export const BoardFilterBar = forwardRef<
             {p.matching}/{p.total}
           </span>
           <button onClick={() => set({ hide: !f.hide })} className="hover:text-bone" title="Dim or hide the cards that do not match">
-            {f.hide ? "Hiding others" : "Dimming others"}
+            {f.hide ? "Show others" : "Hide others"}
           </button>
-          <button onClick={() => p.onChange({ ...f, text: "", assignee: null, tag: null, client: null, due: "", mine: false })} className="hover:text-bone" title="Clear (x in the empty field)">
+          <button onClick={() => p.onChange({ ...f, text: "", assignee: null, tag: null, client: null, due: "", mine: false, cycle: null })} className="hover:text-bone" title="Clear (x in the empty field)">
             Clear
           </button>
         </>

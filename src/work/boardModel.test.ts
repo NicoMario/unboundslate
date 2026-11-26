@@ -19,6 +19,7 @@ import {
 } from "./boardModel";
 import { byRank, DIGITS, keyBetween, rankForDrop, rankOf, virtualRank } from "./rank";
 import { normalizePrefs } from "./boardPrefs";
+import { currentCycle, cyclesFrom, nextCycleStart, rollover } from "./cycles";
 
 function item(id: string, o: Partial<WorkItem> & { status?: string; tags?: string[]; client?: string | null; due?: string | null; score?: number; rank?: string } = {}): WorkItem {
   return {
@@ -150,5 +151,22 @@ describe("board model", () => {
     expect(p.lanes).toBe("none");
     expect(p.capture).toEqual({ mode: "checkbox", inbox: "Inbox.md" });
     expect(normalizePrefs(null).density).toBe("comfortable");
+  });
+});
+
+describe("cycles", () => {
+  test("files in cycles/ are 14-day cycles; rollover is a dry-run list of one-field changes", () => {
+    const node = (path: string) => ({ ...item("n").task, id: path, path });
+    const cycles = cyclesFrom([node("cycles/2026-11-09.md"), node("cycles/2026-11-23.md"), node("notes/2026-11-23.md")]);
+    expect(cycles.map((c) => c.key)).toEqual(["2026-11-09", "2026-11-23"]);
+    const now = new Date("2026-11-25T10:00:00");
+    const cur = currentCycle(cycles, now)!;
+    expect(cur.key).toBe("2026-11-23");
+    expect(nextCycleStart(now)).toBe("2026-11-23");
+    const open = item("open", { fields: { cycle: "2026-11-09" } });
+    const done = item("done", { done: true, fields: { cycle: "2026-11-09" } });
+    const plan = rollover([open, done, item("other")], cycles, cur);
+    expect(plan.map((c) => [c.item.task.id, c.fields, c.fieldsBefore])).toEqual([["open", { cycle: "2026-11-23" }, { cycle: "2026-11-09" }]]);
+    expect(matchesBoard(applyChange(open, plan[0]), { ...EMPTY_BOARD_FILTER, cycle: "2026-11-23" })).toBe(true);
   });
 });

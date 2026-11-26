@@ -64,6 +64,7 @@ import { BoardFilterBar } from "./BoardFilterBar";
 import { BoardPicker, type PickOption } from "./BoardPicker";
 import { useBoardDrag, useFlip, type DragState } from "./useBoardDrag";
 import { useWorkActions } from "./workActions";
+import { currentCycle, cycleLabel, cycleOf, cyclesFrom, nextCycleStart, rollover } from "./cycles";
 
 /** Separator between column and lane in a cell key (never in a name). */
 const SEP = "\u0001";
@@ -92,7 +93,7 @@ declare global {
 }
 
 export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkItem[]; showDone: boolean }) {
-  const { taskId, selectTask, scope, setError, notify, openDoc, pushUndo, clients, conventions } = useSlate();
+  const { taskId, selectTask, scope, setError, notify, openDoc, pushUndo, clients, conventions, nodes } = useSlate();
   const vault = useSlate((s) => s.info?.vault_path ?? "");
   const { prefs, set: setPrefs, load, views, saveView, deleteView } = useBoardPrefs();
   useEffect(() => {
@@ -120,6 +121,29 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       .catch(() => {});
   }, []);
   const me = prefs.me || displayName;
+
+  const cycles = useMemo(() => cyclesFrom(nodes), [nodes]);
+  const cur = useMemo(() => currentCycle(cycles, new Date()), [cycles]);
+  const [rollPlan, setRollPlan] = useState<Change[] | null>(null);
+  const rollable = useMemo(() => (cur ? rollover(liveAll, cycles, cur) : []), [liveAll, cycles, cur]);
+  const startCycle = async () => {
+    const key = nextCycleStart(new Date());
+    try {
+      await api.createNote(key, "cycles");
+      await useSlate.getState().refresh();
+      notify(`Started the cycle in cycles/${key}.md (14 days)`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const toggleCycle = (list: WorkItem[]) => {
+    if (!cur) return notify("No current cycle. Start one first.");
+    const allIn = list.every((i) => cycleOf(i) === cur.key);
+    run(
+      list.map((i) => ({ item: i, fields: { cycle: allIn ? null : cur.key }, fieldsBefore: { cycle: cycleOf(i) } })),
+      `${allIn ? "Removed" : "Added"} ${list.length === 1 ? `“${cleanTitle(list[0].task.title)}”` : `${list.length} cards`} ${allIn ? "from" : "to"} the cycle ${cycleLabel(cur)}`,
+    );
+  };
 
   const density = prefs.density;
   const lanes = prefs.lanes;
@@ -149,6 +173,8 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
   const [picker, setPicker] = useState<PickState | null>(null);
   const [colMenu, setColMenu] = useState<{ col: string; rect: DOMRect } | null>(null);
   const [wipEdit, setWipEdit] = useState<string | null>(null);
+  const [captureMenu, setCaptureMenu] = useState<DOMRect | null>(null);
+  const [viewMenu, setViewMenu] = useState<{ kind: "group" | "lanes"; rect: DOMRect } | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const flipFrom = useRef<{ id: string; x: number; y: number } | null>(null);
@@ -200,7 +226,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       const blocked = list.filter((c) => c.item.checkbox && (Object.keys(c.task ?? {}).some((k) => k !== "status") || Object.keys(c.fields ?? {}).length));
       const ok = list.filter((c) => !blocked.includes(c));
       if (blocked.length) notify(`${blocked.length === 1 ? "A checkbox task" : `${blocked.length} checkbox tasks`} can only be ticked here; open the note to change more.`);
-      return commit(ok, label);
+      return commit(ok, blocked.length ? `${label} (${blocked.length} checkbox ${blocked.length === 1 ? "task" : "tasks"} skipped)` : label);
     },
     [notify],
   );
@@ -348,7 +374,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           tags: [...new Set([...cap.tags, ...(inh.task.tags ?? [])])],
         };
         const t = await api.upsertTask(input);
-        const fields: Record<string, unknown> = { ...inh.fields, rank };
+        const fields: Record<string, unknown> = { ...inh.fields, rank, ...(filter.cycle ? { cycle: filter.cycle } : {}) };
         if (tok.assignee) fields.assignee = tok.assignee;
         await api.updateFields(t.id, fields);
         resolve(t);
@@ -386,6 +412,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
             { key: "edit", label: "Rename", hint: "e" },
             { key: "prev", label: "Move to previous column", hint: "," },
             { key: "next", label: "Move to next column", hint: "." },
+            ...(cur ? [{ key: "cycle", label: "Add to / remove from current cycle", hint: "y" }] : []),
             { key: "open", label: "Open", hint: "⏎" },
           ],
         };
@@ -434,6 +461,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         if (key === "edit") setEditing(list[0]?.task.id ?? null);
         else if (key === "prev" || key === "next") moveTo(list, key === "prev" ? -1 : 1);
         else if (key === "open") list[0] && void openDoc(list[0].task.id);
+        else if (key === "cycle") toggleCycle(list);
         else setPicker({ ...p, kind: key as PickKind });
         return;
       }
@@ -571,6 +599,8 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       case "filter":
         filterRef.current?.focus();
         return;
+      case "cycle":
+        return toggleCycle(targets());
       case "mine":
         setFilter((f) => ({ ...f, mine: !f.mine }));
         return;
@@ -646,6 +676,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         q: "mine",
         z: "collapse",
         D: "density",
+        y: "cycle",
         Escape: "escape",
       };
       const id = map[e.key];
@@ -658,6 +689,11 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [picker, drag]);
+
+  // The inspector's task (selected elsewhere) is the board's focus too.
+  useEffect(() => {
+    if (taskId) setFocusState(taskId);
+  }, [taskId]);
 
   // Keep focus on a card that still exists.
   useEffect(() => {
@@ -723,7 +759,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           </>
         ) : (
           <span className="flex items-baseline gap-2">
-            <span className={`min-w-0 flex-1 truncate ${col.value ? "text-soft" : "text-steel"}`} title={col.label}>
+            <span className={`min-w-0 truncate ${col.value ? "text-soft" : "text-steel"}`} title={col.label}>
               {col.label}
             </span>
             {wipEdit === col.key ? (
@@ -745,6 +781,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
                 {limit ? <span className={over ? "" : "text-dim"}> / {limit}</span> : null}
               </span>
             )}
+            <span className="flex-1" />
             <button
               aria-label={`Column ${col.label}: options`}
               onClick={(e) => setColMenu({ col: col.key, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
@@ -855,20 +892,11 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-steel">
-        <span className="text-dim">Columns</span>
-        {GROUPS.map((g) => (
-          <button
-            key={g.id}
-            aria-pressed={cfg.groupBy === g.id}
-            onClick={() => {
-              setEditCols(false);
-              setCfg({ ...cfg, groupBy: g.id });
-            }}
-            className={cfg.groupBy === g.id ? "text-bone" : "hover:text-bone"}
-          >
-            {g.label}
-          </button>
-        ))}
+        <button onClick={(e) => setViewMenu({ kind: "group", rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })} aria-haspopup="dialog" className="hover:text-bone">
+          <span className="text-dim">Columns </span>
+          <span className="text-bone">{GROUPS.find((g) => g.id === cfg.groupBy)?.label}</span>
+          <span className="ml-1 text-dim">▾</span>
+        </button>
         {cfg.groupBy === "field" && (
           <input
             key={cfg.field}
@@ -886,12 +914,34 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
             <option key={k} value={k} />
           ))}
         </datalist>
-        <span className="pl-3 text-dim">Lanes</span>
-        {LANES.map((l) => (
-          <button key={l.id} aria-pressed={lanes === l.id} onClick={() => setPrefs({ lanes: l.id as LaneBy })} className={lanes === l.id ? "text-bone" : "hover:text-bone"}>
-            {l.label}
+        <button onClick={(e) => setViewMenu({ kind: "lanes", rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })} aria-haspopup="dialog" className="hover:text-bone">
+          <span className="text-dim">Lanes </span>
+          <span className={lanes === "none" ? "" : "text-bone"}>{LANES.find((l) => l.id === lanes)?.label}</span>
+          <span className="ml-1 text-dim">▾</span>
+        </button>
+        {cur ? (
+          <button
+            aria-pressed={filter.cycle === cur.key}
+            onClick={() => setFilter((f) => ({ ...f, cycle: f.cycle === cur.key ? null : cur.key }))}
+            className="hover:text-bone"
+            title="Only the cards of the current cycle"
+          >
+            <span className="text-dim">Cycle </span>
+            <span className={filter.cycle === cur.key ? "text-bone" : ""}>{cycleLabel(cur)}</span>
+            <span className="ml-1.5 font-mono text-[12px] text-dim">
+              {liveAll.filter((i) => cycleOf(i) === cur.key && i.done).length}/{liveAll.filter((i) => cycleOf(i) === cur.key).length}
+            </span>
           </button>
-        ))}
+        ) : (
+          <button onClick={() => void startCycle()} className="hover:text-bone" title="Create cycles/<this Monday>.md, a 14-day cycle">
+            Start a cycle
+          </button>
+        )}
+        {cur && rollable.length > 0 && (
+          <button onClick={() => setRollPlan(rollable)} className="text-amber hover:text-bone" title="Move the open cards of ended cycles into this one">
+            Roll over {rollable.length}
+          </button>
+        )}
         <span className="flex-1" />
         <button
           aria-pressed={density === "compact"}
@@ -901,12 +951,52 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         >
           {density === "compact" ? "Compact" : "Comfortable"}
         </button>
+        <button
+          onClick={(e) => setCaptureMenu((e.currentTarget as HTMLElement).getBoundingClientRect())}
+          aria-haspopup="dialog"
+          className="hover:text-bone"
+          title="Where “+ Add card” writes new cards"
+        >
+          <span className="text-dim">New cards </span>
+          {prefs.capture.mode === "checkbox" ? `lines in ${prefs.capture.inbox}` : "task notes"}
+        </button>
         {status && (
           <button aria-pressed={editCols} onClick={() => setEditCols(!editCols)} className={editCols ? "text-bone" : "hover:text-bone"}>
             {editCols ? "Done editing" : "Edit columns"}
           </button>
         )}
       </div>
+
+      {rollPlan && cur && (
+        <div role="dialog" aria-label="Roll over" className="flex flex-col gap-2 border-y border-rule py-3">
+          <span className="flex items-baseline gap-3">
+            <span className="text-bone">Roll over {rollPlan.length} open {rollPlan.length === 1 ? "card" : "cards"} into {cycleLabel(cur)}</span>
+            <span className="text-steel">Dry run · nothing changes until you apply · one Undo step</span>
+          </span>
+          <ul className="flex flex-col font-mono text-[12px] text-steel">
+            {rollPlan.slice(0, 8).map((c) => (
+              <li key={c.item.task.id} className="truncate">
+                {c.item.task.path}: <span className="text-dim">cycle: {String(c.fieldsBefore?.cycle)}</span> → <span className="text-soft">cycle: {cur.key}</span>
+              </li>
+            ))}
+            {rollPlan.length > 8 && <li>… and {rollPlan.length - 8} more</li>}
+          </ul>
+          <span className="flex gap-5">
+            <button
+              onClick={() => {
+                run(rollPlan, `Rolled ${rollPlan.length} ${rollPlan.length === 1 ? "card" : "cards"} into the cycle ${cycleLabel(cur)}`);
+                setRollPlan(null);
+              }}
+              className="text-bone underline decoration-edge underline-offset-4 hover:decoration-bone"
+            >
+              Apply {rollPlan.length} {rollPlan.length === 1 ? "change" : "changes"}
+            </button>
+            <button onClick={() => setRollPlan(null)} className="text-steel hover:text-bone">
+              Cancel
+            </button>
+          </span>
+        </div>
+      )}
 
       <BoardFilterBar
         ref={filterRef}
@@ -1041,6 +1131,43 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           anchor={picker.anchor}
           onClose={() => setPicker(null)}
           onPick={(k, typed) => void pick(picker, k, typed)}
+        />
+      )}
+      {viewMenu && (
+        <BoardPicker
+          title={viewMenu.kind === "group" ? "Columns" : "Lanes"}
+          anchor={new DOMRect(viewMenu.rect.left - 272, viewMenu.rect.bottom + 4, 0, 0)}
+          options={
+            viewMenu.kind === "group"
+              ? GROUPS.map((g) => ({ key: g.id, label: g.label, on: cfg.groupBy === g.id }))
+              : LANES.map((l) => ({ key: l.id, label: l.label, on: lanes === l.id }))
+          }
+          onClose={() => setViewMenu(null)}
+          onPick={(k) => {
+            const kind = viewMenu.kind;
+            setViewMenu(null);
+            if (kind === "group") {
+              setEditCols(false);
+              setCfg({ ...cfg, groupBy: k as BoardConfig["groupBy"] });
+            } else setPrefs({ lanes: k as LaneBy });
+          }}
+        />
+      )}
+      {captureMenu && (
+        <BoardPicker
+          title="New cards"
+          anchor={new DOMRect(captureMenu.left - 272, captureMenu.bottom + 4, 0, 0)}
+          free="Inbox note path, e.g. Inbox.md"
+          options={[
+            { key: "task", label: "Task notes (one file per card)", on: prefs.capture.mode === "task" },
+            { key: "checkbox", label: `- [ ] lines in ${prefs.capture.inbox}`, on: prefs.capture.mode === "checkbox" },
+          ]}
+          onClose={() => setCaptureMenu(null)}
+          onPick={(k, typed) => {
+            setCaptureMenu(null);
+            if (typed) setPrefs({ capture: { mode: "checkbox", inbox: /\.md$/i.test(k) ? k : `${k}.md` } });
+            else setPrefs({ capture: { ...prefs.capture, mode: k === "checkbox" ? "checkbox" : "task" } });
+          }}
         />
       )}
       {colMenu && (

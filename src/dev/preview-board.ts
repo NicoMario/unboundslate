@@ -54,6 +54,15 @@ export function enrichBoard(fx: Any) {
     item(fx, "rich-12", "Price list for the support retainer", { client: "Globex Retail", status: "review", who: "alex", due: "2026-12-01", tags: ["sales"], score: 60 }),
   ];
   fx.work.push(...add);
+  // Two cycles; two open cards still sit in the ended one (rollover).
+  const node0 = (fx.nodes as Any[]).find((n) => n.kind === "markdown");
+  for (const key of ["2026-11-09", "2026-11-23"]) fx.nodes.push({ ...node0, id: `cycle-${key}`, path: `cycles/${key}.md`, title: key, node_type: "note", client: null });
+  const cycle = (id: string, key: string) => {
+    const w = (fx.work as Any[]).find((x) => x.task.id === id);
+    if (w) w.fields = { ...w.fields, cycle: key };
+  };
+  for (const id of ["rich-3", "rich-6", "task-gh-142", "rich-2", "rich-8"]) cycle(id, "2026-11-23");
+  for (const id of ["rich-5", "rich-12"]) cycle(id, "2026-11-09");
 }
 
 export function boardMock(cmd: string, a: Any, fx: Any): unknown {

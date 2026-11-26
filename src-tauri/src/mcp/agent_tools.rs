@@ -719,33 +719,32 @@ fn or_fulltext(vault: &Vault, words: &[String], limit: usize) -> Vec<NodeSummary
     if expr.is_empty() {
         return vec![];
     }
+    // --- performance --- ranked on the FTS table alone, snippets only for the top rows
+    let terms: Vec<String> = words.iter().take(12).map(|w| stem(w)).collect();
+    let Ok(mut hits) = vault.index.search_fts_expression(&expr, &terms, limit * 3) else { return vec![] };
     vault
         .index
         .read(|c| {
-            let sql = format!(
-                "SELECT {}, snippet(nodes_fts, 2, '«', '»', '…', 12), bm25(nodes_fts, 0.0, 8.0, 1.0, 4.0, 2.0) AS rank \
-                 FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.id WHERE nodes_fts MATCH ?1 ORDER BY rank LIMIT ?2",
-                *COLS
-            );
-            let mut st = c.prepare(&sql)?;
-            let rows = st.query_map(rusqlite::params![expr, (limit * 3) as i64], |r| {
-                let mut s = summary(r)?;
-                s.snippet = r.get(N)?;
-                let rank: f64 = r.get(N + 1)?;
-                s.score = Some(-rank);
-                Ok(s)
-            })?;
-            let mut hits: Vec<NodeSummary> = rows.collect::<Result<_, _>>()?;
             // Notes with the rarer words first ("UStVA" beats "fällig"), BM25 breaks ties.
             let total: f64 = c.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get::<_, i64>(0))? as f64;
+            // --- performance --- FTS rowids (no content lookups); the index stores
+            // each note's full-text row under the note's own rowid.
+            let mut rowid_of: HashMap<i64, String> = HashMap::new();
+            for h in &hits {
+                if let Ok(r) = c.query_row("SELECT rowid FROM nodes WHERE id = ?1", [&h.id], |r| r.get::<_, i64>(0)) {
+                    rowid_of.insert(r, h.id.clone());
+                }
+            }
             let mut weight: HashMap<String, f64> = HashMap::new();
             for w in words.iter().take(12) {
                 let q = format!("\"{}\"*", stem(w).replace('"', ""));
-                let mut st = c.prepare("SELECT id FROM nodes_fts WHERE nodes_fts MATCH ?1 LIMIT 5000")?;
-                let ids: Vec<String> = st.query_map([&q], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                let mut st = c.prepare_cached("SELECT rowid FROM nodes_fts WHERE nodes_fts MATCH ?1 LIMIT 5000")?;
+                let ids: Vec<i64> = st.query_map([&q], |r| r.get(0))?.collect::<Result<_, _>>()?;
                 let idf = (1.0 + total / ids.len().max(1) as f64).ln();
                 for id in ids {
-                    *weight.entry(id).or_default() += idf;
+                    if let Some(node) = rowid_of.get(&id) {
+                        *weight.entry(node.clone()).or_default() += idf;
+                    }
                 }
             }
             hits.sort_by(|a, b| {
@@ -1682,8 +1681,9 @@ pub fn node_context(vault: &Vault, a: &Value, budget: budget::Budget) -> Result<
         let outgoing = vault.index.outgoing(&node.id)?;
         let unresolved = outgoing.iter().filter(|l| l.target_id.is_none()).count();
         let paths: HashMap<String, String> = {
-            let ids: Vec<String> = outgoing.iter().filter_map(|l| l.target_id.clone()).collect();
-            identity_rows(vault).into_iter().filter(|r| ids.contains(&r.0)).map(|r| (r.0, r.1)).collect()
+            // --- performance --- look up only the linked notes (was: every node of the vault)
+            let ids: HashSet<String> = outgoing.iter().filter_map(|l| l.target_id.clone()).collect();
+            ids.into_iter().filter_map(|id| vault.index.get_summary(&id).ok().flatten().map(|n| (id, n.path))).collect()
         };
         let list: Vec<Value> = outgoing
             .iter()

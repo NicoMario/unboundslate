@@ -180,11 +180,16 @@ for mode in ["fulltext", "semantic", "hybrid"]:
 ms, b = req("/api/search?" + urllib.parse.urlencode({"q": QUESTION, "mode": "fulltext", "limit": 20}))
 out["question_fulltext"] = {"ms": round(ms, 1), "hits": json.loads(b).get("count")}
 huge = " ".join(R.choice(QUERIES + ["lorem", "ipsum", "dolor"]) for _ in range(12000))[:120_000]
+t = time.perf_counter()
 try:
     ms, b = req("/api/tools/search_nodes", {"query": huge, "mode": "hybrid", "limit": 10}, timeout=60)
-    out["query_120kb"] = {"ms": round(ms, 1), "ok": True}
+    out["query_120kb"] = {"ms": round(ms, 1), "answer": "results"}
+except urllib.error.HTTPError as e:
+    # A clear refusal ("query too long") is an answer too; hanging is not.
+    out["query_120kb"] = {"ms": round((time.perf_counter() - t) * 1000, 1), "answer": f"HTTP {e.code}"}
 except Exception as e:
-    out["query_120kb"] = {"ms": None, "ok": False, "error": str(e)[:200]}
+    out["query_120kb"] = {"ms": None, "answer": "error: " + str(e)[:200]}
+
 lat = []
 for _ in range(5):
     ms, b = req("/api/tools/get_work_plan", {"include_done": True})

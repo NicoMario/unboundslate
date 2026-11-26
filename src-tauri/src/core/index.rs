@@ -2065,6 +2065,13 @@ impl Index {
     }
 
     // --- performance ---
+    /// Top `limit` matches of a ready FTS5 expression (e.g. `"a"* OR "b"*`),
+    /// ranked by BM25 on the FTS table alone, with snippets for `terms`.
+    pub fn search_fts_expression(&self, expr: &str, terms: &[String], limit: usize) -> CoreResult<Vec<NodeSummary>> {
+        self.fulltext_match(expr, terms, &NodeFilter::default(), limit.clamp(1, 600))
+    }
+
+    // --- performance ---
     /// Full-text search for notes with *all* words (no OR fallback): for
     /// callers that run and explain their own fallback (agent `search_nodes`).
     pub fn search_fulltext_all_words(&self, query: &str, filter: &NodeFilter) -> CoreResult<Vec<NodeSummary>> {

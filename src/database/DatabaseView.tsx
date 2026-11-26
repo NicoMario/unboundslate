@@ -225,7 +225,7 @@ function PropertyMenu({ p, def, view, onSave, onSort, onClose }: { p: DbProperty
               type="checkbox"
               checked={!!d.inverse}
               onChange={(e) => setD({ ...d, inverse: e.target.checked ? `${d.key}_of` : undefined })}
-              className="size-3.5 accent-[#38BDF8]"
+              className="size-3.5 accent-signal"
             />
             Two-way: the related rows link back
           </label>
@@ -351,7 +351,7 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
     const editing = edit?.row === r.id && edit.key === p.key;
     if (p.type === "checkbox")
       return (
-        <input type="checkbox" checked={!!r.values[p.key]} onChange={(e) => void setCell(r, p.key, e.target.checked)} aria-label={`${p.name} of ${r.title}`} className="size-3.5 accent-[#34D399]" />
+        <input type="checkbox" checked={!!r.values[p.key]} onChange={(e) => void setCell(r, p.key, e.target.checked)} aria-label={`${p.name} of ${r.title}`} className="size-3.5 accent-verified" />
       );
     if (editing)
       return (

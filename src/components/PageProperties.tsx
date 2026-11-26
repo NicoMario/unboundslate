@@ -73,7 +73,7 @@ function RowProperties({ node, row, onChanged }: { node: NodeSummary; row: RowCo
               {p.type === "relation" && p.inverse && <span className="font-mono text-[10px] text-dim" title={`Two-way: mirrored in ${p.inverse}`}>⇄</span>}
             </span>
             {p.type === "checkbox" ? (
-              <input type="checkbox" checked={!!v} onChange={(e) => void set(p.key, e.target.checked)} aria-label={p.name} className="size-3.5 accent-[#34D399]" />
+              <input type="checkbox" checked={!!v} onChange={(e) => void set(p.key, e.target.checked)} aria-label={p.name} className="size-3.5 accent-verified" />
             ) : editing === p.key ? (
               <CellEditor
                 p={p}

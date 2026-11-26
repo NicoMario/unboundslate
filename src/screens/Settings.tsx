@@ -1,5 +1,6 @@
 // Settings: everything that configures the vault and the app, reachable from
-// the top bar (⌘,). Tabs: Conventions · Agents · Sync · Import · Calendar.
+// the top bar (⌘,). Tabs: Conventions · Agents · Sync · Import · Calendar ·
+// Vault health · Appearance.
 // Conventions map a user's vocabulary (customer:, 20 Kunden/<name>/,
 // German statuses, - [ ] action items) onto the core model; the app
 // proposes them from a scan and applies them only after Apply (plan → apply).
@@ -8,6 +9,7 @@ import { api, conventionsApi, errorMessage, type IndexProblem } from "../lib/api
 import { calendarApi, type CalendarStatus } from "../lib/calendarApi";
 import { CORE_STATUSES, type Conventions, type ConventionsProposal } from "../lib/conventions";
 import { useSlate } from "../lib/store";
+import { setThemeChoice, themeChoice, type ThemeChoice } from "../lib/theme";
 import { PrimaryButton, Tabs, TextAction } from "../components/ui";
 import { Agents } from "./Agents";
 import { Sync } from "./Sync";
@@ -21,6 +23,7 @@ const TABS = [
   { id: "import", label: "Import" },
   { id: "calendar", label: "Calendar" },
   { id: "health", label: "Vault health" },
+  { id: "appearance", label: "Appearance" },
 ];
 
 export function SettingsScreen() {
@@ -52,6 +55,7 @@ export function SettingsScreen() {
         )}
         {tab === "calendar" && <CalendarTab />}
         {tab === "health" && <HealthTab />}
+        {tab === "appearance" && <AppearanceTab />}
       </div>
     </div>
   );
@@ -66,6 +70,40 @@ function CalendarTab() {
 }
 
 /** Files the index could not read as they are (frontmatter, encoding, skipped). */
+const THEMES: { id: ThemeChoice; label: string; hint: string }[] = [
+  { id: "dark", label: "Dark", hint: "Void and Bone. The default." },
+  { id: "light", label: "Light", hint: "The same grid on paper: ink text, hairlines, one dark primary button." },
+  { id: "system", label: "Match macOS", hint: "Follows System Settings → Appearance, also when it changes during the day." },
+];
+
+function AppearanceTab() {
+  const [choice, setChoice] = useState<ThemeChoice>(themeChoice);
+  return (
+    <div className="flex max-w-[760px] flex-col px-12 py-10">
+      <p className="m-0 mb-6 leading-relaxed text-soft">This Mac only; it is not stored in the vault and does not sync.</p>
+      <div role="radiogroup" aria-label="Appearance" className="flex flex-col border-t border-line">
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            role="radio"
+            aria-checked={choice === t.id}
+            onClick={() => {
+              setThemeChoice(t.id);
+              setChoice(t.id);
+            }}
+            className={`grid grid-cols-[160px_minmax(0,1fr)] items-baseline border-b border-line py-3 text-left transition-colors duration-150 focus-visible:bg-graphite focus-visible:outline-none ${
+              choice === t.id ? "text-bone shadow-[inset_2px_0_0_var(--color-bone)]" : "text-steel hover:text-bone"
+            }`}
+          >
+            <span className="pl-4 text-[15px]">{t.label}</span>
+            <span className="text-[13px] text-steel">{t.hint}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function HealthTab() {
   const { openDoc, info } = useSlate();
   const [problems, setProblems] = useState<IndexProblem[] | null>(null);

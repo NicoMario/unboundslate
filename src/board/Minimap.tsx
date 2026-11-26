@@ -4,6 +4,7 @@
 // with thousands of items.
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPE } from "react";
 import type { CanvasNode } from "../lib/api";
+import { cssColor, useTheme } from "../lib/theme";
 import { bounds, colorOf, nodeBox, type Box, type Point, type View } from "./model";
 
 const W = 208;
@@ -35,6 +36,7 @@ export const Minimap = memo(function Minimap({ nodes, view, size, onNavigate }: 
   // The mapping follows the content only (not the viewport), so panning never redraws the board.
   const frame = useMemo(() => minimapFrame(content, { x: 0, y: 0, width: 1000, height: 700 }), [content]);
 
+  const theme = useTheme();
   useEffect(() => {
     const c = canvas.current;
     const g = c?.getContext("2d");
@@ -49,22 +51,23 @@ export const Minimap = memo(function Minimap({ nodes, view, size, onNavigate }: 
     const py = (y: number) => oy + (y - box.y) * k;
     // Frames as outlines, items as blocks in their colour.
     g.lineWidth = 1;
+    const [wire, steel, wireDim] = [cssColor("wire") || "#3A414C", cssColor("steel") || "#8A919C", cssColor("wire-dim") || "#5E6570"];
     for (const n of nodes) {
       const b = nodeBox(n);
       if (n.type === "group") {
-        g.strokeStyle = "#3A414C";
+        g.strokeStyle = wire;
         g.strokeRect(Math.round(px(b.x)) + 0.5, Math.round(py(b.y)) + 0.5, Math.max(1, b.width * k), Math.max(1, b.height * k));
       }
     }
     for (const n of nodes) {
       if (n.type === "group" || n.type === "line" || n.type === "ink") continue;
       const b = nodeBox(n);
-      g.fillStyle = n.type === "sticky" ? colorOf(n.color) ?? "#8A919C" : "#5E6570";
+      g.fillStyle = n.type === "sticky" ? colorOf(n.color) ?? steel : wireDim;
       g.globalAlpha = n.type === "sticky" ? 0.55 : 0.7;
       g.fillRect(px(b.x), py(b.y), Math.max(1, b.width * k), Math.max(1, b.height * k));
     }
     g.globalAlpha = 1;
-  }, [nodes, frame]);
+  }, [nodes, frame, theme]);
 
   const { box, k, ox, oy } = frame;
   const vx = ox + (viewport.x - box.x) * k;

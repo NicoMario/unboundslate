@@ -137,7 +137,7 @@ export function Settings({ status, onChange }: { status: CalendarStatus; onChang
                   <label className="flex items-center gap-3 py-1.5">
                     <input type="checkbox" checked={c.selected} onChange={() => toggleCalendar(a.email, c.id)} className="peer sr-only" />
                     <span aria-hidden="true" className={`inline-block size-3 border ${c.selected ? "border-bone bg-bone" : "border-edge"} peer-focus-visible:outline peer-focus-visible:outline-1 peer-focus-visible:outline-signal`} />
-                    <span aria-hidden="true" className="inline-block size-[7px]" style={{ background: c.color ?? "#8A919C" }} />
+                    <span aria-hidden="true" className="inline-block size-[7px]" style={{ background: c.color ?? "var(--color-steel)" }} />
                     <span>{c.summary}</span>
                     <span className="text-[12px] text-steel">{c.primary ? "primary · " : ""}{c.access_role}</span>
                   </label>

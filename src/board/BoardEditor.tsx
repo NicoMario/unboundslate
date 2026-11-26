@@ -1238,7 +1238,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // ---- render -----------------------------------------------------------
 
-  const edgeColor = (e: CanvasEdge, selected: boolean) => (selected ? "#38BDF8" : colorOf(e.color) ?? "#5E6570");
+  const edgeColor = (e: CanvasEdge, selected: boolean) => (selected ? "var(--color-signal)" : colorOf(e.color) ?? "var(--color-wire-dim)");
 
   // Edges are recomputed when the board, the selection or the zoom changes,
   // not on every pan frame.
@@ -1283,8 +1283,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               ) : (
                 e.label && (
                   <g data-edge={e.id} style={{ pointerEvents: "all", cursor: "pointer" }}>
-                    <rect x={geo.mid.x - e.label.length * 3.4 - 8} y={geo.mid.y - 10} width={e.label.length * 6.8 + 16} height={20} fill="#050607" />
-                    <text x={geo.mid.x} y={geo.mid.y + 4} textAnchor="middle" fontSize={12} fill={selected ? "#F2F3F5" : "#8A919C"} fontFamily="Geist Variable, sans-serif">
+                    <rect x={geo.mid.x - e.label.length * 3.4 - 8} y={geo.mid.y - 10} width={e.label.length * 6.8 + 16} height={20} fill="var(--color-void)" />
+                    <text x={geo.mid.x} y={geo.mid.y + 4} textAnchor="middle" fontSize={12} fill={selected ? "var(--color-bone)" : "var(--color-steel)"} fontFamily="Geist Variable, sans-serif">
                       {e.label}
                     </text>
                   </g>
@@ -1370,7 +1370,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           {tool === "pen" && (
             <span className="flex items-center gap-2" aria-label="Pen">
               {["", ...Object.keys(PRESETS)].map((k) => (
-                <button key={k || "default"} aria-label={k ? `Pen colour ${k}` : "Pen colour white"} onClick={() => setPen({ ...pen, color: k })} className={`size-3.5 border ${pen.color === k ? "border-bone" : "border-transparent"}`} style={{ background: k ? PRESETS[k] : "#F2F3F5" }} />
+                <button key={k || "default"} aria-label={k ? `Pen colour ${k}` : "Pen colour white"} onClick={() => setPen({ ...pen, color: k })} className={`size-3.5 border ${pen.color === k ? "border-bone" : "border-transparent"}`} style={{ background: k ? PRESETS[k] : "var(--color-bone)" }} />
               ))}
               {[1, 2, 4, 8].map((w) => (
                 <button key={w} aria-label={`Pen width ${w}`} onClick={() => setPen({ ...pen, width: w })} className={`flex h-6 w-7 items-center justify-center ${pen.width === w ? "bg-graphite" : ""}`}>
@@ -1540,25 +1540,25 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               {g?.kind === "connect" && byId.get(g.from) && (
                 <path
                   d={`M${anchor(byId.get(g.from)!, g.side).x} ${anchor(byId.get(g.from)!, g.side).y} L${connectTarget?.node ? connectTarget.p.x : g.now.x} ${connectTarget?.node ? connectTarget.p.y : g.now.y}`}
-                  stroke="#38BDF8"
+                  stroke="var(--color-signal)"
                   strokeWidth={1.25 / view.k}
                   strokeDasharray={`${4 / view.k}`}
                   fill="none"
                 />
               )}
               {g?.kind === "line" && (
-                <path d={`M${g.start.x} ${g.start.y} L${connectTarget?.node ? connectTarget.p.x : g.now.x} ${connectTarget?.node ? connectTarget.p.y : g.now.y}`} stroke="#38BDF8" strokeWidth={1.5 / view.k} fill="none" />
+                <path d={`M${g.start.x} ${g.start.y} L${connectTarget?.node ? connectTarget.p.x : g.now.x} ${connectTarget?.node ? connectTarget.p.y : g.now.y}`} stroke="var(--color-signal)" strokeWidth={1.5 / view.k} fill="none" />
               )}
               {connectTarget?.node && (
                 <>
-                  <rect x={connectTarget.node.x - 3 / view.k} y={connectTarget.node.y - 3 / view.k} width={connectTarget.node.width + 6 / view.k} height={connectTarget.node.height + 6 / view.k} fill="none" stroke="#38BDF8" strokeWidth={1 / view.k} />
-                  <circle cx={connectTarget.p.x} cy={connectTarget.p.y} r={5 / view.k} fill="#38BDF8" />
+                  <rect x={connectTarget.node.x - 3 / view.k} y={connectTarget.node.y - 3 / view.k} width={connectTarget.node.width + 6 / view.k} height={connectTarget.node.height + 6 / view.k} fill="none" stroke="var(--color-signal)" strokeWidth={1 / view.k} />
+                  <circle cx={connectTarget.p.x} cy={connectTarget.p.y} r={5 / view.k} fill="var(--color-signal)" />
                 </>
               )}
               {g?.kind === "ink" && (
                 <path
                   d={g.points.map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(" ")}
-                  stroke={pen.color ? PRESETS[pen.color] : "#F2F3F5"}
+                  stroke={pen.color ? PRESETS[pen.color] : "var(--color-bone)"}
                   strokeWidth={pen.width}
                   strokeDasharray={dashArray(pen.dash, pen.width)}
                   fill="none"
@@ -1566,10 +1566,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                 />
               )}
               {guides.xs.map((x) => (
-                <line key={`gx${x}`} x1={x} x2={x} y1={visible.y} y2={visible.y + visible.height} stroke="#F5A524" strokeWidth={1 / view.k} />
+                <line key={`gx${x}`} x1={x} x2={x} y1={visible.y} y2={visible.y + visible.height} stroke="var(--color-amber)" strokeWidth={1 / view.k} />
               ))}
               {guides.ys.map((y) => (
-                <line key={`gy${y}`} y1={y} y2={y} x1={visible.x} x2={visible.x + visible.width} stroke="#F5A524" strokeWidth={1 / view.k} />
+                <line key={`gy${y}`} y1={y} y2={y} x1={visible.x} x2={visible.x + visible.width} stroke="var(--color-amber)" strokeWidth={1 / view.k} />
               ))}
             </svg>
             {lod
@@ -1578,7 +1578,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                     key={n.id}
                     data-id={n.id}
                     className={`absolute ${sel.has(n.id) ? "outline outline-1 outline-signal" : ""}`}
-                    style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotationOf(n) ? `rotate(${rotationOf(n)}deg)` : undefined, background: n.type === "sticky" ? `color-mix(in srgb, ${colorOf(n.color) ?? "#8A919C"} 22%, #0C0E11)` : "#16191E" }}
+                    style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotationOf(n) ? `rotate(${rotationOf(n)}deg)` : undefined, background: n.type === "sticky" ? `color-mix(in srgb, ${colorOf(n.color) ?? "var(--color-steel)"} 22%, var(--color-carbon))` : "var(--color-graphite)" }}
                   />
                 ))
               : others.map((n) => (
@@ -1935,7 +1935,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             </button>
           ))}
         </div>
-        <pre className="selectable m-0 overflow-x-auto font-mono text-[11.5px] leading-[1.7] whitespace-pre-wrap text-[#A3A9B3]">{readAs === "markdown" ? topology.markdown || "" : topology.mermaid}</pre>
+        <pre className="selectable m-0 overflow-x-auto font-mono text-[11.5px] leading-[1.7] whitespace-pre-wrap text-soft">{readAs === "markdown" ? topology.markdown || "" : topology.mermaid}</pre>
         <div className="flex-1" />
         <button
           onClick={() => {

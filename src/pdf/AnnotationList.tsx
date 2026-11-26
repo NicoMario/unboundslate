@@ -122,7 +122,7 @@ function Row({
     const t = window.setTimeout(() => area.current?.focus(), 60);
     return () => window.clearTimeout(t);
   }, [selected, a.kind, a.note]);
-  const swatch = a.kind === "margin_note" ? "#F5A524" : a.color ?? "#F5A524";
+  const swatch = a.kind === "margin_note" ? "var(--color-amber)" : a.color ?? "var(--color-amber)";
 
   return (
     <div data-annotation={a.id} className={`flex flex-col border-t border-line ${last ? "border-b" : ""} ${selected ? "bg-carbon" : ""}`}>

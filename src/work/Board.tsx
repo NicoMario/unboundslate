@@ -279,7 +279,7 @@ function Card({ item: i, col, first, selected, vault, onSelect }: { item: WorkIt
       onDragStart={(e) => e.dataTransfer.setData("text/plain", `${i.task.id}\u0000${col}`)}
       onClick={onSelect}
       aria-label={cleanTitle(i.task.title)}
-      className={`flex flex-col text-left ${first ? "" : "border-t border-line"} ${selected ? "bg-carbon shadow-[inset_2px_0_0_#F2F3F5]" : "hover:bg-carbon/60"} ${i.done ? "text-steel" : ""}`}
+      className={`flex flex-col text-left ${first ? "" : "border-t border-line"} ${selected ? "bg-carbon shadow-[inset_2px_0_0_var(--color-bone)]" : "hover:bg-carbon/60"} ${i.done ? "text-steel" : ""}`}
     >
       {i.cover && <img src={assetUrl(vault, i.cover)} alt="" draggable={false} className="h-20 w-full border-b border-line object-cover" />}
       <span className="flex flex-col gap-1.5 px-4 py-3">

@@ -163,7 +163,7 @@ export function Table({ items, showDone }: { items: WorkItem[]; showDone: boolea
                 key={i.task.id}
                 aria-selected={sel}
                 onClick={() => selectTask(i.task.id)}
-                className={`${sel ? "bg-carbon shadow-[inset_2px_0_0_#F2F3F5]" : "hover:bg-carbon/60"} ${i.done ? "text-steel" : ""}`}
+                className={`${sel ? "bg-carbon shadow-[inset_2px_0_0_var(--color-bone)]" : "hover:bg-carbon/60"} ${i.done ? "text-steel" : ""}`}
               >
                 <td className="border-t border-line py-3 pl-3 font-mono text-[12px] whitespace-nowrap text-steel">{issueNumber(i.task) ?? "–"}</td>
                 <td className="truncate border-t border-line py-3 pr-4" title={i.task.title}>{cleanTitle(i.task.title)}</td>

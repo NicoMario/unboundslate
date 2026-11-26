@@ -514,7 +514,7 @@ function Page({ doc, number, size, scale, tool, annotations, selected, onSelect,
                 width={r.width}
                 height={r.height}
                 fill="transparent"
-                stroke={isSel ? "#050607" : "none"}
+                stroke={isSel ? "var(--color-void)" : "none"}
                 strokeWidth={0.8}
                 style={{ pointerEvents: tool === "select" ? "all" : "none", cursor: "pointer" }}
                 onClick={pick}
@@ -524,8 +524,8 @@ function Page({ doc, number, size, scale, tool, annotations, selected, onSelect,
           if (!r) return null;
           return (
             <g key={a.id} data-ann={a.id} style={{ pointerEvents: "all", cursor: "pointer" }} onClick={pick}>
-              <rect x={r.x} y={r.y} width={14} height={14} fill="#F5A524" stroke={isSel ? "#050607" : "none"} strokeWidth={1} />
-              <path d={`M${r.x + 3.5} ${r.y + 5}h7M${r.x + 3.5} ${r.y + 8}h5`} stroke="#050607" strokeWidth={1} />
+              <rect x={r.x} y={r.y} width={14} height={14} fill="var(--color-amber)" stroke={isSel ? "var(--color-void)" : "none"} strokeWidth={1} />
+              <path d={`M${r.x + 3.5} ${r.y + 5}h7M${r.x + 3.5} ${r.y + 8}h5`} stroke="var(--color-void)" strokeWidth={1} />
             </g>
           );
         })}

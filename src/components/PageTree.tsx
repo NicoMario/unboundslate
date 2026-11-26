@@ -335,7 +335,7 @@ export function PageTree({ docs }: { docs: NodeSummary[] }) {
               }}
               onContextMenu={(e) => onContext(e, r)}
               style={{ paddingLeft: pad + 14 }}
-              className={`flex w-full items-baseline gap-2 py-1 pr-1 text-left transition-colors duration-150 hover:text-bone focus-visible:bg-graphite focus-visible:outline-none ${active ? "text-bone shadow-[inset_1px_0_0_#F2F3F5]" : "text-steel"}`}
+              className={`flex w-full items-baseline gap-2 py-1 pr-1 text-left transition-colors duration-150 hover:text-bone focus-visible:bg-graphite focus-visible:outline-none ${active ? "text-bone shadow-[inset_1px_0_0_var(--color-bone)]" : "text-steel"}`}
             >
               <span className="min-w-0 flex-1 truncate">{titleOf(n)}</span>
               {filter && <span className="max-w-[45%] shrink-0 truncate text-[12px] text-steel">{folderOf(n.path).split("/").slice(-2).join(" › ")}</span>}

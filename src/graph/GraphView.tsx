@@ -8,22 +8,37 @@ import { api, errorMessage, type GraphNode, type KnowledgeGraph } from "../lib/a
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { PrimaryButton, Tabs, Telemetry } from "../components/ui";
+import { cssColor, useTheme } from "../lib/theme";
 import { filterGraph, kindOf, localGraph, orphans, shortestPath, type Kind } from "./graph";
 
 type SimNode = GraphNode & SimulationNodeDatum & { r: number };
 type SimLink = SimulationLinkDatum<SimNode> & { kind: string };
 
-const COLORS = {
+// Canvas-drawn, so colours are read from the theme tokens (styles.css) and
+// refreshed when the theme changes.
+const TOKENS = { bone: "bone", soft: "soft", steel: "steel", dim: "wire-dim", edge: "wire", rule: "rule", faint: "faint", signal: "signal", amber: "amber", verified: "verified" } as const;
+const COLORS: Record<keyof typeof TOKENS, string> = {
   bone: "#F2F3F5",
   soft: "#C9CDD4",
   steel: "#8A919C",
   dim: "#5E6570",
   edge: "#3A414C",
   rule: "#23272E",
+  faint: "#15181d",
   signal: "#38BDF8",
   amber: "#F5A524",
   verified: "#34D399",
 };
+let colorsFor = "";
+function syncColors() {
+  const theme = document.documentElement.dataset.theme ?? "dark";
+  if (theme === colorsFor) return;
+  colorsFor = theme;
+  for (const [k, token] of Object.entries(TOKENS)) {
+    const v = cssColor(token);
+    if (v) COLORS[k as keyof typeof TOKENS] = v;
+  }
+}
 
 const KINDS: { id: Kind; label: string }[] = [
   { id: "note", label: "Notes" },
@@ -227,6 +242,7 @@ function ForceCanvas({ graph, selected, hover, path, onHover, onSelect, onOpen }
   }
 
   const draw = () => {
+    syncColors();
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(paint);
   };
@@ -271,7 +287,7 @@ function ForceCanvas({ graph, selected, hover, path, onHover, onSelect, onOpen }
       ctx.lineTo(t.x!, t.y!);
       ctx.lineWidth = (isPath ? 1.6 : 1) / k;
       ctx.setLineDash(l.kind === "embed" ? [3 / k, 3 / k] : []);
-      ctx.strokeStyle = isPath ? COLORS.signal : l.kind.startsWith("relation:block") ? COLORS.amber : lit ? COLORS.steel : focus ? "#15181d" : COLORS.rule;
+      ctx.strokeStyle = isPath ? COLORS.signal : l.kind.startsWith("relation:block") ? COLORS.amber : lit ? COLORS.steel : focus ? COLORS.faint : COLORS.rule;
       ctx.globalAlpha = l.kind.startsWith("relation:block") && focus && !lit && !isPath ? 0.3 : 1;
       ctx.stroke();
     }
@@ -339,7 +355,8 @@ function ForceCanvas({ graph, selected, hover, path, onHover, onSelect, onOpen }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
 
-  useEffect(draw, [selected, hover, path]);
+  const theme = useTheme();
+  useEffect(draw, [selected, hover, path, theme]);
 
   // Canvas size follows the element.
   useEffect(() => {

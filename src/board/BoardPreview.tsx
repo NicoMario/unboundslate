@@ -31,8 +31,8 @@ export function BoardPreview({ reference, onOpen }: { reference: string; onOpen:
           .filter((n) => n.type === "group")
           .map((n) => (
             <g key={n.id}>
-              <rect x={n.x} y={n.y} width={n.width} height={n.height} fill={n.style?.fill ? `${colorOf(n.style.fill) ?? "#16191E"}1A` : "none"} stroke="#23272E" strokeWidth={2} />
-              <text x={n.x} y={n.y - 10} fontSize={18} fill="#8A919C" fontFamily="Geist Variable, sans-serif">
+              <rect x={n.x} y={n.y} width={n.width} height={n.height} fill={n.style?.fill ? `color-mix(in srgb, ${colorOf(n.style.fill) ?? "var(--color-graphite)"} 10%, transparent)` : "none"} stroke="var(--color-rule)" strokeWidth={2} />
+              <text x={n.x} y={n.y - 10} fontSize={18} fill="var(--color-steel)" fontFamily="Geist Variable, sans-serif">
                 {n.label}
               </text>
             </g>
@@ -41,7 +41,7 @@ export function BoardPreview({ reference, onOpen }: { reference: string; onOpen:
           const a = byId.get(e.fromNode);
           const c = byId.get(e.toNode);
           if (!a || !c) return null;
-          return <path key={e.id} d={edgePath(a, c, e).d} fill="none" stroke={colorOf(e.color) ?? "#5E6570"} strokeWidth={2} strokeDasharray={e.style?.dash === "dashed" ? "8 6" : undefined} />;
+          return <path key={e.id} d={edgePath(a, c, e).d} fill="none" stroke={colorOf(e.color) ?? "var(--color-wire-dim)"} strokeWidth={2} strokeDasharray={e.style?.dash === "dashed" ? "8 6" : undefined} />;
         })}
         {nodes
           .filter((n) => n.type !== "group")
@@ -49,28 +49,28 @@ export function BoardPreview({ reference, onOpen }: { reference: string; onOpen:
             const col = colorOf(n.color);
             const label = (n.text ?? n.label ?? "").split("\n")[0].slice(0, 40);
             const t = (
-              <text x={n.x + n.width / 2} y={n.y + n.height / 2 + 6} textAnchor="middle" fontSize={16} fill="#F2F3F5" fontFamily="Geist Variable, sans-serif">
+              <text x={n.x + n.width / 2} y={n.y + n.height / 2 + 6} textAnchor="middle" fontSize={16} fill="var(--color-bone)" fontFamily="Geist Variable, sans-serif">
                 {label}
               </text>
             );
             if (n.type === "shape")
               return (
                 <g key={n.id} transform={`translate(${n.x} ${n.y})`}>
-                  <path d={shapeDef(n.shape).path(n.width, n.height)} fill="#0C0E11" stroke={col ?? "#3A414C"} strokeWidth={2} />
-                  <text x={n.width / 2} y={n.height / 2 + 6} textAnchor="middle" fontSize={16} fill="#F2F3F5" fontFamily="Geist Variable, sans-serif">
+                  <path d={shapeDef(n.shape).path(n.width, n.height)} fill="var(--color-carbon)" stroke={col ?? "var(--color-wire)"} strokeWidth={2} />
+                  <text x={n.width / 2} y={n.height / 2 + 6} textAnchor="middle" fontSize={16} fill="var(--color-bone)" fontFamily="Geist Variable, sans-serif">
                     {label}
                   </text>
                 </g>
               );
             if (n.type === "line") {
               const pts = n.points ?? [];
-              return <path key={n.id} d={pts.map(([x, y], i) => `${i ? "L" : "M"}${n.x + x} ${n.y + y}`).join(" ")} stroke="#8A919C" strokeWidth={2} fill="none" />;
+              return <path key={n.id} d={pts.map(([x, y], i) => `${i ? "L" : "M"}${n.x + x} ${n.y + y}`).join(" ")} stroke="var(--color-steel)" strokeWidth={2} fill="none" />;
             }
-            if (n.type === "ink") return <path key={n.id} d={n.path ?? ""} transform={`translate(${n.x} ${n.y})`} stroke={col ?? "#F2F3F5"} strokeWidth={2} fill="none" />;
+            if (n.type === "ink") return <path key={n.id} d={n.path ?? ""} transform={`translate(${n.x} ${n.y})`} stroke={col ?? "var(--color-bone)"} strokeWidth={2} fill="none" />;
             return (
               <g key={n.id}>
-                <rect x={n.x} y={n.y} width={n.width} height={n.height} fill={n.type === "sticky" ? `${col ?? "#8A919C"}26` : "#0C0E11"} stroke={n.type === "sticky" ? "none" : "#23272E"} />
-                {n.type === "sticky" && <rect x={n.x} y={n.y} width={n.width} height={3} fill={col ?? "#5E6570"} />}
+                <rect x={n.x} y={n.y} width={n.width} height={n.height} fill={n.type === "sticky" ? `color-mix(in srgb, ${col ?? "var(--color-steel)"} 15%, transparent)` : "var(--color-carbon)"} stroke={n.type === "sticky" ? "none" : "var(--color-rule)"} />
+                {n.type === "sticky" && <rect x={n.x} y={n.y} width={n.width} height={3} fill={col ?? "var(--color-wire-dim)"} />}
                 {t}
               </g>
             );

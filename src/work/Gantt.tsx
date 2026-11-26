@@ -159,7 +159,7 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
                     key={`${b}-${it.task.id}`}
                     d={`M${x1} ${y1} H${mx} V${y2} H${x2 - 1}`}
                     fill="none"
-                    stroke={hot ? "#F5A524" : "#5E6570"}
+                    stroke={hot ? "var(--color-amber)" : "var(--color-wire-dim)"}
                     strokeWidth={1}
                     markerEnd={`url(#arrow-${hot ? "hot" : "cold"})`}
                   />
@@ -169,7 +169,7 @@ export function Gantt({ items, showDone }: { items: WorkItem[]; showDone: boolea
             <defs>
               {(["hot", "cold"] as const).map((k) => (
                 <marker key={k} id={`arrow-${k}`} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
-                  <path d="M0 0 L6 3 L0 6 z" fill={k === "hot" ? "#F5A524" : "#5E6570"} />
+                  <path d="M0 0 L6 3 L0 6 z" fill={k === "hot" ? "var(--color-amber)" : "var(--color-wire-dim)"} />
                 </marker>
               ))}
             </defs>

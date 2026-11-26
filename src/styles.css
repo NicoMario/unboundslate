@@ -6,7 +6,8 @@
 /*
  * UnboundSlate v3 design tokens (brand/README.md, design canvas page "v3 · Product").
  * A strict grid of 1px hairlines instead of cards, square corners, large light
- * type, numbers set like telemetry. Dark only for now; light mode is deferred.
+ * type, numbers set like telemetry. Dark by default; a light palette (below,
+ * `:root[data-theme="light"]`) uses the same roles, see docs/ui-shell.md.
  * 90 % neutral · 8 % Bone · 2 % Signal.
  */
 @theme {
@@ -33,6 +34,12 @@
   --color-signal: #38bdf8; /* nodes, focus, live */
   --color-amber: #f5a524; /* deadlines, blockers, highlights */
   --color-verified: #34d399; /* done, synced, healthy */
+  /* Drawing: connectors and outlines on boards, graph and Gantt */
+  --color-wire: #3a414c; /* outlines of shapes, graph edges */
+  --color-wire-dim: #5e6570; /* default connector colour */
+  --color-sunk: #0a0c0f; /* below Void: empty calendar slots */
+  --color-faint: #15181d; /* de-emphasised lines next to a focus */
+  --color-grid: #1a1e24; /* canvas dot grid */
 
   /* Corners: 0–2 px only. */
   --radius-xs: 1px;
@@ -46,6 +53,36 @@
 
 :root {
   color-scheme: dark;
+  --selection: rgb(56 189 248 / 0.28);
+}
+
+/*
+ * Light palette: the same roles, inverted for paper. Contrast checked like
+ * the dark one (WCAG AA for text, 3:1 for outlines):
+ * bone 18.0:1, steel 6.2:1, dim 5.0:1 on Void; edge 3.5:1; signal 5.5:1.
+ * Bone stays the primary text and the primary button, which is now ink on paper.
+ */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --selection: rgb(3 105 161 / 0.18);
+  --color-void: #f5f6f7;
+  --color-carbon: #eceef1;
+  --color-graphite: #ffffff;
+  --color-line: #e1e4e8;
+  --color-rule: #d2d6dc;
+  --color-edge: #7d8490;
+  --color-bone: #0b0d10;
+  --color-soft: #2a2f37;
+  --color-steel: #555c67;
+  --color-dim: #646b76;
+  --color-signal: #0369a1;
+  --color-amber: #a8560a;
+  --color-verified: #047857;
+  --color-wire: #b4bac3;
+  --color-wire-dim: #8b929c;
+  --color-sunk: #eef0f2;
+  --color-faint: #e6e9ed;
+  --color-grid: #d9dde2;
 }
 
 html,
@@ -101,7 +138,7 @@ button {
 }
 
 ::selection {
-  background: rgb(56 189 248 / 0.28);
+  background: var(--selection);
 }
 
 ::-webkit-scrollbar {
@@ -128,7 +165,7 @@ button {
 /* Canvas field: a quiet dot grid, the only patterned surface in the app. */
 .field {
   background-color: var(--color-void);
-  background-image: radial-gradient(#1a1e24 1px, transparent 1.2px);
+  background-image: radial-gradient(var(--color-grid) 1px, transparent 1.2px);
   background-size: 40px 40px;
   background-position: 20px 20px;
 }

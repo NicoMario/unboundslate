@@ -8,27 +8,50 @@ Phase 1 shipped a plain React three-pane shell: a sidebar with client list, sect
 
 ### Design system
 
-All tokens live in `src/styles.css` (Tailwind v4 `@theme`). Dark only; light mode is deferred.
+All tokens live in `src/styles.css` (Tailwind v4 `@theme`). Dark is the default; a light palette uses the same roles (see *Light mode* below).
 
-| Token | Hex | Use |
-| --- | --- | --- |
-| `void` | `#050607` | App background |
-| `carbon` | `#0C0E11` | Selected rows, overlays, toasts |
-| `graphite` | `#16191E` | Raised (hover on carbon) |
-| `line` | `#1B1F25` | 1 px hairlines between rows and regions |
-| `rule` | `#23272E` | Stronger hairline: command line, timeline rails |
-| `edge` | `#5F6773` | Outlines of objects, secondary buttons and input underlines (3.55:1 on Void, ≥ 3:1 non-text) |
-| `bone` | `#F2F3F5` | Text and the one primary button (Void text) |
-| `soft` | `#C9CDD4` | Body text on carbon |
-| `steel` | `#8A919C` | Secondary text (6.6:1 on Void) |
-| `dim` | `#7C838E` | Quiet labels (counts, "Saved", placeholders); 5.3:1 on Void, AA for text |
-| `signal` | `#38BDF8` | Nodes, focus, live state |
-| `amber` | `#F5A524` | Deadlines, blockers, warnings |
-| `verified` | `#34D399` | Done, synced, healthy |
+| Token | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `void` | `#050607` | `#F5F6F7` | App background |
+| `carbon` | `#0C0E11` | `#ECEEF1` | Selected rows, overlays, toasts |
+| `graphite` | `#16191E` | `#FFFFFF` | Raised (hover on carbon) |
+| `line` | `#1B1F25` | `#E1E4E8` | 1 px hairlines between rows and regions |
+| `rule` | `#23272E` | `#D2D6DC` | Stronger hairline: command line, timeline rails |
+| `edge` | `#5F6773` | `#7D8490` | Outlines of objects, secondary buttons and input underlines (3.55:1 on Void, ≥ 3:1 non-text) |
+| `bone` | `#F2F3F5` | `#0B0D10` | Text and the one primary button (Void text) |
+| `soft` | `#C9CDD4` | `#2A2F37` | Body text on carbon |
+| `steel` | `#8A919C` | `#555C67` | Secondary text (6.6:1 on Void) |
+| `dim` | `#7C838E` | `#646B76` | Quiet labels (counts, "Saved", placeholders); 5.3:1 on Void, AA for text |
+| `signal` | `#38BDF8` | `#0369A1` | Nodes, focus, live state |
+| `amber` | `#F5A524` | `#A8560A` | Deadlines, blockers, warnings |
+| `verified` | `#34D399` | `#047857` | Done, synced, healthy |
+| `wire` / `wire-dim` | `#3A414C` / `#5E6570` | `#B4BAC3` / `#8B929C` | Shape outlines and graph edges / default connectors |
+| `sunk`, `faint`, `grid` | `#0A0C0F`, `#15181D`, `#1A1E24` | `#EEF0F2`, `#E6E9ED`, `#D9DDE2` | Meeting slots, lines next to a focus, the canvas dot grid |
 
 Type: Geist (UI, weights 200–500), Geist Mono (numbers, times, paths), Newsreader (reading mode), all bundled through `@fontsource-variable/*`, no CDN. Corners are 0–2 px (every `--radius-*` token is capped at 2 px). Shared primitives are in `src/components/ui.tsx`: `PrimaryButton`, `SecondaryButton`, `TextAction`, `Telemetry`, `Tabs`, `Dot`, `ScoreBar`, `Empty`.
 
 Rules kept from the review: no rounded bordered cards, no pill chips, no sidebar navigation lists, no greeting headlines, no "AI suggestion" cards, no gradients, glow or emoji, and mono uppercase only for the single task key in the inspector.
+
+### Light mode
+
+**Before.** The app was dark only. The design canvas defined one dark palette, and about 120 colours were written as hex values in components (canvas, graph, Gantt, calendar, PDF), so a second palette could not be applied.
+
+**Now.** **Settings → Appearance** offers Dark (default), Light and Match macOS. The choice is stored on this Mac (`localStorage`), not in the vault, so it never syncs or reaches agents.
+
+```mermaid
+flowchart LR
+    choice["Settings → Appearance<br/>dark · light · system"] --> store["localStorage<br/>unboundslate.theme"]
+    store --> apply["initTheme() before the first render<br/>html[data-theme=light]"]
+    mac["macOS appearance<br/>prefers-color-scheme"] -- "while 'Match macOS'" --> apply
+    apply --> css["styles.css: same token names,<br/>light values"]
+    css --> dom["Every component<br/>(classes, SVG var(--color-*))"]
+    apply -- "theme event" --> canvas["Canvas-drawn views<br/>graph, minimap: cssColor()"]
+```
+
+- **One set of roles.** Components use token classes or `var(--color-*)` (also in SVG attributes, which WebKit resolves); nothing in the UI names a hex value for a token any more. `src/lib/theme.ts` sets `data-theme` on `<html>`, follows macOS while the choice is "system", and gives canvas-drawn views the resolved colours (`cssColor`, `useTheme`).
+- **The light palette keeps the v3 rules:** paper instead of Void, ink (`bone` = `#0B0D10`) for text and for the single primary button, hairlines instead of cards, Signal only for nodes, focus and live state. Contrast as in dark: text ≥ 4.5:1 (bone 18:1, steel 6.2:1, dim 5.0:1 on Void), outlines ≥ 3:1 (edge 3.5:1), Signal 5.5:1.
+- **Content colours stay as stored:** sticky and pen presets, PDF highlight colours and Google Calendar event colours are data in the files, so they look the same in both themes.
+- **Preview:** `preview.html?screen=today&theme=light`.
 
 ### Shell
 
@@ -116,6 +139,7 @@ npm run dev                               # then open http://localhost:1420/prev
 
 ## Watch out for
 
+- **Light mode limits:** the native window background is dark (`tauri.conf.json`), so a light window can flash dark for a frame while it opens. Board exports (SVG/PNG/PDF in `exportSvg.ts`) are always drawn in the dark palette. Code highlighting uses the tokens and follows the theme.
 - **The planner is rule-based (English and German).** The same rules run in Rust for the Quick-Capture window and agents (`core/capture.rs`, shared cases in `src-tauri/tests/capture-cases.json`). It does not call a language model. Conflict notes check open tasks and the day's time blocks; they are not a calendar solver.
 - **Tab order in WebKit**: `useTabFocus` gives every button and link without an explicit tabindex `tabindex="0"`, because the macOS webview skips them otherwise.
 - **Layout**: Work hides its object tree below 1280 px and drops the Type and Points columns of the Outline when the column is narrower than 860 px (container query); Knowledge shows the links rail from 1280 px; the canvas "What agents read" column can be closed ("Agents view", closed by default below 1440 px).

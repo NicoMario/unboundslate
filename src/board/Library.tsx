@@ -27,8 +27,8 @@ export function ShapePalette({ active, onPick }: { active: string | null; onPick
                 className={`flex h-14 flex-col items-center justify-center gap-1 border ${active === s.kind ? "border-signal" : "border-transparent hover:border-rule"}`}
               >
                 <svg width={40} height={26} viewBox="-2 -2 44 30" aria-hidden="true">
-                  <path d={s.path(40, 26)} fill="none" stroke="#C9CDD3" strokeWidth={1.2} strokeLinejoin="round" />
-                  {s.detail && <path d={s.detail(40, 26)} fill="none" stroke="#C9CDD3" strokeWidth={1.2} />}
+                  <path d={s.path(40, 26)} fill="none" stroke="var(--color-soft)" strokeWidth={1.2} strokeLinejoin="round" />
+                  {s.detail && <path d={s.detail(40, 26)} fill="none" stroke="var(--color-soft)" strokeWidth={1.2} />}
                 </svg>
                 <span className="w-full truncate text-[10px] text-steel">{s.label}</span>
               </button>
@@ -75,7 +75,7 @@ export function IconPalette({ active, onPick }: { active: string | null; onPick:
               aria-pressed={active === name}
               className={`flex h-11 items-center justify-center border ${active === name ? "border-signal" : "border-transparent hover:border-rule"}`}
             >
-              <Icon size={20} strokeWidth={1.5} color="#C9CDD3" />
+              <Icon size={20} strokeWidth={1.5} color="var(--color-soft)" />
             </button>
           );
         })}

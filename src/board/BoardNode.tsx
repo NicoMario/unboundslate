@@ -85,7 +85,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
       <div
         data-id={n.id}
         className={`${base} flex flex-col border-t-2 px-4 pt-3 pb-2.5 ${ring}`}
-        style={{ ...style, borderTopColor: color ?? "#5E6570", background: `color-mix(in srgb, ${color ?? "#8A919C"} 9%, #0C0E11)` }}
+        style={{ ...style, borderTopColor: color ?? "var(--color-wire-dim)", background: `color-mix(in srgb, ${color ?? "var(--color-steel)"} 9%, var(--color-carbon))` }}
       >
         {editing ? (
           <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-snug text-bone" style={textStyle(n, 15)} />
@@ -120,9 +120,9 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
 
   if (n.type === "shape") {
     const def = shapeDef(n.shape);
-    const stroke = selected ? "#38BDF8" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#3A414C";
+    const stroke = selected ? "var(--color-signal)" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "var(--color-wire)";
     const sw = st.strokeWidth ?? 1;
-    const bg = st.fill === "none" ? "none" : fill ?? (color ? `color-mix(in srgb, ${color} 10%, #0C0E11)` : "#0C0E11");
+    const bg = st.fill === "none" ? "none" : fill ?? (color ? `color-mix(in srgb, ${color} 10%, var(--color-carbon))` : "var(--color-carbon)");
     const actor = n.shape === "actor";
     return (
       <div data-id={n.id} className={`${base} flex ${actor ? "items-end pb-0" : "items-center"} justify-center`} style={style}>
@@ -147,7 +147,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
 
   if (n.type === "icon") {
     const Icon = ICONS[n.icon ?? ""] ?? null;
-    const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#F2F3F5";
+    const c = st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "var(--color-bone)";
     const size = Math.max(16, Math.min(n.width, n.height - (text || editing ? 28 : 0)) * 0.8);
     return (
       <div data-id={n.id} className={`${base} flex flex-col items-center justify-start gap-1 ${ring}`} style={style}>
@@ -163,7 +163,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
 
   if (n.type === "line") {
     const pts = n.points ?? [];
-    const c = selected ? "#38BDF8" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "#8A919C";
+    const c = selected ? "var(--color-signal)" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "var(--color-steel)";
     const sw = st.strokeWidth ?? 1.5;
     const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join(" ");
     const mid = pts.length ? pts[Math.floor((pts.length - 1) / 2)] : [0, 0];
@@ -242,7 +242,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     const sw = st.strokeWidth ?? 2;
     return (
       <svg data-id={n.id} className={`${base} overflow-visible ${ring}`} style={style} viewBox={`0 0 ${n.width} ${n.height}`}>
-        <path d={n.path ?? ""} fill="none" stroke={color ?? (st.stroke ? colorOf(st.stroke) ?? st.stroke : "#F2F3F5")} strokeWidth={sw} strokeDasharray={dashArray(st.dash, sw)} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={n.path ?? ""} fill="none" stroke={color ?? (st.stroke ? colorOf(st.stroke) ?? st.stroke : "var(--color-bone)")} strokeWidth={sw} strokeDasharray={dashArray(st.dash, sw)} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }

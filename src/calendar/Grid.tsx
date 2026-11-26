@@ -322,7 +322,7 @@ function EventBlock({
   const movable = ev.kind !== "legacy";
   const block = ev.kind !== "event";
   const rule = live ? "border-signal" : block ? (past ? "border-edge" : "border-bone") : "border-steel";
-  const bg = dragging ? "bg-graphite" : block ? "bg-carbon" : "bg-[#0A0C0F]";
+  const bg = dragging ? "bg-graphite" : block ? "bg-carbon" : "bg-sunk";
   const width = `calc((100% - 8px) / ${cols})`;
   const color = ev.color ? GOOGLE_COLORS[ev.color] : null;
   const meta = [ev.client, ev.location, ev.attendees.length > 1 ? `${ev.attendees.length} people` : null].filter(Boolean).join(" · ");

@@ -99,7 +99,7 @@ function Row({ node, selected, collapsed, onToggle, onSelect, onOpen }: { node: 
       onClick={onSelect}
       onDoubleClick={onOpen}
       className={`${COLS} items-center border-t border-line py-2.5 ${
-        selected ? "bg-carbon shadow-[inset_2px_0_0_#F2F3F5]" : "hover:bg-carbon/60"
+        selected ? "bg-carbon shadow-[inset_2px_0_0_var(--color-bone)]" : "hover:bg-carbon/60"
       } ${item.done ? "text-steel" : ""}`}
     >
       <span className="flex min-w-0 items-center gap-2 pr-4" style={{ paddingLeft: 12 + depth * 22 }}>

@@ -94,6 +94,8 @@ export function Knowledge() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const pdfOpen = !!doc && isPdf(doc.context.node);
+  // --- editor --- below 1280 px the links / outline column opens on request ("Links" in the page header)
+  const [narrowSide, setNarrowSide] = useState(false);
   const split = view !== "graph" && !pdfOpen && t.split ? t.split : null;
 
   return (
@@ -104,7 +106,7 @@ export function Knowledge() {
           ? "grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_minmax(0,1fr)]"
           : view === "graph" || isDb
           ? "grid-cols-[240px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)]"
-          : "grid-cols-[240px_minmax(0,1fr)] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]"
+          : `${narrowSide ? "grid-cols-[220px_minmax(0,1fr)_260px]" : "grid-cols-[240px_minmax(0,1fr)]"} min-[1280px]:grid-cols-[264px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_320px]`
       }`}
     >
       <Tree docs={docs} view={view} onView={switchView} />
@@ -122,10 +124,10 @@ export function Knowledge() {
         <PdfDocument key={doc.context.node.id} />
       ) : (
         <>
-          {doc ? <Document key={doc.context.node.id} onWide={setWide} compact={!!split} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
+          {doc ? <Document key={doc.context.node.id} onWide={setWide} compact={!!split} onSide={() => setNarrowSide(!narrowSide)} sideOpen={narrowSide} /> : <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>}
           {split && <SplitPane id={split} /> /* --- editor --- */}
           {!isDb && !split && (
-            <div className="hidden min-h-0 min-[1280px]:flex min-[1280px]:flex-col">
+            <div className={`${narrowSide ? "flex flex-col" : "hidden"} narrow-side min-h-0 min-[1280px]:flex min-[1280px]:flex-col`}>
               <Links />
             </div>
           )}
@@ -400,7 +402,7 @@ function startsWithTitle(body: string, title: string): boolean {
   return !!m && m[1].trim().toLowerCase() === title.trim().toLowerCase();
 }
 
-function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void; compact?: boolean }) {
+function Document({ onWide, compact = false, onSide, sideOpen }: { onWide: (wide: boolean) => void; compact?: boolean; onSide?: () => void; sideOpen?: boolean }) {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
   const [showProps, setShowProps] = useState<boolean | null>(null);
@@ -526,6 +528,12 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
           ) : (
             isMarkdown && (
               <span className="flex shrink-0 items-baseline gap-6">
+                {onSide && !compact && (
+                  // --- editor --- narrow windows: show the links / outline column on request
+                  <TextAction muted className="min-[1280px]:hidden" onClick={onSide} aria-expanded={sideOpen} title="Links and outline of this page">
+                    {sideOpen ? "Hide links" : "Links"}
+                  </TextAction>
+                )}
                 <TextAction muted onClick={() => void openAsCanvas()} title="Open the board of this page on the Canvas screen">
                   Open board
                 </TextAction>

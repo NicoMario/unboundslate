@@ -260,6 +260,81 @@ The vault script never writes to the vaults and reports numbers and note paths o
 
 **Sources.** CommonMark 0.31 (links, link destinations in `<…>`, autolinks, raw HTML, emphasis flanking rules): https://spec.commonmark.org/0.31.2/ · GFM tables: https://github.github.com/gfm/#tables-extension- · Myers, "An O(ND) Difference Algorithm and Its Variations" (1986): http://www.xmailserver.org/diff2.pdf · ProseMirror reference (structural sharing of nodes, decorations, node views): https://prosemirror.net/docs/ref/ · TipTap table extension: https://tiptap.dev/docs/editor/extensions/nodes/table · Obsidian help (callouts, footnotes, embeds with size): https://help.obsidian.md/callouts, https://help.obsidian.md/syntax · Templater syntax (`<% %>`, `<%* %>`): https://silentvoid13.github.io/Templater/
 
+### Editor (C3a): files, hover preview, outline, daily notes, tabs
+
+**Before.** Images and PDFs reached a note only by typing `![[assets/x.png]]` after copying the file into the vault by hand; the canvas took dropped images, the page did not (parity E1.3 ✗). An embedded image had no size handle and a PDF embed was one line of text. Links had no preview: checking what `[[RFP Review]]` says meant leaving the page. The right column listed links, but there was no outline of the page. There were no daily notes (the Today screen is a plan, not a file), no tabs and no split view: the screen showed one page at a time with back / forward history. Callouts knew 9 kinds and cycled through them on click; `==highlights==` were plain text; headings could not fold; the slash menu matched substrings only. The research teardowns ([obsidian.md](research/obsidian.md), [onenote.md](research/onenote.md), [notion.md](research/notion.md)) list these as the everyday gaps for people coming from those tools.
+
+**Now.**
+
+```mermaid
+flowchart LR
+    subgraph in["Into a note"]
+        drop["Drop from Finder<br/>(Tauri drag-drop: paths)"]
+        html["Drop in the page / paste<br/>(File objects, screenshots)"]
+        pick["/file (dialog)"]
+    end
+    drop --> imp["import_attachment(path)"]
+    html --> save["save_attachment(name, base64)"]
+    pick --> imp
+    imp & save --> core["core/editor_files.rs<br/>assets/ · unique name · atomic write"]
+    core --> embed["![[shot.png]] at the drop line<br/>(own paragraph)"]
+    core -. "background thread" .-> idx["index_file<br/>(OCR for images)"] -. "attachment-indexed" .-> ui["search, agents"]
+```
+
+| Feature | How you use it | Stored as |
+| --- | --- | --- |
+| **Drop and paste files** | Drag images, PDFs or any file from Finder onto the page; a Signal hairline shows the block boundary they land on. Paste a screenshot (⌘⇧⌃4, then ⌘V). `/file` opens the file dialog. Each file gets its own paragraph. | Copied to `assets/` under a free name; `![[shot.png]]` (the bare name when it is unique in the vault, Obsidian's shortest path), `![[assets/offer.docx]]` for files the index does not read |
+| **Image size** | Drag the square at the image's lower right corner; the width shows while dragging. Double-click it for the natural size. | `![[shot.png\|480]]` (Obsidian); `\|640x480` is read too |
+| **PDF preview** | A PDF embed shows its first page, the page count and opens the viewer on click. | `![[rfp.pdf]]` |
+| **Other files** | Word, ZIP and so on show as a row with the type and **Show in Finder**. | `![[assets/offer.docx]]` |
+| **Hover preview** | Rest on a wiki link or an embed's title for 300 ms, or hold ⌘ for at once: the linked note, section or block in a hairline popover. Move into it to scroll; **Open** opens it; Esc closes. | — |
+| **Outline** | Right column, **Links · Outline**: the page's headings (click to jump, the section in view marked with a Signal hairline) and its outgoing links and embeds, live while typing. Below 1280 px the column opens with **Links** in the page header. | — |
+| **Daily notes** | ⌘⇧D or type "today's note" in the command line: opens `daily/2026-11-26.md`, created from the template on first use. A daily note shows ‹ previous · Today · next › (the nearest existing notes). Folder, file name (Moment.js format) and template: **Settings → Vault → Daily notes**. | A plain note; settings in `.unboundslate/daily-notes.json`, else read from Obsidian's `.obsidian/daily-notes.json` (never written) |
+| **Highlights** | `==text==`, ⌘⇧H, or `/highlight red`. Obsidian 1.14's six colours. | `==text==`, `==🔴text==` … `==🟣text==` |
+| **Callouts** | All 13 Obsidian types and their aliases (`faq`, `tldr`, `error` …); the type opens a list. Foldable `[!type]-` / `+` as before. | Kind as written (`[!FAQ]-`) until changed |
+| **Toggle headings** | Every top-level heading folds: chevron in the margin on hover, or ⌘. in the heading. A folded heading ends in "…". `/toggle heading 2` inserts one. | Nothing in the file: `§ Heading` keys in `.unboundslate/folds.json` |
+| **Slash menu** | Every block type (headings 1–6, toggle headings, 13 callouts, highlights, files, Mermaid fence, …), fuzzy: `/tgl h2`, `/warn`, `/img`. | — |
+| **Tabs** | ⌘T new tab (the quick switcher opens to fill it), ⌘W close, ⌘⇧[ / ⌘⇧] previous / next, click a tab, middle-click closes. The row appears from two tabs on. | Local app state per vault (`localStorage` key `us-tabs:<vault path>`), not in the vault |
+| **Split view** | ⌘\ shows the current note again on the right; links clicked there open there; **Close** or ⌘\ ends it. Both panes edit and save independently (merges as for any two editors). | Same local app state |
+| **URL paste** | A URL pasted over selected text links it; on its own it stays the URL (nothing is fetched, so it works offline). | `[text](url)`, `<https://…>` |
+
+```mermaid
+flowchart TB
+    open["openDoc(id)"] --> show["tabs.showing(id): the active tab shows it<br/>(or its existing tab becomes active)"]
+    kt["⌘T"] --> nt["new tab with the current note"] --> qs["quick switcher"] --> open
+    kw["⌘W (app menu 'Close Tab')"] --> ev["event close-tab"] --> c{"Knowledge with ≥ 2 tabs?"}
+    c -- yes --> close["close tab, open the one that takes over"]
+    c -- no --> win["close the window (as before)"]
+    ks["⌘\\"] --> split["split = current note → SplitPane<br/>(own HybridEditor, outline off)"]
+    show & close & split --> ls[("localStorage us-tabs:&lt;vault&gt;")]
+```
+
+**Measured.**
+
+| Gate | Result |
+| --- | --- |
+| Drop an image → embed in the page and file in assets, browser preview (WebKit, 1600×1000 PNG, 12 drops) | 3–10 ms, median 7 ms (budget 300 ms); all 12 embeds in the saved file |
+| Writing the file in Rust (`save_attachment`, 1600×1000 PNG) | 10.5 ms in the debug test build; OCR runs afterwards in a background thread |
+| 50 inserts into a 2,000-block note (Vitest) | well under 300 ms each (asserted) |
+| Byte fidelity | All existing fidelity tests pass; new fixtures (highlight colours and edge cases, embeds with sizes, all callout types, heading sections) pass "open → save unchanged" and "an edit in every block stays in the block" |
+| Note switch, `run_bench.py`, synthetic 25k vault | p95 1.4 ms (warm index; p50 0.4 ms), baseline binary on the same vault 1.4–1.5 ms; the first run after the cold scan measured 2.6 ms on a loaded machine (load average 4–7). The work adds no code to `get_node`; the outline, daily-note check and PDF preview run after the page has painted. |
+
+**Watch out for.**
+
+- **Mermaid diagrams are not rendered.** `/mermaid` inserts a ```` ```mermaid ```` fence and the fence round-trips byte for byte, but rendering needs the `mermaid` package (MIT), which is not in `node_modules`, and this work was not allowed to run `npm install`. Adding it is a lazy-loaded node view on code blocks with language `mermaid`.
+- **⌘W goes through the app menu.** Tauri's default macOS menu bound ⌘W to "Close Window", which the page never sees; the app now builds the same menu with "Close Tab" (`app_editor.rs`). With one tab, or on other screens, it closes the window as before; in the quick-capture window it closes that window.
+- **Files the index does not read** (`.docx`, `.zip`, …) are stored in `assets/` and embedded by path; they are not searchable and agents see only the path. Markdown files are refused (import them as notes). Files over 100 MB are refused.
+- **Image sizes in other apps**: `|480` is Obsidian's syntax; other Markdown viewers show the text after the pipe as alt text.
+- **Highlight colours** are Obsidian 1.14's emoji prefix; older Obsidian versions and other viewers show the emoji inside the highlight.
+- **Heading folds** are per top-level heading (headings inside callouts or columns do not fold) and unfold when the heading text is changed elsewhere; nothing is ever hidden in the file.
+- **Tabs and split** live in the webview's local storage of this Mac: other devices and other installs start without them. A PDF in the main pane hides the split (the PDF uses the right column for its annotations). The Outline column follows the main pane, not the split pane.
+- **Daily-note neighbours** look a year back and forward; formats with names of days or months are matched against ±3 years when a note is opened.
+- **Hover previews** show the note's Markdown through the read-only renderer (`MarkdownView`), so embeds inside the preview show as their source line.
+
+**Sources.** Obsidian help: embeds and image sizes, callout types and aliases, daily notes plugin settings, page preview, outline and tabs: https://help.obsidian.md/embeds, https://help.obsidian.md/callouts, https://help.obsidian.md/plugins/daily-notes, https://help.obsidian.md/plugins/page-preview, https://help.obsidian.md/plugins/outline, https://help.obsidian.md/tabs · Obsidian 1.14 highlight colours: [docs/research/obsidian.md](research/obsidian.md) (release table) · Notion help, toggle headings: https://www.notion.com/help/toggles · Tauri v2 window menu and drag-drop events: https://v2.tauri.app/learn/window-menu/, https://v2.tauri.app/reference/javascript/api/namespacewebview/#ondragdropevent · ProseMirror reference (drop handling, decorations, `posAtCoords`): https://prosemirror.net/docs/ref/ · PDF.js API (`getDocument`, page render): https://mozilla.github.io/pdf.js/api/ · MDN, `DataTransfer` and paste events: https://developer.mozilla.org/en-US/docs/Web/API/DataTransfer · Moment.js format tokens: https://momentjs.com/docs/#/displaying/format/. No studies or videos were used.
+
+**Files.** `src/editor/attachments.ts`, `files.ts`, `media.tsx`, `HoverPreview.tsx`, `outlineStore.ts`, `OutlinePanel.tsx`, `daily.tsx`, `highlight.ts`, `callouts.ts`, `headingFold.ts`, `slashExtra.ts`, `tabs.ts`, `Panes.tsx` (+ tests `attachments.test.ts`, `polish.test.ts`, `daily.test.ts`, `tabs.test.ts`); Rust `src-tauri/src/core/editor_files.rs` (tests included), commands and the menu in `src-tauri/src/app_editor.rs`.
+
 ### New Rust commands
 
 | Command | Module | Purpose |
@@ -274,6 +349,8 @@ The vault script never writes to the vaults and reports numbers and note paths o
 | `template_body(template, title, client)` | `core/templates.rs` | A template's filled body for `/template`. |
 | `index_problems()` | `Index::problems` | Files that could not be read as they are (frontmatter, encoding, skipped). |
 | `database_row(note)` | `core/database.rs` | The database a page is a row of, with schema and computed values (MCP `get_page_state`). |
+| `save_attachment(name, data)` · `import_attachment(path)` · `reveal_attachment(path)` | `core/editor_files.rs` | Files dropped or pasted into a note (C3a). |
+| `daily_config()` · `save_daily_config(config)` · `daily_note(date?, create)` · `daily_of(path)` | `core/editor_files.rs` | Daily notes (C3a). |
 
 ### Files
 

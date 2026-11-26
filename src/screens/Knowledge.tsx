@@ -12,6 +12,9 @@ import { DatabaseView } from "../database/DatabaseView";
 import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
+import { DailyNav } from "../editor/daily"; // --- editor ---
+import { SplitPane, TabRow } from "../editor/Panes"; // --- editor ---
+import { closeAt, loadTabs, tabs, tabsStore, useTabs } from "../editor/tabs"; // --- editor ---
 // --- history --- page panels (history, comments, tools) and the history view
 import { NoteHeaderActions, NoteRail, NoteSession } from "../notepanel/NoteRail";
 import { usePanel } from "../notepanel/store";
@@ -58,11 +61,53 @@ export function Knowledge() {
   const panel = usePanel((s) => s.panel); // --- history --- a chosen panel shows at every width
   const railAlways = panel !== "links";
 
+  // --- editor --- tabs and split view, remembered per vault (src/editor/tabs.ts)
+  const vaultPath = useSlate((s) => s.info?.vault_path ?? "");
+  useEffect(() => loadTabs(vaultPath), [vaultPath]);
+  const t = useTabs();
+  const docTitle = doc?.context.node.title;
+  useEffect(() => {
+    if (current) tabs.showing(current, docTitle);
+  }, [current, docTitle]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useSlate.getState();
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || s.commandOpen || s.switcherOpen) return;
+      const id = s.doc?.context.node.id ?? null;
+      if (e.code === "KeyT" && !e.shiftKey) {
+        e.preventDefault();
+        if (!id) return;
+        tabs.newTab(id); // shows the current note until a page is picked
+        s.openSwitcher();
+      } else if (e.code === "KeyW" && !e.shiftKey) {
+        // In the desktop app the menu delivers ⌘W (tabs.ts onCloseTabMenu); this is the browser preview.
+        if (tabsStore.get().tabs.length > 1) {
+          e.preventDefault();
+          closeAt();
+        }
+      } else if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        e.preventDefault();
+        tabs.cycle(e.code === "BracketLeft" ? -1 : 1);
+        const st = tabsStore.get();
+        if (st.tabs[st.active]) void s.openDoc(st.tabs[st.active]);
+      } else if (e.code === "Backslash" || e.key === "\\") {
+        e.preventDefault();
+        tabs.setSplit(tabsStore.get().split ? null : id, s.doc?.context.node.title);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const pdfOpen = !!doc && isPdf(doc.context.node);
+  const split = view !== "graph" && !pdfOpen && t.split ? t.split : null;
+
   return (
     // --- conventions/ux --- the links rail only from 1280 px, so the page keeps its width
     <div
       className={`grid min-h-0 flex-1 ${
-        view === "graph" || isDb
+        split // --- editor --- two notes side by side
+          ? "grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_minmax(0,1fr)]"
+          : view === "graph" || isDb
           ? "grid-cols-[240px_minmax(0,1fr)] min-[1440px]:grid-cols-[280px_minmax(0,1fr)]"
           : railAlways // --- history ---
             ? "grid-cols-[220px_minmax(0,1fr)_300px] min-[1280px]:grid-cols-[264px_minmax(0,1fr)_320px] min-[1440px]:grid-cols-[280px_minmax(0,1fr)_340px]"
@@ -88,11 +133,12 @@ export function Knowledge() {
           {doc && panel === "history" && !isDb ? (
             <HistoryMain key={doc.context.node.id} noteId={doc.context.node.id} path={doc.context.node.path} title={doc.context.node.title} current={doc.raw} onClose={() => usePanel.getState().setPanel("links")} />
           ) : doc ? (
-            <Document key={doc.context.node.id} onWide={setWide} />
+            <Document key={doc.context.node.id} onWide={setWide} compact={!!split} />
           ) : (
             <main className="px-12 py-10"><Empty>No documents in this scope.</Empty></main>
           )}
-          {!isDb && (
+          {split && <SplitPane id={split} /> /* --- editor --- */}
+          {!isDb && !split && (
             <div className={`${railAlways ? "flex" : "hidden min-[1280px]:flex"} min-h-0 flex-col`}>
               <NoteRail links={<Links />} />
             </div>
@@ -368,7 +414,7 @@ function startsWithTitle(body: string, title: string): boolean {
   return !!m && m[1].trim().toLowerCase() === title.trim().toLowerCase();
 }
 
-function Document({ onWide }: { onWide: (wide: boolean) => void }) {
+function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void; compact?: boolean }) {
   const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
   const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
   const [showProps, setShowProps] = useState<boolean | null>(null);
@@ -473,8 +519,9 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
 
   return (
     <main className="flex min-w-0 flex-col overflow-y-auto">
+      <TabRow /> {/* --- editor --- */}
       <NoteSession noteId={node.id} path={node.path} raw={doc.raw} /> {/* --- history --- */}
-      <div className="flex flex-col gap-6 px-14 pt-10">
+      <div className={`flex flex-col gap-6 pt-10 ${compact ? "px-10" : "px-14"}`}>
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{meta.join(" · ")}</span>
@@ -485,6 +532,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
               </span>
             )}
             {!titleInBody && <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>}
+            {isMarkdown && <DailyNav path={node.path} /> /* --- editor --- */}
           </div>
           {mode === "source" ? (
             <PrimaryButton onClick={() => void saveSource()} disabled={!dirty || saving} className="mt-6 h-10 shrink-0 px-5 text-[14px]">
@@ -522,7 +570,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
         )}
       </div>
 
-      <div className={`flex-1 px-14 pb-16 ${titleInBody ? "pt-6" : "pt-8"}`}>
+      <div className={`flex-1 pb-16 ${compact ? "px-10" : "px-14"} ${titleInBody ? "pt-6" : "pt-8"}`}>
         {mode === "page" && isMarkdown && (
           <div className="mb-8 flex flex-col gap-2">
             <TextAction muted className="self-start text-[13px]" onClick={() => setShowProps(!propsOpen)} aria-expanded={propsOpen}>

@@ -548,7 +548,7 @@ mod tests {
         let q = t.comments.iter().find(|x| x.text == "Who decides?").unwrap();
         assert!(q.resolved && q.replies.len() == 1 && q.author == "Agent");
         assert_eq!(t.nodes[2].reactions.get("check"), Some(&1));
-        assert_eq!(t.nodes[0].reactions.get("+1"), Some(&1), "Alex took his +1 back");
+        assert_eq!(t.nodes[0].reactions.get("+1"), Some(&1), "Alex took their +1 back");
         assert_eq!(t.nodes[0].group, None);
         assert_eq!(t.groups[0].members, vec!["b", "c"]);
         assert_eq!(t.nodes[1].rotation, None);

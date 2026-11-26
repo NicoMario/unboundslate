@@ -72,3 +72,293 @@
   padding: 0 3px;
 }
 
+
+/* --- editor --- Files in notes: drop line, images with a resize handle,
+ * PDF preview, other files. Hairlines, square corners, tokens only. */
+.editor .drop-line {
+  height: 0;
+  margin: -1px 0;
+  border-top: 2px solid var(--color-signal);
+  pointer-events: none;
+}
+body.is-dropping-files .ProseMirror-dropcursor {
+  display: none;
+}
+.embed.embed-image,
+.embed.embed-file {
+  padding: 0;
+  border-left: 0;
+}
+.image-embed {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  line-height: 0;
+}
+.image-embed img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+}
+.image-embed:not([style]) img {
+  width: auto;
+  max-height: 560px;
+}
+.image-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  background: var(--color-void);
+  border: 1px solid var(--color-signal);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.image-embed:hover .image-resize,
+.embed.is-selected .image-resize,
+body.is-resizing-image .image-resize {
+  opacity: 1;
+}
+body.is-resizing-image {
+  cursor: nwse-resize;
+  user-select: none;
+}
+.image-size {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-bone);
+  background: var(--color-void);
+  border: 1px solid var(--color-line);
+}
+.embed.embed-image.is-selected {
+  outline: 0;
+}
+.embed.embed-image.is-selected .image-embed {
+  outline: 1px solid var(--color-signal);
+  outline-offset: 3px;
+}
+.pdf-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  width: 100%;
+  max-width: 560px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+}
+.pdf-card:hover .text-soft {
+  color: var(--color-signal);
+}
+.pdf-thumb {
+  flex: 0 0 auto;
+  width: 90px;
+  line-height: 0;
+  border: 1px solid var(--color-line);
+}
+.pdf-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pdf-thumb-empty {
+  display: block;
+  width: 90px;
+  height: 116px;
+  background: var(--color-carbon);
+}
+.file-card {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  max-width: 560px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+
+/* --- editor --- Hover preview of a link. */
+.hover-preview {
+  position: fixed;
+  z-index: 70;
+  width: 440px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  font-family: var(--font-sans);
+}
+.hover-preview-body {
+  overflow-y: auto;
+  padding: 12px 16px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-soft);
+}
+.hover-preview-body.prose-slate {
+  font-family: var(--font-sans);
+  max-width: none;
+}
+.hover-preview-body h1,
+.hover-preview-body h2,
+.hover-preview-body h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 10px 0 4px;
+}
+.hover-preview-body > :first-child,
+.hover-preview-body > div > :first-child {
+  margin-top: 0;
+}
+
+/* --- editor --- Outline column: the section in view. */
+.outline-row.is-active {
+  box-shadow: inset 1px 0 0 var(--color-signal);
+}
+.outline-row:not(.is-active) {
+  box-shadow: inset 1px 0 0 var(--color-line);
+}
+.hover-preview-body.prose-slate :is(p, li, blockquote, td, th) {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.hover-preview-body.prose-slate p {
+  margin: 0 0 8px;
+}
+
+/* --- editor --- Callout families (all Obsidian types and aliases). */
+.editor .callout[data-tone="verified"] {
+  border-left-color: var(--color-verified);
+}
+.editor .callout[data-tone="amber"] {
+  border-left-color: var(--color-amber);
+}
+.editor .callout[data-tone="quiet"] {
+  border-left-color: var(--color-edge);
+}
+.editor .callout[data-tone="signal"] {
+  border-left-color: var(--color-signal);
+}
+.callout-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: -8px;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 4px 0;
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  font-size: 14px;
+}
+.callout-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 12px 4px 11px;
+  color: var(--color-soft);
+  text-align: left;
+  border-left: 1px solid transparent;
+}
+.callout-menu button[data-tone="verified"] { border-left-color: var(--color-verified); }
+.callout-menu button[data-tone="amber"] { border-left-color: var(--color-amber); }
+.callout-menu button[data-tone="signal"] { border-left-color: var(--color-signal); }
+.callout-menu button[data-tone="quiet"] { border-left-color: var(--color-edge); }
+.callout-menu button:hover,
+.callout-menu button:focus-visible,
+.callout-menu button[aria-selected="true"] {
+  color: var(--color-bone);
+  background: var(--color-graphite);
+  outline: none;
+}
+
+/* --- editor --- ==Highlights== with Obsidian's six colours. */
+:root {
+  --hl-default: color-mix(in srgb, var(--color-amber) 30%, transparent);
+  --hl-red: rgb(248 113 113 / 0.32);
+  --hl-orange: rgb(251 146 60 / 0.32);
+  --hl-yellow: rgb(250 204 21 / 0.3);
+  --hl-green: rgb(52 211 153 / 0.28);
+  --hl-blue: rgb(56 189 248 / 0.3);
+  --hl-purple: rgb(192 132 252 / 0.32);
+}
+:root[data-theme="light"] {
+  --hl-default: rgb(250 204 21 / 0.45);
+  --hl-red: rgb(239 68 68 / 0.22);
+  --hl-orange: rgb(249 115 22 / 0.24);
+  --hl-yellow: rgb(250 204 21 / 0.42);
+  --hl-green: rgb(16 185 129 / 0.22);
+  --hl-blue: rgb(14 165 233 / 0.22);
+  --hl-purple: rgb(168 85 247 / 0.22);
+}
+.editor mark.hl {
+  color: inherit;
+  background: var(--hl-default);
+  padding: 0 1px;
+}
+.editor mark.hl[data-color="red"] { background: var(--hl-red); }
+.editor mark.hl[data-color="orange"] { background: var(--hl-orange); }
+.editor mark.hl[data-color="yellow"] { background: var(--hl-yellow); }
+.editor mark.hl[data-color="green"] { background: var(--hl-green); }
+.editor mark.hl[data-color="blue"] { background: var(--hl-blue); }
+.editor mark.hl[data-color="purple"] { background: var(--hl-purple); }
+
+/* --- editor --- Toggle headings: a chevron in the margin, folded sections hidden. */
+.editor > :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+}
+.heading-fold {
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--color-dim);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.editor > :is(h1, h2, h3, h4, h5, h6):hover .heading-fold,
+.heading-fold.is-folded,
+.heading-fold:focus-visible {
+  opacity: 1;
+}
+.heading-fold:hover {
+  color: var(--color-bone);
+}
+.editor .is-fold-hidden {
+  display: none;
+}
+.editor .is-section-folded::after {
+  content: " …";
+  color: var(--color-dim);
+}
+
+/* --- editor --- Tabs: a text row, the active tab underlined with a hairline. */
+.tab-row .tab {
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+}
+.tab-row .tab.is-active {
+  border-bottom-color: var(--color-bone);
+}

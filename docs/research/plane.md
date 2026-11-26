@@ -163,7 +163,7 @@ Checked against [work.md](../work.md), [work-automation.md](../work-automation.m
 | Intake / triage | ✗ | ⌥Space capture writes straight into the backlog; no pending/snooze/duplicate queue, no email or forms |
 | Epics and initiatives | ✅ | Hierarchy Client → Initiative → Epic → Story → Subtask |
 | Workflows (allowed transitions) | ✗ | Automations react to changes but cannot forbid a transition |
-| Approvals | ✗ | (no approvals in Work) |
+| Approvals | ✗ | Work has no approval step |
 | Recurring work items | ✅ | Calendar and completion-based rules, undoable |
 | Triggers and actions | ✅ | No-code rules, Recent runs with undo per run; no webhook action |
 | Time tracking / worklogs | ◐ | Time blocks in Today; no per-item logged time or timesheet |

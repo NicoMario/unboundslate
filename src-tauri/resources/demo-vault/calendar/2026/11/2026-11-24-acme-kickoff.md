@@ -12,14 +12,14 @@ attendees:
 - email: dana.reyes@acme.example
   name: Dana Reyes
   response: accepted
-- email: alex@slatehouse.example
+- email: alex.morgan@slatehouse.example
   name: Alex
   organizer: true
 reminders:
 - popup 10
 meeting_note: Acme kickoff 2026-11-24
 gcal_event_id: demo-gcal-acme-kickoff
-gcal_account: alex@slatehouse.example
+gcal_account: alex.morgan@slatehouse.example
 gcal_calendar: primary
 demo: true
 ---

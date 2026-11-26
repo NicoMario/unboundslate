@@ -1,4 +1,4 @@
-// Vault conventions (core/conventions.rs): a user's vocabulary mapped onto
+// Vault conventions (core/conventions.rs): the vault's own vocabulary mapped onto
 // the core model. The Rust core applies them when indexing; the UI shows
 // them in Settings and uses the placement rules to say where a new task or
 // page will be written.

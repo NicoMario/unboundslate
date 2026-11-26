@@ -506,7 +506,7 @@ mod tests {
             {"id":"g","type":"group","label":"NAS","x":-20,"y":-40,"width":500,"height":200},
             {"id":"b","type":"file","file":"Notes/Restore.md","x":260,"y":0,"width":200,"height":60}],
             "edges":[{"id":"e","fromNode":"a","toNode":"b","label":"prüft"}]}"##;
-        let c = parse_board("99 Archiv/Sicherungsplan.canvas", text).unwrap();
+        let c = parse_board("90 Ablage/Sicherungsplan.canvas", text).unwrap();
         assert_eq!(c.title.as_deref(), Some("Sicherungsplan"));
         let topo = canvas::topology(&c, &|_| None);
         assert!(topo.markdown.contains("NAS") && topo.markdown.contains("prüft"), "{}", topo.markdown);

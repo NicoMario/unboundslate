@@ -15,4 +15,4 @@ Belegerkennung läuft, Ablagestruktur ist beschlossen.
 ## Links
 
 - [[20 Mandate/Nordlicht Wohnbau/02 Projekte/00 Übersicht|Projekte]]
-- [[20 Mandate/Nordlicht Wohnbau/06 Aufgaben/00 Übersicht|Aufgaben]]
+- [[20 Mandate/Nordlicht Wohnbau/06 Maßnahmen/00 Übersicht|Aufgaben]]

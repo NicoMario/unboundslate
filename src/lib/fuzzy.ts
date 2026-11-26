@@ -1,5 +1,5 @@
 // Fuzzy matching for the quick switcher (⌘O / ⌘P): titles first, then the
-// folder path, word starts and initials count most ("kc" → "Projekt-Übersicht"),
+// folder path, word starts and initials count most ("ps" → "Projekt-Steckbrief"),
 // umlauts match their base letters ("ubersicht" → "Übersicht").
 
 export interface Candidate {

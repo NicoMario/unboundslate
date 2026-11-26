@@ -57,7 +57,12 @@ export default function App() {
       const warn = conflictToast(r);
       if (warn) useSlate.getState().notify(warn, "error");
     };
-    const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule), onGitSyncStatus(onGitSync)]);
+    const unlisten = Promise.all([
+      onVaultEvent(onEvent),
+      onMcpStatus(schedule),
+      onGitSyncStatus(onGitSync),
+      import("./editor/tabs").then((m) => m.onCloseTabMenu()), // --- editor --- ⌘W closes a note tab
+    ]);
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
       if (s.onboarding) return; // --- onboarding --- no shell shortcuts until a vault is open
@@ -79,6 +84,10 @@ export default function App() {
         e.preventDefault();
         if (e.key === "[") s.back();
         else s.forward();
+      } else if (mod && e.shiftKey && !e.altKey && e.code === "KeyD") {
+        // --- editor --- today's daily note
+        e.preventDefault();
+        void import("./editor/daily").then((m) => m.openDailyNote());
       } else if (mod && e.key === ",") {
         e.preventDefault();
         s.openSettings();

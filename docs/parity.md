@@ -10,7 +10,7 @@ Until Phase 4 the README marked whole areas as shipped ("Obsidian ✅ Built-in",
 
 ## Now
 
-**Quality, not only features (2026-11-26).** A ✅ now also means the feature survived real-world vaults and the 25k/50k benchmarks: see the gates and results in [audit-2026-11.md](audit-2026-11.md). Rows the audit found broken on real data (editor round trip, tables, links with umlauts, Today/Work on a real vault, parallel agent writes) were fixed in the hardening sprint and re-tested there.
+**Quality, not only features (2026-11-26).** A ✅ now also means the feature survived copies of two real-world vaults and the 25k/50k benchmarks: see the gates and results in [audit-2026-11.md](audit-2026-11.md). Rows the audit found broken on real data (editor round trip, tables, links with umlauts, Today/Work on a real vault, parallel agent writes) were fixed in the hardening sprint and re-tested there.
 
 ```mermaid
 flowchart LR
@@ -42,16 +42,25 @@ flowchart LR
 | E1.1 | Block ids and `![[Note#^id]]` live transclusion | ✅ | |
 | E1.1 | Callouts, LaTeX, syntax highlighting | ✅ | lowlight "common" set (~35 languages, not 150+) |
 | E1.1 | Foldable outliner lists | ✅ | List items fold (state in `.unboundslate/folds.json`, the Markdown stays clean) plus foldable toggles |
+| E1.1 | Highlights `==text==` with Obsidian's six colours (`==🔴text==`) | ✅ | C3a: mark with colour, byte-exact round trip, ⌘⇧H, `/highlight red` ([knowledge.md](knowledge.md#editor-c3a-files-hover-preview-outline-daily-notes-tabs)) |
+| E1.1 | All Obsidian callout types and aliases, foldable `[!type]-` | ✅ | C3a: 13 types with aliases, type list instead of cycling |
+| E1.1 | Toggle headings (fold a heading's section) | ✅ | C3a: chevron or ⌘. on any top-level heading; view state in `folds.json`, the file never changes |
+| E1.1 | Slash menu with every block type, fuzzy search | ✅ | C3a: headings 1–6, toggle headings, callout types, highlights, files, Mermaid fence; fuzzy ranking |
+| E1.1 | Mermaid code blocks rendered as diagrams | ✗ | C3a: `/mermaid` inserts the fence (kept byte-exact); rendering needs the `mermaid` npm package, which is not installed (no `npm install` allowed in this workstream) |
 | E1.1 | Live database queries with a visual filter UI (Dataview) | ✅ | Databases over folders, types, clients or tags with a filter UI, embedded live in any page with `![[Database#View]]` ([databases.md](databases.md)) |
 | E1.2 | Wiki links with autocomplete | ✅ | |
 | E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes); plus "Related by meaning" for notes that never mention each other |
 | E1.2 | Graph: physics, colour, filters by client/tag/status, path search | ✅ | |
 | E1.2 | Graph time-lapse | ✗ | |
+| E1.2 | Page preview on hover (wiki links, embeds) | ✅ | C3a: hairline popover after 300 ms, at once with ⌘ |
+| E1.2 | Outline pane and outgoing links | ✅ | C3a: Outline panel in the page's right column; section in view marked, click to jump; below 1280 px opened from the page header |
+| E1.2 | Daily notes (folder, format, template) | ✅ | C3a: ⌘⇧D or "today's note", previous / next day, Settings → Vault; reads Obsidian's `daily-notes.json` |
+| E1.2 | Tabs and split view | ◐ | C3a: tabs (⌘T, ⌘W, ⌘⇧[ ]) and one split to the right (⌘\), remembered per vault; no pop-out windows, no saved workspaces, no split for PDFs |
 | E1.2 | Full-text search < 50 ms at 50 000 files | ◐ | FTS5 built; never measured at that size |
 | E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✅ | EmbeddingGemma 300M on device, passages in sqlite-vec; 6/8 meaning-only queries in the top 3 on the demo vault |
 | E1.3 | Highlighter, pen, note on PDFs, separate layer | ✅ | |
 | E1.3 | Annotation of images and screenshots | ◐ | Text in images is recognized and indexed; the viewer still annotates PDFs only |
-| E1.3 | Drag & drop of PDFs and images into a note | ✗ | |
+| E1.3 | Drag & drop of PDFs and images into a note | ✅ | C3a: drop (Finder or browser) or paste any file; copied to `assets/`, embedded as `![[file]]` at the drop line; images resize (`![[x.png\|400]]`), PDFs show a first-page preview; OCR indexing in the background |
 | E1.3 | Text callouts on the page | ◐ | Notes are anchored to a point; free text boxes are missing |
 | E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
 | E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux, scanned PDFs without text layer not read |
@@ -149,6 +158,7 @@ flowchart LR
 | Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
 | Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
 | Signed and notarised app | ✗ | |
+| Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | Current tree cleaned and credited; CC BY-SA canvases credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
 
 ### Tools outside the specification
 

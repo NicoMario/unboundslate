@@ -2,7 +2,7 @@
 type: index
 customer: Nordlicht Wohnbau
 ---
-# Aufgaben & Maßnahmen
+# Maßnahmen
 
 ## Ablage
 

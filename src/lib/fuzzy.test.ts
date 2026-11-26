@@ -5,7 +5,7 @@ const pages = [
   { id: "a", title: "00 Übersicht", path: "20 Clients/Nordwind GmbH/05 Meetings/00 Übersicht.md" },
   { id: "b", title: "00 Übersicht", path: "20 Clients/Kranich AG/05 Meetings/00 Übersicht.md" },
   { id: "c", title: "00 Übersicht", path: "10 Company/00 Übersicht.md" },
-  { id: "d", title: "00 Projekt-Übersicht", path: "20 Clients/Nordwind GmbH/00 Projekt-Übersicht.md" },
+  { id: "d", title: "00 Projekt-Steckbrief", path: "20 Clients/Nordwind GmbH/00 Projekt-Steckbrief.md" },
   { id: "e", title: "Datenschutzregeln", path: "Datenschutzregeln.md" },
   { id: "f", title: "Strategy Paper", path: "10 Company/Strategy Paper.md" },
 ];
@@ -17,7 +17,7 @@ describe("fuzzy", () => {
     expect(subsequenceScore("xyz", "abc")).toBeNull();
   });
   it("ranks word starts and initials", () => {
-    expect(rank("kc", pages)[0].item.id).toBe("d");
+    expect(rank("ps", pages)[0].item.id).toBe("d");
     expect(rank("dat", pages)[0].item.id).toBe("e");
     expect(rank("str", pages)[0].item.id).toBe("f");
   });

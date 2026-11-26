@@ -2,7 +2,7 @@
 // Events mirror the demo vault's calendar/ notes; writes change memory only.
 type Any = Record<string, any>;
 
-const ME = "alex@slatehouse.example";
+const ME = "alex.morgan@slatehouse.example";
 const nodeOf = (fx: Any, id: string) => (fx.nodes as Any[]).find((n) => n.id === id) ?? null;
 
 function event(id: string, title: string, start: string, end: string, extra: Any = {}): Any {

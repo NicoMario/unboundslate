@@ -2,13 +2,13 @@
 // existing rail), History, Comments or Tools (extensions). Per viewer.
 import { create } from "zustand";
 
-export type Panel = "links" | "history" | "comments" | "tools";
+export type Panel = "links" | "outline" | "history" | "comments" | "tools"; // --- editor --- outline
 const KEY = "us-note-panel";
 
 function load(): Panel {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "history" || v === "comments" || v === "tools" ? v : "links";
+    return v === "history" || v === "comments" || v === "tools" || v === "outline" ? v : "links"; // --- editor ---
   } catch {
     return "links";
   }

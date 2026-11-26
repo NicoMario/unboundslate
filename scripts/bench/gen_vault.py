@@ -114,7 +114,7 @@ for i in range(n_notes):
         title = f"{word().capitalize()} {word()} {word().capitalize()} {i}"
     c = CLIENTS[i % len(CLIENTS)]
     if i % 3:
-        folder = f"20 Kunden/{slug(c)}/{SUB[(i // 7) % len(SUB)]}"
+        folder = f"Kunden/{slug(c)}/{SUB[(i // 7) % len(SUB)]}"
     else:
         folder = f"30 Bereiche/{AREAS[(i // 11) % len(AREAS)]}/{i // 500}"
     notes.append((uid(i), title, f"{folder}/{slug(title)}.md", c))
@@ -122,7 +122,7 @@ tasks = []
 for i in range(n_tasks):
     c = CLIENTS[i % len(CLIENTS)]
     title = f"Task {word().capitalize()} {i}"
-    tasks.append((uid(i, "task"), title, f"20 Kunden/{slug(c)}/Aufgaben/{slug(title)}.md", c))
+    tasks.append((uid(i, "task"), title, f"Kunden/{slug(c)}/Aufgaben/{slug(title)}.md", c))
 targets = notes + tasks
 
 def link_for():

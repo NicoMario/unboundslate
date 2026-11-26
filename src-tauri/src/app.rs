@@ -47,6 +47,9 @@ mod gitsync;
 // --- engine --- board rendering benchmark (debug builds)
 #[path = "app_bench.rs"]
 mod bench;
+// --- editor ---
+#[path = "app_editor.rs"]
+mod editor;
 // --- history ---
 #[path = "app_history.rs"]
 mod history;
@@ -1030,6 +1033,9 @@ pub fn run() {
         // --- history --- sandboxed extension frames
         .register_uri_scheme_protocol("usext", |_ctx, request| history::extension_protocol(request))
         .plugin(tauri_plugin_dialog::init())
+        // --- editor --- ⌘W closes the note tab (app_editor.rs)
+        .menu(editor::app_menu)
+        .on_menu_event(editor::on_menu_event)
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
             // onboarding over an empty placeholder; the demo is only written on request.
@@ -1200,6 +1206,14 @@ pub fn run() {
             onboarding::create_vault,
             onboarding::forget_recent_vault,
             onboarding::reveal_vault,
+            // --- editor ---
+            editor::save_attachment,
+            editor::import_attachment,
+            editor::reveal_attachment,
+            editor::daily_config,
+            editor::save_daily_config,
+            editor::daily_note,
+            editor::daily_of,
             onboarding::recent_vaults,
             onboarding::cloud_health,
             // --- github sync ---

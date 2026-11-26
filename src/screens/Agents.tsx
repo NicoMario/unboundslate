@@ -457,7 +457,7 @@ function AgentAccess({ mcpUrl }: { mcpUrl: string }) {
               value={folders}
               onChange={(e) => setFolders(e.target.value)}
               disabled={readOnly}
-              placeholder="Folders or globs it may write, e.g. 20 Kunden/Acme/**"
+              placeholder="Folders or globs it may write, e.g. Kunden/Acme/**"
               aria-label="Folders it may write"
               className={`${field} flex-1`}
             />

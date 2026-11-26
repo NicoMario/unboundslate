@@ -59,9 +59,9 @@ export const FIXTURES: Record<string, string> = {
   rules: "***\n\n___\n\n- - -\n",
   escapes: "a \\| b and 1\\. not a list and \\*stars\\* and C:\\\\path\n",
   autolinks: "See <https://example.com/a?b=c> and https://plain.example.com and <mail@example.com>.\n",
-  angleLinks: "siehe [Reproduktion](<Raumplanung Werkstatt.md>) und [Bild](Mein%20Bild.png) und [x](<a b.md> \"Titel\").\n",
+  angleLinks: "siehe [Raumplanung](<Raumplanung im Neubau.md>) und [Bild](Mein%20Bild.png) und [x](<a b.md> \"Titel\").\n",
   refLinks: "Read [the docs][d] and [d].\n\n[d]: https://example.com/docs \"Docs\"\n",
-  boldLinks: "**Maßgeblich ist [[Vertriebsplan|Plan]].** and **[[Neukunden|öffnen]]** and *[[Note]]*\n",
+  boldLinks: "**Maßgeblich ist [[Vertriebsplan|Plan]].** and **[[Einarbeitung|öffnen]]** and *[[Note]]*\n",
   currency: "**ca. 580 US-$/Monat für A, ca. 537 US-$ danach**. Also $5 and $10, and $x^2$ math.\n",
   inlineHtml: 'Text <span style="color:red">rot</span> weiter<br>neu <kbd>⌘</kbd>\n',
   blockHtml: "<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n\n<!-- a comment -->\n",
@@ -82,6 +82,13 @@ export const FIXTURES: Record<string, string> = {
   hardBreaks: "line one  \nline two\\\nline three\n",
   wikilinks: "[[Note]], [[Note#Heading|alias]], [[Note#^block]] and [[folder/Ümlaut Note]]\n",
   highlight: "Some ==highlighted== text.\n",
+  // --- editor --- syntax added by the C3a editor work
+  highlightColors: "A ==🔴red== and ==🟢green **bold**== and ==plain== mark; a == b and x==y stay text.\n",
+  highlightEdge: "Not ==  spaced== and not ===three=== but ==a\\=\\=b==.\n",
+  embedSizes: "![[shot.png|400]]\n\n![[photo.jpg|640x480]]\n\n![[assets/offer.docx]] and ![[rfp.pdf]]\n",
+  calloutTypes:
+    "> [!abstract] Sum\n> a\n\n> [!tldr]\n> b\n\n> [!success]+ Done\n> c\n\n> [!FAQ]- Folded question\n> d\n\n> [!bug]\n> e\n\n> [!cite]\n> f\n\n> [!caution]\n> g\n",
+  headingSections: "# A\n\nText\n\n## B\n\n- item\n\n# C\n\nEnd\n",
   columns: ':::: {.columns}\n::: {.column width="40%"}\nLeft\n:::\n::: {.column width="60%"}\nRight\n:::\n::::\n',
   frontmatterLike: "Text\n\n---\n\nAfter a rule\n",
   mixedEndings: "One\r\nTwo\nThree\r\n\r\nFour\n",
@@ -120,10 +127,10 @@ describe("one edit changes only that block", () => {
   });
 
   test("angle-bracket links survive an edit next to them", () => {
-    const md = "siehe [Reproduktion](<Raumplanung Werkstatt.md>) jetzt\n";
+    const md = "siehe [Raumplanung](<Raumplanung im Neubau.md>) jetzt\n";
     const ed = open(md);
     type(ed, "jetzt", "!");
-    expect(ed.getMarkdown()).toBe("siehe [Reproduktion](<Raumplanung Werkstatt.md>) jetzt!\n");
+    expect(ed.getMarkdown()).toBe("siehe [Raumplanung](<Raumplanung im Neubau.md>) jetzt!\n");
   });
 
   test("CRLF files stay CRLF", () => {

@@ -4,7 +4,7 @@
 @import "@fontsource-variable/newsreader";
 
 /*
- * UnboundSlate v3 design tokens (brand/README.md, design canvas page "v3 · Product").
+ * UnboundSlate v3 design tokens (brand/README.md and docs/ui-shell.md).
  * A strict grid of 1px hairlines instead of cards, square corners, large light
  * type, numbers set like telemetry. Dark by default; a light palette (below,
  * `:root[data-theme="light"]`) uses the same roles, see docs/ui-shell.md.

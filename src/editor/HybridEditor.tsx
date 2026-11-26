@@ -10,6 +10,11 @@ import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
 import { api, type NodeSummary, type SaveOutcome } from "../lib/api";
 import { listFoldKey } from "./outline";
+import { HEADING_KEY_PREFIX, headingFoldKey } from "./headingFold";
+import { HoverPreview, useHoverPreview } from "./HoverPreview";
+import { activeHeading, collectOutline, outlineStore, scrollerOf } from "./outlineStore";
+import { attachFiles, boundaryAt, setDropLine } from "./attachments";
+import { inTauri } from "../lib/api";
 import { InlineComments } from "../comments/editorComments"; // --- history ---
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -29,12 +34,16 @@ interface Props {
   title?: string;
   client?: string | null;
   onError?: (message: string) => void;
+  /** This editor feeds the Outline column (the main pane; a split pane only when focused). */
+  outline?: boolean;
 }
 
 const AUTOSAVE_MS = 800;
 
-export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, noteId, title, client, onError }: Props) {
+export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, noteId, title, client, onError, outline = true }: Props) {
   const host = useMemo(createHost, []);
+  const hover = useHoverPreview();
+  host.onHover = hover.onHover;
   host.nodes = nodes;
   host.vaultPath = vaultPath;
   host.open = onOpen;
@@ -44,10 +53,13 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
   host.onError = onError ?? (() => {});
   /** Fold keys as last loaded or saved, re-applied after an external reload. */
   const folds = useRef<string[]>([]);
-  host.onFolds = (keys) => {
-    folds.current = keys;
-    if (noteId) void api.setFolds(noteId, keys).catch(() => {});
+  // --- editor --- list folds and heading folds share the note's fold list.
+  const persistFolds = (list: string[], headings: string[]) => {
+    folds.current = [...list, ...headings];
+    if (noteId) void api.setFolds(noteId, folds.current).catch(() => {});
   };
+  host.onFolds = (keys) => persistFolds(keys, folds.current.filter((k) => k.startsWith(HEADING_KEY_PREFIX)));
+  host.onHeadingFolds = (keys) => persistFolds(folds.current.filter((k) => !k.startsWith(HEADING_KEY_PREFIX)), keys);
 
   const parts = useRef(splitFrontmatter(raw));
   /** The last raw text that is on disk (loaded or saved by us). */
@@ -119,7 +131,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
     latest.current = text;
     host.embeds.clear();
     editor.commands.setContent(parts.current.body, { contentType: "markdown", emitUpdate: false });
-    if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }));
+    if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }).setMeta(headingFoldKey, { set: folds.current }));
     force((n) => n + 1);
   }
 
@@ -141,7 +153,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
       .then((keys) => {
         if (!live || editor.isDestroyed || !keys.length) return;
         folds.current = keys;
-        editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: keys }));
+        editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: keys }).setMeta(headingFoldKey, { set: keys }));
       })
       .catch(() => {});
     return () => {
@@ -165,8 +177,87 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
+  // --- editor --- the Outline column: headings, links and the section in view.
+  useEffect(() => {
+    if (!editor || !outline) return;
+    let timer: number | undefined;
+    let frame = 0;
+    const scroller = scrollerOf(editor.view.dom as HTMLElement);
+    const publish = () => {
+      if (editor.isDestroyed) return;
+      const { headings, links } = collectOutline(editor.state.doc);
+      outlineStore.set({ noteId: noteId ?? null, headings, links, active: activeHeading(editor, headings, scroller), jump });
+    };
+    const jump = (pos: number) => {
+      if (editor.isDestroyed) return;
+      const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
+      editor.chain().setTextSelection(Math.min(pos + 1, editor.state.doc.content.size)).focus(undefined, { scrollIntoView: false }).run();
+      dom?.scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+    const onChange = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(publish, 250);
+    };
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const s = outlineStore.get();
+        const active = activeHeading(editor, s.headings, scroller);
+        if (active !== s.active) outlineStore.set({ active });
+      });
+    };
+    const onFocus = () => publish();
+    // Off the opening path: the note paints first.
+    timer = window.setTimeout(publish, 0);
+    editor.on("update", onChange);
+    editor.on("focus", onFocus);
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      editor.off("update", onChange);
+      editor.off("focus", onFocus);
+      scroller?.removeEventListener("scroll", onScroll);
+    };
+  }, [editor, noteId, outline]);
+
+  // --- editor --- files dropped from Finder (desktop): Tauri delivers paths and the pointer position.
+  useEffect(() => {
+    if (!editor || !inTauri || !(globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) return;
+    let off: (() => void) | undefined;
+    let live = true;
+    void import("@tauri-apps/api/webview")
+      .then(async ({ getCurrentWebview }) => {
+        const un = await getCurrentWebview().onDragDropEvent((ev) => {
+          if (editor.isDestroyed) return;
+          const view = editor.view;
+          const p = ev.payload;
+          if (p.type === "leave") return setDropLine(view, null);
+          const dpr = window.devicePixelRatio || 1;
+          const x = p.position.x / dpr;
+          const y = p.position.y / dpr;
+          const box = (view.dom as HTMLElement).getBoundingClientRect();
+          const inside = x >= box.left - 48 && x <= box.right + 48 && y >= box.top - 24 && y <= Math.max(box.bottom, box.top + 200) + 160;
+          if (!inside) return setDropLine(view, null);
+          const pos = boundaryAt(view, Math.min(Math.max(x, box.left + 4), box.right - 4), y);
+          if (p.type === "drop") {
+            setDropLine(view, null);
+            void attachFiles(editor, pos, p.paths);
+          } else setDropLine(view, pos);
+        });
+        if (live) off = un;
+        else un();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [editor]);
+
   return (
     <>
+      <HoverPreview shown={hover.shown} onOpen={onOpen} keep={hover.keep} leave={hover.leave} close={hover.close} />
       {editor && (
         // Notion-style handle: drag a paragraph, list item, callout or table to move it.
         <DragHandle editor={editor} nested className="drag-handle">

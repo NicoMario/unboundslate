@@ -7,7 +7,7 @@ end: 2026-11-27
 all_day: true
 free: true
 gcal_event_id: demo-gcal-team-offsite
-gcal_account: alex@slatehouse.example
+gcal_account: alex.morgan@slatehouse.example
 gcal_calendar: primary
 demo: true
 ---

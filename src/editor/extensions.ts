@@ -20,6 +20,9 @@ import { Fidelity } from "./fidelity";
 import { TableKeys, TableToolbar, insertTable } from "./tables";
 import { KeepTabInEditor, leaveCallout } from "./keys";
 import "./editor.css";
+import { Attachments } from "./attachments";
+import { HeadingFold } from "./headingFold";
+import { moreSlashItems, rankSlash } from "./slashExtra";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +65,12 @@ const wikiLinkView: NodeViewRenderer = ({ node: initial, editor }) => {
     button.className = `wikilink ${resolved ? "" : "unresolved"}`;
   };
   draw();
+  // Hover preview (HoverPreview.tsx): after a pause, at once with ⌘.
+  button.addEventListener("mouseenter", (e) => {
+    const a = node.attrs as LinkParts;
+    hostOf(editor).onHover?.({ reference: formatLink({ target: a.target, sub: a.sub }), rect: button.getBoundingClientRect(), immediate: e.metaKey });
+  });
+  button.addEventListener("mouseleave", () => hostOf(editor).onHover?.(null));
   button.addEventListener("click", () => {
     const a = node.attrs as LinkParts;
     hostOf(editor).open(formatLink({ target: a.target, sub: a.sub }));
@@ -232,7 +241,8 @@ const SlashCommands = Extension.create({
         },
         items: async ({ query, editor }) => {
           const q = query.toLowerCase();
-          const blocks = slashItems().filter((i) => !q || i.label.toLowerCase().includes(q) || i.id.toLowerCase().startsWith(q));
+          // --- editor --- every block type, fuzzy ranked ("/tgl h2", "/warn", "/img")
+          const blocks = rankSlash([...slashItems(), ...moreSlashItems()], query);
           // `/template` (or a template's name) lists the vault's templates.
           if (q.length < 2) return blocks;
           const templates = await templateItems(hostOf(editor));
@@ -454,7 +464,9 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
     KeepTabInEditor,
     BlockIds,
     ListFold.configure({ onChange: (keys) => host.onFolds(keys) }),
+    HeadingFold.configure({ onChange: (keys) => host.onHeadingFolds?.(keys) }),
     AudioNotes,
+    Attachments,
     SlashCommands,
     WikiLinkSuggest,
     Placeholder.configure({ placeholder: "Write, or type / for blocks and [[ to link" }),

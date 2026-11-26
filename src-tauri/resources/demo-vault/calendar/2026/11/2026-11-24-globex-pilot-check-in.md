@@ -11,12 +11,12 @@ attendees:
 - email: sam.patel@globex.example
   name: Sam Patel
   response: accepted
-- email: alex@slatehouse.example
+- email: alex.morgan@slatehouse.example
   name: Alex
   organizer: true
 color: '2'
 gcal_event_id: demo-gcal-globex-check-in
-gcal_account: alex@slatehouse.example
+gcal_account: alex.morgan@slatehouse.example
 gcal_calendar: primary
 demo: true
 ---

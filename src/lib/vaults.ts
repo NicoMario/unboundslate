@@ -128,7 +128,7 @@ export function shortAccount(account: string | null | undefined, max = 26): stri
   return `${account.slice(0, max - 1)}…`;
 }
 
-/** "Google Drive · alex@example.com" */
+/** "Google Drive · alex.morgan@example.com" */
 export function locationLabel(l: { name?: string; label?: string; account: string | null }): string {
   const name = "label" in l && l.label ? l.label : (l as SyncLocation).name;
   const acc = shortAccount(l.account);

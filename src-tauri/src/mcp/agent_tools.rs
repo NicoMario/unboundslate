@@ -1976,8 +1976,8 @@ mod tests {
         let nfd = "U\u{308}bersicht";
         write(r, "01 Inbox/Idee Preismodell.md", "---\nstatus: draft\ntype: note\n---\n# Idee Preismodell\n\nStaffelpreise für Einstiegspakete.\n");
         write(r, "01 Inbox/Notiz alt.md", "---\nstatus: active\n---\nAlt.\n");
-        write(r, "10 Unternehmen/Steuertermine.md", "# Fristen\n\nDie UStVA ist monatlich bis zum 10. fällig.\n");
-        write(r, "10 Unternehmen/Methoden/Preismodelle.md", "# Preismodelle\n\nStartpakete senken die Hürde. Preis nach Nutzen.\n");
+        write(r, "10 Firma/Fristenkalender.md", "# Fristen\n\nDie UStVA ist monatlich bis zum 10. fällig.\n");
+        write(r, "10 Firma/Methoden/Preismodelle.md", "# Preismodelle\n\nStartpakete senken die Hürde. Preis nach Nutzen.\n");
         for v in ["v1", "v2"] {
             write(r, &format!("Recherche/Ergebnisse-{v}/Preismodelle.md"), "# Preismodelle\n\nStartpakete senken die Hürde. Preis nach Nutzen.\n");
         }
@@ -1985,13 +1985,13 @@ mod tests {
         write(r, &format!("20 Mandate/Nordlicht/02 Projekte/00 {nfd}.md"), "# Projekte\n\n| Projekt | Stand | Nächster Schritt |\n|---|---|---|\n| Belegerkennung | läuft | Testlauf Ordnerumstellung |\n");
         write(r, "20 Mandate/Nordlicht/05 Meetings/2026-11-22 – Ablage.md", "---\ncustomer: Nordlicht\ntype: meeting\n---\n# Ablage\n\nEntscheidung: Wir nutzen eine Ordnerstruktur nach Objekten.\n\n## Aufgaben\n\n- [ ] **Mara:** Testlauf Ordnerumstellung erstellen. Fällig: 30.11.2026\n- [x] Protokoll verschickt\n");
         write(r, "20 Mandate/Nordlicht/05 Meetings/2030-01-15 – Review.md", "---\ncustomer: Nordlicht\ntype: meeting\n---\n# Review\n\nAgenda folgt.\n");
-        write(r, &format!("20 Mandate/Nordlicht/06 Aufgaben/00 {nfd}.md"), "# Aufgaben\n\n## Ablage\n\n- [ ] Team Nord und Jonas: Muster fertigstellen bis 3.12.2026\n- [ ] @anna Zugänge prüfen\n");
+        write(r, &format!("20 Mandate/Nordlicht/06 Maßnahmen/00 {nfd}.md"), "# Aufgaben\n\n## Ablage\n\n- [ ] Team Nord und Jonas: Muster fertigstellen bis 3.12.2026\n- [ ] @anna Zugänge prüfen\n");
         write(r, "20 Mandate/Bergmann/00 Kundenseite.md", "---\ntype: customer\ncustomer: Bergmann\n---\n# Bergmann Logistik\n\n- [ ] Angebot nachfassen\n");
         write(r, "40 Vorlagen/Meeting.md", "---\ntype: template\n---\n- [ ] Aufgabe aus der Vorlage\n");
         write(r, "40 Vorlagen/Protokoll.md", "---\ndate: {{date}}\ntype: meeting\n---\n# {{title}}\n\nAm {{date:DD.MM.YYYY}} um {{time}}.\n");
         write(r, "30 Produkte/Nordstern/00 Produktseite.md", "---\ntype: product\ncreated: {{date}}\n---\n# Nordstern\n");
         write(r, "30 Produkte/Café/00 Produktseite.md", "---\ntype: product\n---\n# Café\n");
-        write(r, "99 Archiv/Sicherungsplan.canvas", r#"{"nodes":[{"id":"a","type":"text","text":"Backup täglich","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"text","text":"Restore testen","x":300,"y":0,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"prüft"}]}"#);
+        write(r, "90 Ablage/Sicherungsplan.canvas", r#"{"nodes":[{"id":"a","type":"text","text":"Backup täglich","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"text","text":"Restore testen","x":300,"y":0,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"prüft"}]}"#);
         let scene = crate::core::excalidraw::compress_to_base64(r#"{"type":"excalidraw","elements":[{"id":"r1","type":"rectangle","x":0,"y":0,"width":100,"height":50},{"id":"t1","type":"text","x":5,"y":5,"width":90,"height":20,"text":"Posteingang","containerId":"r1"},{"id":"r2","type":"rectangle","x":300,"y":0,"width":100,"height":50},{"id":"t2","type":"text","x":305,"y":5,"width":90,"height":20,"text":"Ablage","containerId":"r2"},{"id":"a1","type":"arrow","x":100,"y":25,"width":200,"height":0,"startBinding":{"elementId":"r1"},"endBinding":{"elementId":"r2"},"endArrowhead":"arrow"}]}"#);
         write(r, "20 Mandate/Nordlicht/Workshop.excalidraw.md", &format!("---\nexcalidraw-plugin: parsed\n---\n# Excalidraw Data\n%%\n## Drawing\n```compressed-json\n{scene}\n```\n%%\n"));
         let v = Vault::open_ephemeral(r).unwrap();
@@ -2065,7 +2065,7 @@ mod tests {
         let (_d, v) = vault();
         let s = McpServer::new(v, false);
         let r = ok(&s, "search_nodes", json!({"query": "Wann ist die UStVA fällig?", "mode": "fulltext"}));
-        assert_eq!(r["results"][0]["path"], "10 Unternehmen/Steuertermine.md", "{r}");
+        assert_eq!(r["results"][0]["path"], "10 Firma/Fristenkalender.md", "{r}");
         let r = ok(&s, "search_nodes", json!({"query": "Startpakete Rabattstaffel", "mode": "fulltext"}));
         assert_eq!(r["fulltext"], "or", "{r}");
         let hit = &r["results"][0];
@@ -2086,9 +2086,9 @@ mod tests {
         let c = ok(&s, "get_node_context", json!({"ref": "20 Mandate/Nordlicht/02 Projekte/00 Übersicht.md"}));
         assert!(c["body"].as_str().unwrap().contains("Belegerkennung"));
         let (err, _, text) = rpc(&s, "get_node_context", json!({"ref": "00 Übersicht"}));
-        assert!(err && text.starts_with("ambiguous") && text.contains("06 Aufgaben"), "{text}");
-        let (err, _, text) = rpc(&s, "get_node_context", json!({"ref": "Fristen und Termine"}));
-        assert!(err && text.contains("Closest matches") && text.contains("Steuertermine.md"), "{text}");
+        assert!(err && text.starts_with("ambiguous") && text.contains("06 Maßnahmen"), "{text}");
+        let (err, _, text) = rpc(&s, "get_node_context", json!({"ref": "Fristkalender"}));
+        assert!(err && text.contains("Closest matches") && text.contains("Fristenkalender.md"), "{text}");
         // Original tools get the same help: link_nodes with an ambiguous target.
         let (err, _, text) = rpc(&s, "link_nodes", json!({"source": "Idee Preismodell", "target": "00 Kundenseite", "dry_run": true}));
         assert!(err && text.contains("Candidates"), "{text}");
@@ -2140,13 +2140,13 @@ mod tests {
         let s = McpServer::new(v, false);
         let list = ok(&s, "get_canvas_topology", json!({}));
         let paths: Vec<&str> = list["canvases"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect();
-        assert!(paths.contains(&"99 Archiv/Sicherungsplan.canvas") && paths.contains(&"20 Mandate/Nordlicht/Workshop.excalidraw.md"), "{paths:?}");
+        assert!(paths.contains(&"90 Ablage/Sicherungsplan.canvas") && paths.contains(&"20 Mandate/Nordlicht/Workshop.excalidraw.md"), "{paths:?}");
         let ex = ok(&s, "get_canvas_topology", json!({"ref": "20 Mandate/Nordlicht/Workshop.excalidraw.md", "format": "markdown"}));
         let md = ex["markdown"].as_str().unwrap();
         assert!(md.contains("Posteingang") && md.contains("Ablage"), "{md}");
-        let ctx = ok(&s, "get_node_context", json!({"ref": "99 Archiv/Sicherungsplan.canvas"}));
+        let ctx = ok(&s, "get_node_context", json!({"ref": "90 Ablage/Sicherungsplan.canvas"}));
         assert!(ctx["board"]["markdown"].as_str().unwrap().contains("prüft"), "{ctx}");
-        for board in ["99 Archiv/Sicherungsplan.canvas", "20 Mandate/Nordlicht/Workshop.excalidraw.md"] {
+        for board in ["90 Ablage/Sicherungsplan.canvas", "20 Mandate/Nordlicht/Workshop.excalidraw.md"] {
             let (err, _, text) = rpc(&s, "edit_canvas", json!({"canvas": board, "ops": [{"op": "add", "text": "x"}], "dry_run": true}));
             assert!(err && text.contains("read-only"), "{board}: {text}");
         }
@@ -2238,10 +2238,10 @@ mod tests {
         let (dir, v) = vault();
         let s = McpServer::new(v.clone(), false);
         // upsert_task has no dry_run of its own: the preview runs, records and puts back.
-        let p = ok(&s, "upsert_task", json!({"title": "Vorschau", "folder": "20 Mandate/Nordlicht/06 Aufgaben/neu", "dry_run": true}));
+        let p = ok(&s, "upsert_task", json!({"title": "Vorschau", "folder": "20 Mandate/Nordlicht/06 Maßnahmen/neu", "dry_run": true}));
         assert_eq!(p["dry_run"], true, "{p}");
         assert!(p["would_change"][0]["change"] == "created" || p.get("path").and_then(Value::as_str).is_some(), "{p}");
-        assert!(!dir.path().join("20 Mandate/Nordlicht/06 Aufgaben/neu").exists(), "file and new folder are gone");
+        assert!(!dir.path().join("20 Mandate/Nordlicht/06 Maßnahmen/neu").exists(), "file and new folder are gone");
         assert!(v.agent_actions(5).is_empty(), "nothing logged");
         // Obsidian template with {{date}} in its frontmatter (not indexable).
         let t = ok(&s, "create_from_template", json!({"template": "Protokoll", "title": "Abstimmung", "folder": "20 Mandate/Nordlicht/05 Meetings"}));

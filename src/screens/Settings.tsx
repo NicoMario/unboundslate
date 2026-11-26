@@ -1,7 +1,7 @@
 // Settings: everything that configures the vault and the app, reachable from
 // the top bar (⌘,). Tabs: Vault · Conventions · Agents · Sync · Import · Calendar ·
 // Vault health · Appearance.
-// Conventions map a user's vocabulary (customer:, 20 Kunden/<name>/,
+// Conventions map the vault's own vocabulary (customer:, Kunden/<name>/,
 // German statuses, - [ ] action items) onto the core model; the app
 // proposes them from a scan and applies them only after Apply (plan → apply).
 import { useEffect, useMemo, useState } from "react";
@@ -289,7 +289,7 @@ function ConventionsView() {
           <input className={input} value={list(draft.client_name_fields)} onChange={(ev) => set({ client_name_fields: parseList(ev.target.value) })} />
         </Field>
         <Field label="Client folders" hint="Every note below belongs to that client; one {client} per pattern">
-          <input className={input} value={list(draft.client_folders)} onChange={(ev) => set({ client_folders: parseList(ev.target.value) })} placeholder="20 Kunden/{client}/" />
+          <input className={input} value={list(draft.client_folders)} onChange={(ev) => set({ client_folders: parseList(ev.target.value) })} placeholder="Kunden/{client}/" />
         </Field>
         <Field label="Not counted" hint="Template folders (ending in /) and _* for names starting with _">
           <input className={input} value={list(draft.ignore)} onChange={(ev) => set({ ignore: parseList(ev.target.value) })} />

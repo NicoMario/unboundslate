@@ -768,7 +768,7 @@ mod tests {
         let p = parse_inline_task("Plan ⏳ 2026-11-30 ✅ 2026-11-20");
         assert_eq!((p.title.as_str(), p.start.as_deref()), ("Plan", Some("2026-11-30")));
         assert_eq!(parse_inline_task("Plain item").due, None);
-        assert_eq!(parse_inline_task("**Alex:** read [[20 Clients/Acme/00 Cockpit|the cockpit]] and [[Specs#Scope]] `now`").title, "Alex: read the cockpit and Specs now");
+        assert_eq!(parse_inline_task("**Alex:** read [[20 Clients/Acme/00 Overview|the overview]] and [[Specs#Scope]] `now`").title, "Alex: read the overview and Specs now");
         assert_eq!(parse_checkbox_id("cb:n-abc:12"), Some(("n-abc".into(), 12)));
         assert_eq!(parse_checkbox_id("cb:weird:id:3"), Some(("weird:id".into(), 3)));
         assert_eq!(parse_checkbox_id("n-abc"), None);

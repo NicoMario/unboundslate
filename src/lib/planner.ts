@@ -34,6 +34,7 @@ export type AppAction =
   | "undo"
   | "back"
   | "forward"
+  | "daily_note" // --- editor ---
   // --- import ---
   | "import"
   | "import_trello"
@@ -129,6 +130,7 @@ const APP_ACTIONS: [RegExp, AppAction, string][] = [
   // --- conventions/ux ---
   [/^(?:undo|rückgängig|rueckgaengig)$/, "undo", "Undo the last change (⌘Z)"],
   [/^(?:back|zurück|zurueck)$/, "back", "Back to the previous page (⌘[)"],
+  [/^(?:today'?s note|todays note|today note|daily(?: note)?|journal|tagesnotiz|heute notiz)$/, "daily_note", "Open today's note (⌘⇧D)"], // --- editor ---
   [/^(?:forward|vor|vorwärts)$/, "forward", "Forward (⌘])"],
   [/^(?:switch|switcher|quick switcher|jump|go to page|help|hilfe|\?)$/, "quick_switcher", "Find a page by name (⌘O)"],
   // --- import ---

@@ -121,7 +121,7 @@ A status change on a linked task in the app (board drag, Mark done, ⌘K `done �
 
 ### Checkbox tasks and vault conventions
 
-When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in an ordinary note is a work item with id `cb:<note>:<line>`, `node_type: checkbox`, the note's client and the note as project; inline due dates (`📅 2026-12-01`, `(due: …)`, `[due:: …]`, `fällig: 1.12.2026`) and priority emoji are read. They appear in every view and in the priority engine; the inspector shows the note, the line and Tick/Untick, which changes one byte of the note. Clients also come from the vault's own fields and folders (`customer:`, `20 Kunden/{client}/`). See [conventions.md](conventions.md).
+When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in an ordinary note is a work item with id `cb:<note>:<line>`, `node_type: checkbox`, the note's client and the note as project; inline due dates (`📅 2026-12-01`, `(due: …)`, `[due:: …]`, `fällig: 1.12.2026`) and priority emoji are read. They appear in every view and in the priority engine; the inspector shows the note, the line and Tick/Untick, which changes one byte of the note. Clients also come from the vault's own fields and folders (`customer:`, `Kunden/{client}/`). See [conventions.md](conventions.md).
 
 ## Watch out for
 

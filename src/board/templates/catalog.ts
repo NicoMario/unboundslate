@@ -121,6 +121,7 @@ export const CATALOG: BoardTemplate[] = [
       minutes: 45,
       group: [2, 6],
       keywords: ["startup", "business model", "ash maurya"],
+      credit: "Based on the Lean Canvas by Ash Maurya (CC BY-SA 3.0)",
       steps: [
         { title: "Customers and problems", minutes: 10, prompt: "Who has the problem, and what are their top three problems?", frame: "Customer segments", mode: "silent" },
         { title: "Value proposition", minutes: 8, prompt: "One clear message: why you are different and worth attention.", frame: "Unique value proposition", mode: "discuss" },
@@ -158,6 +159,7 @@ export const CATALOG: BoardTemplate[] = [
       minutes: 60,
       group: [3, 8],
       keywords: ["osterwalder", "business model", "nine blocks"],
+      credit: "Based on the Business Model Canvas by Strategyzer AG (CC BY-SA 3.0)",
       steps: [
         { title: "Customer segments", minutes: 8, prompt: "For whom do we create value? Most important first.", frame: "Customer segments", mode: "silent" },
         { title: "Value propositions", minutes: 8, prompt: "What do we deliver to each segment?", frame: "Value propositions", mode: "silent" },
@@ -196,6 +198,7 @@ export const CATALOG: BoardTemplate[] = [
       minutes: 45,
       group: [2, 6],
       keywords: ["fit", "jobs to be done", "pains", "gains"],
+      credit: "Based on the Value Proposition Canvas by Strategyzer AG (CC BY-SA 3.0)",
       steps: [
         { title: "Customer jobs", minutes: 8, prompt: "What is the customer trying to get done?", frame: "Customer jobs", mode: "silent" },
         { title: "Pains and gains", minutes: 10, prompt: "What annoys them, what would delight them?", frame: "Pains", mode: "silent" },

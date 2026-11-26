@@ -7,6 +7,7 @@ import { errorMessage } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { locationLabel, switchVault, syncSentence, vaultsApi, type CloudHealth, type RecentVault } from "../lib/vaults";
 import { TextAction } from "../components/ui";
+import { DailySettings } from "../editor/daily"; // --- editor ---
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -92,6 +93,8 @@ export function VaultTab() {
           </TextAction>
         </div>
       </section>
+
+      <DailySettings /> {/* --- editor --- */}
 
       <section aria-label="Recent vaults" className="flex flex-col">
         <span className="pb-2 text-steel">Recent vaults</span>

@@ -531,9 +531,9 @@ mod tests {
     #[test]
     fn detects_providers_by_path() {
         let home = Path::new("/Users/x");
-        let g = detect_with(Path::new("/Users/x/Library/CloudStorage/GoogleDrive-alex@example.com/My Drive/Notes"), Some(home)).unwrap();
-        assert_eq!((g.provider.as_str(), g.account.as_deref()), ("google_drive", Some("alex@example.com")));
-        assert_eq!(g.root, PathBuf::from("/Users/x/Library/CloudStorage/GoogleDrive-alex@example.com"));
+        let g = detect_with(Path::new("/Users/x/Library/CloudStorage/GoogleDrive-alex.morgan@example.com/My Drive/Notes"), Some(home)).unwrap();
+        assert_eq!((g.provider.as_str(), g.account.as_deref()), ("google_drive", Some("alex.morgan@example.com")));
+        assert_eq!(g.root, PathBuf::from("/Users/x/Library/CloudStorage/GoogleDrive-alex.morgan@example.com"));
         let o = detect_with(Path::new("/Users/x/Library/CloudStorage/OneDrive-Contoso/Vault"), Some(home)).unwrap();
         assert_eq!((o.provider.as_str(), o.account.as_deref()), ("onedrive", Some("Contoso")));
         let i = detect_with(Path::new("/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Slate"), Some(home)).unwrap();

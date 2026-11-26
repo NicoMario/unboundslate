@@ -4,7 +4,7 @@
 //! `<config dir>/agents.json` so no agent tool can change them:
 //!
 //! ```json
-//! {"tokens": [{"name": "Acme agent", "token": "us_…", "write": ["20 Kunden/Acme/**"], "read_only": false}],
+//! {"tokens": [{"name": "Acme agent", "token": "us_…", "write": ["Kunden/Acme/**"], "read_only": false}],
 //!  "obsidian_canvas_writes": false, "external_capture": "session"}
 //! ```
 //!

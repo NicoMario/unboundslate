@@ -2,25 +2,25 @@
 
 ## Before
 
-The core model only understood the app's own vocabulary: a client was `client:` in the frontmatter, a task was a note with `type: task`, new notes went to `clients/<slug>/…` with slug file names, and statuses had to be `todo`, `in_progress`, `done` and so on. The November audit opened a user's real consulting vault (an Obsidian vault in German) and the app showed nothing: Today said "Nothing open", Work was empty and the client scope listed no client, although the vault has a customer folder `20 Kunden/<Kunde>/`, `customer:` fields, a `type: customer` cockpit and dozens of open `- [ ]` action items. Agents saw the same emptiness through `get_schema` and wrote new notes into a parallel `clients/` tree. Navigation had no quick switcher, the page tree was a flat list with 51 identical "00 Übersicht" titles, and ⌘K turned any unknown input (a page title, "settings") into a task and understood no German.
+The core model only understood the app's own vocabulary: a client was `client:` in the frontmatter, a task was a note with `type: task`, new notes went to `clients/<slug>/…` with slug file names, and statuses had to be `todo`, `in_progress`, `done` and so on. The November audit opened a copy of a real-world German Obsidian vault and the app showed nothing: Today said "Nothing open", Work was empty and the client scope listed no client, although the vault keeps one folder per customer, `customer:` fields, a `type: customer` overview note per client and dozens of open `- [ ]` action items. Agents saw the same emptiness through `get_schema` and wrote new notes into a parallel `clients/` tree. Navigation had no quick switcher, the page tree was a flat list with dozens of identical "Übersicht" titles, and ⌘K turned any unknown input (a page title, "settings") into a task and understood no German.
 
 ## Now
 
 ### Conventions file
 
-Each vault can carry `.unboundslate/conventions.json` (`core/conventions.rs`). It maps a user's vocabulary onto the unchanged core model:
+Each vault can carry `.unboundslate/conventions.json` (`core/conventions.rs`). It maps the vault's own vocabulary onto the unchanged core model:
 
-| Field | Meaning | Example (owner-like vault) |
+| Field | Meaning | Example (typical German vault) |
 | --- | --- | --- |
 | `client_fields` | Frontmatter keys that name a client, first match wins (`client` is always last) | `customer`, `client` |
 | `client_types` | `type:` of the note that *is* a client | `customer`, `client` |
 | `client_name_fields` | Name keys on such a note (else folder, else title) | `customer_name` |
-| `client_folders` | Patterns with one `{client}`: every note below belongs to that client | `20 Kunden/{client}/` |
+| `client_folders` | Patterns with one `{client}`: every note below belongs to that client | `Kunden/{client}/` |
 | `ignore` | Template folders (`40 Vorlagen/`) and `_*` for names starting with `_` | |
 | `placeholders` | Values meaning "not filled in" (`REPLACE-ME`, `{{…}}`) | |
 | `statuses` | Vault status word → core status | `erledigt = done`, `archived = done` |
 | `checkbox_tasks` | Open `- [ ]` lines in ordinary notes are tasks | `true` |
-| `placement`, `file_names`, `meeting_file_name`, `write_client_field` | Where new notes go and how they are named | `20 Kunden/{client}/06 Aufgaben & Maßnahmen/`, title-style names, `{date} – {title}`, `customer` |
+| `placement`, `file_names`, `meeting_file_name`, `write_client_field` | Where new notes go and how they are named | `Kunden/{client}/Aufgaben/`, title-style names, `{date} – {title}`, `customer` |
 
 The mapping is applied in exactly one place: when a note is indexed (`Conventions::apply`, called from `Vault::index_file_inner`). It sets the derived client and status in the index only; the Markdown files are never rewritten. Everything downstream (`NodeSummary.client`, `ClientInfo`, the priority engine, `work_items`, the MCP tools) keeps its API.
 
@@ -45,7 +45,7 @@ sequenceDiagram
     App->>Core: get_conventions (exists = false)
     App->>Core: detect_conventions (background, read-only)
     Core-->>App: proposal + evidence + effect (clients 0 → 1, 91 checkbox tasks)
-    App-->>App: top bar shows "1 client and 91 open checkboxes found · review"
+    App-->>App: top bar shows "N clients and M open checkboxes found · review"
     App->>Core: save_conventions (after Apply in Settings)
     Core->>Core: write conventions.json, invalidate Markdown hashes, re-index
     App-->>App: Today/Work show the clients and action items; ⌘Z restores the old rules
@@ -53,7 +53,7 @@ sequenceDiagram
 
 The detector scans frontmatter keys (`customer`, `kunde`, `mandant`, …), client types, folders named like `Kunden`/`Clients` and their children, task and meeting subfolders, inbox folders, title-style vs. slug file names, dated meeting names (`2026-11-22 – …`), German/English status words and open checkboxes. Template folders and placeholder values never count as evidence.
 
-On a real-world vault copy it proposes: `customer` as client field, `20 Kunden/{client}/` as client folder, `type: customer`, inbox `01 Inbox/`, title file names, `{date} – {title}` for meetings, three status words, and 91 open checkboxes in 11 notes as tasks (clients 0 → 1, notes with a client 0 → 43).
+On a typical German consulting vault (for example the synthetic one in `scripts/agent-eval/fixture-vault/`) it proposes: `customer` as client field, one client folder pattern such as `Mandate/{client}/`, `type: customer`, an inbox folder, title file names, `{date} – {title}` for meetings, the status words in use, and the open checkboxes as tasks. On the real-world vault copy from the audit this took the client scope from 0 to 1 client, the notes with a client from 0 to 43, and put 91 open checkboxes from 11 notes into Today and Work.
 
 Ways to run it:
 
@@ -74,7 +74,7 @@ Ticking one (`set_checkbox`, or `upsert_task` with a `cb:` id and a status) chan
 
 ### Navigation
 
-- **Quick switcher** (⌘O and ⌘P, or `help` in ⌘K): fuzzy over titles and folder paths (`src/lib/fuzzy.ts`): word starts and initials score highest ("kc" → "Projekt-Übersicht"), umlauts fold ("ubersicht"), every word may come from the title or the folder ("über mi" picks the right one of 51 "00 Übersicht"), recent pages first when empty. Each row shows the shortest folder suffix that tells identical titles apart.
+- **Quick switcher** (⌘O and ⌘P, or `help` in ⌘K): fuzzy over titles and folder paths (`src/lib/fuzzy.ts`): word starts and initials score highest ("ps" → "Projekt-Steckbrief"), umlauts fold ("ubersicht"), every word may come from the title or the folder ("über mi" picks the right one of 51 "00 Übersicht"), recent pages first when empty. Each row shows the shortest folder suffix that tells identical titles apart.
 - **Back/forward**: ⌘[ and ⌘] walk the pages opened in this session (`store.history`); recent pages persist per viewer.
 - **Page tree** (`src/components/PageTree.tsx`): a real folder tree with disclosure, counts, full path on hover, open state remembered per vault, the current page's folders opened automatically, a filter field, keyboard navigation (↑↓←→, Home/End, ⏎, F2 rename, ⌘⌫ trash) and a context menu. New page and New folder work in the focused folder (file names follow the conventions). Rename (`rename_note`, `core/lifecycle.rs`) renames the file, a `title:` that repeated the old name, and links to it (path links always, `[[Name]]` links only when the old name was unique), line by line; Undo renames back. Delete moves the file into `.unboundslate/trash/` with Undo.
 
@@ -95,7 +95,7 @@ Ticking one (`set_checkbox`, or `upsert_task` with a `cb:` id and a status) chan
 - `.unboundslate/` is ignored as derived data; on save the app adds `!conventions.json` to its `.gitignore`. Sync of `.unboundslate/` is not covered.
 - The index's stored frontmatter JSON contains the derived `client`; the file does not.
 - Checkbox ids contain the body line. After edits elsewhere in the note the id can change; ticking by text covers the common case, duplicates are refused.
-- New tasks are still written as task notes (in the conventions' task folder), not appended as `- [ ]` lines to an overview note. That would match a user's habit better and is an open point.
+- New tasks are still written as task notes (in the conventions' task folder), not appended as `- [ ]` lines to an overview note. That would match how many checkbox-based vaults work and is an open point.
 - Status mapping only changes the indexed `status` column; the vault's own statuses (draft, active, proposed) stay as they are and are not work states.
 - Folder trees keep "virtual" new folders only until the first page is created in them; an empty folder is not written to disk.
 - Time blocks for conflict checks come from the calendar notes of that day; Google events appear only when they were synced into the vault.

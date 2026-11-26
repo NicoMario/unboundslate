@@ -68,6 +68,8 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- editor --- attachments dropped into notes, daily notes
+pub mod editor_files;
 // --- history --- version history, inline comments, extensions
 pub mod comments;
 pub mod extensions;

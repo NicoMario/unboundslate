@@ -50,6 +50,8 @@ export interface BoardTemplate {
   steps: Step[];
   /** Search words besides the name. */
   keywords?: string[];
+  /** Attribution for a template based on someone else's published work, shown in the picker. */
+  credit?: string;
   build: (x: number, y: number, id: (prefix: string) => string) => TemplateResult;
   /** Vault path of a template the user saved. */
   path?: string;

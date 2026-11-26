@@ -450,7 +450,7 @@ impl Vault {
 }
 
 /// Remove a copied template's own `id:` and a `status: template` marker.
-fn drop_template_markers(text: &str) -> String {
+pub(crate) fn drop_template_markers(text: &str) -> String {
     let sp = markdown::spans(text);
     let Some((a, b)) = sp.yaml else { return text.to_string() };
     let raw = &text[a..b];
@@ -525,17 +525,17 @@ mod tests {
         let root = dir.path();
         std::fs::create_dir_all(root.join("40 Vorlagen")).unwrap();
         std::fs::create_dir_all(root.join("Archiv/Sicherung/40 Vorlagen")).unwrap();
-        std::fs::create_dir_all(root.join("Kunden/_VORLAGE Kunde")).unwrap();
+        std::fs::create_dir_all(root.join("Projekte/_Vorlage Projekt")).unwrap();
         let tpl = "---\ntype: meeting\ncustomer: # nur bei Kundenbezug\ndate: {{date}}\ncreated: {{date}}\n---\n\n# {{title}}\n\nAm {{date:DD.MM.YYYY}}\n";
         std::fs::write(root.join("40 Vorlagen/Besprechung.md"), tpl).unwrap();
         std::fs::write(root.join("Archiv/Sicherung/40 Vorlagen/Besprechung.md"), tpl).unwrap();
-        std::fs::write(root.join("Kunden/_VORLAGE Kunde/Cockpit.md"), "---\nid: tpl-kunde\ntype: customer\nstatus: template\ncreated: {{date}}\n---\n# Kunde\n").unwrap();
+        std::fs::write(root.join("Projekte/_Vorlage Projekt/Steckbrief.md"), "---\nid: tpl-kunde\ntype: customer\nstatus: template\ncreated: {{date}}\n---\n# Kunde\n").unwrap();
         std::fs::write(root.join("Normal.md"), "# Normal\n").unwrap();
         let v = Vault::open_ephemeral(root).unwrap();
         v.full_scan().unwrap();
         let list: Vec<String> = v.list_templates().unwrap().into_iter().map(|t| t.path).collect();
         assert_eq!(list[0], "40 Vorlagen/Besprechung.md", "{list:?}");
-        assert!(list.contains(&"Kunden/_VORLAGE Kunde/Cockpit.md".to_string()), "{list:?}");
+        assert!(list.contains(&"Projekte/_Vorlage Projekt/Steckbrief.md".to_string()), "{list:?}");
         assert!(!list.contains(&"Normal.md".to_string()));
 
         // The root template folder wins over the backup copy with the same name.
@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(n2.path, "Abstimmung Ablage 1.md");
 
         // The folder template's id and `status: template` are not copied.
-        let c = v.create_from_template("Cockpit", "Kunde Muster", None, None, at()).unwrap();
+        let c = v.create_from_template("Steckbrief", "Kunde Muster", None, None, at()).unwrap();
         let text = std::fs::read_to_string(root.join(&c.path)).unwrap();
         assert_eq!(text, "---\ntype: customer\ncreated: 2026-11-25\n---\n# Kunde\n");
         assert_ne!(c.id, "tpl-kunde");

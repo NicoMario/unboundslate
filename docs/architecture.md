@@ -84,7 +84,7 @@ Link resolution, in order: node id → vault path (with or without `.md` / `.can
 
 Writes to existing files go through `markdown::render_node` (since November 2026): only the frontmatter lines of changed keys and the changed part of the body are written, the BOM, line endings, comments, quoting and key order stay, and an unchanged node writes nothing.
 
-Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×) and semantic search over passages (`chunks` table, cosine distance in sqlite-vec). The embedder is EmbeddingGemma 300M on device once installed, else a 384-dimension feature-hashing embedding. Hybrid mode fuses both rankings with reciprocal rank fusion. Since Phase 5 agents also write through logged, undoable tools; see [ai-readiness.md](ai-readiness.md).
+Search: FTS5 (`unicode61`, diacritics removed, BM25 with title weighted 8×; a question whose words never occur together falls back to any of its words) and semantic search over passages (`chunks` table; an in-memory signature of every passage picks candidates, the stored vectors re-rank them, see [performance.md](performance.md)). The embedder is EmbeddingGemma 300M on device once installed, else a 384-dimension feature-hashing embedding. Hybrid mode fuses both rankings with reciprocal rank fusion. Since Phase 5 agents also write through logged, undoable tools; see [ai-readiness.md](ai-readiness.md).
 
 Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 0.10·leverage − 15 if blocked`. The tier comes from the `tier` key (A/B/C) on the client's `type: client` node.
 
@@ -102,6 +102,7 @@ Priority score (0–100): `0.35·priority_score + 0.25·tier + 0.30·deadline + 
 - **Security:** the HTTP server binds to 127.0.0.1 only, requires a bearer token, rejects non-local `Origin` headers (DNS rebinding) and offers `--read-only`. Anyone with the token can write tasks into the vault.
 - **Duplicate ids** in two files are indexed as `<id>~<hash>` with a warning instead of failing. Only explicit `id:` keys can collide; derived ids come from the path. Writes never write an id back into an existing file.
 - **Schema version 3** (November 2026) adds match keys, display titles, `index_problems` and `recent_removals`; an older index is dropped and rebuilt by the next scan.
+- **Schema version 4** (November 2026, performance) moves bodies into their own table, stores mtime/size per file, int8 passage vectors and their signatures, and uses 16 KB pages; an older index file is deleted and rebuilt. One writer connection plus four read-only connections; scans write in batches and resolve links once at the end. Details and measurements: [performance.md](performance.md).
 - **Not covered by the spec in Phase 1:** CRDT multi-device sync, E2E encryption and the team wiki (E1.4) are out of scope for Phases 1–5 as described in the build directive.
 
 ## Sources

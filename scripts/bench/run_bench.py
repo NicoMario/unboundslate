@@ -35,7 +35,7 @@ import urllib.request
 ap = argparse.ArgumentParser()
 ap.add_argument("--bin", required=True)
 ap.add_argument("--vault", required=True)
-ap.add_argument("--port", type=int, default=4471)
+ap.add_argument("--port", type=int, default=4593)
 ap.add_argument("--cold", action="store_true", help="delete the index before the first start")
 ap.add_argument("--label", default="")
 ap.add_argument("--config-dir", default=None, help="UNBOUNDSLATE_CONFIG_DIR for the server (default: a temp dir)")
@@ -94,6 +94,11 @@ def footprint_mb(pid):
 
 
 def start():
+    try:
+        req("/api/health", timeout=1)
+        raise SystemExit(f"port {a.port} is already in use: pass another --port")
+    except (urllib.error.URLError, ConnectionError, TimeoutError):
+        pass
     t0 = time.perf_counter()
     p = subprocess.Popen([a.bin, "--vault", a.vault, "--http", "--port", str(a.port), "--no-auth"],
                          env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -153,7 +158,7 @@ out["start"] = {"api_ready_ms": round(ready_ms), "scan_done_ms": round(indexed_m
 out["rss_after_scan_mb"] = rss_mb(p.pid)
 
 db = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
-ids = [r[0] for r in db.execute("SELECT id FROM nodes WHERE kind='markdown' AND node_type='note' ORDER BY random() LIMIT 200")]
+ids = [r[0] for r in db.execute("SELECT id FROM nodes WHERE kind='markdown' ORDER BY random() LIMIT 200")]
 total_nodes = db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
 db.close()
 
@@ -247,6 +252,19 @@ time.sleep(0.5)
 p, ready_ms, t0, _ = start()
 indexed_ms, during, _, ix = wait_indexed(t0, probe=False)
 out["warm_start"] = {"api_ready_ms": round(ready_ms), "scan_done_ms": round(indexed_ms), "scan": ix}
+# The same latencies once more in the state an app is in most of the time: started warm.
+lat = []
+for i in ids:
+    ms, _ = req("/api/nodes/" + urllib.parse.quote(i))
+    lat.append(ms)
+out["warm_note_switch"] = stats(lat)
+for mode in ["fulltext", "semantic", "hybrid"]:
+    lat = []
+    for _ in range(3):
+        for q in QUERIES:
+            ms, _ = req("/api/search?" + urllib.parse.urlencode({"q": q, "mode": mode, "limit": 20}))
+            lat.append(ms)
+    out["warm_search_" + mode] = stats(lat)
 time.sleep(3)
 out["rss_idle_mb"] = rss_mb(p.pid)
 out["footprint_idle_mb"] = footprint_mb(p.pid)

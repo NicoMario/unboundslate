@@ -474,7 +474,7 @@ pub fn run_check(args: &[String]) -> i32 {
         }
         if incremental > 0 {
             let paths: Vec<String> = vault.index.all_paths()?.into_iter().filter(|p| p.ends_with(".md")).collect();
-            let step = (paths.len() / incremental).max(1);
+            let step = paths.len().checked_div(incremental).unwrap_or(1).max(1);
             let mut times = Vec::new();
             for p in paths.iter().step_by(step).take(incremental) {
                 let abs = vault.abs_path(p)?;
@@ -495,7 +495,7 @@ pub fn run_check(args: &[String]) -> i32 {
         }
         if recall > 0 {
             let notes = vault.index.list_all(&NodeFilter { kind: Some("markdown".into()), ..Default::default() })?;
-            let step = (notes.len() / recall).max(1);
+            let step = notes.len().checked_div(recall).unwrap_or(1).max(1);
             let (mut hit, mut total, mut times) = (0usize, 0usize, Vec::new());
             for n in notes.iter().step_by(step).take(recall) {
                 let body = vault.index.body(&n.id)?.unwrap_or_default();

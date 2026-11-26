@@ -56,7 +56,17 @@ def pseudo(i):
     rr = random.Random(i * 7919 + 13)
     return "".join(rr.choice(SYL) for _ in range(rr.randint(2, 4)))
 
-VOCAB = BASE + sorted({pseudo(i) for i in range(6000)})
+PSEUDO = sorted({pseudo(i) for i in range(6000)})
+# Like real text: the most frequent words are function words (here pseudo-words);
+# the business words sit at ranks ~150-1,500, so a word like "Kunde" occurs in
+# a few tens of percent of the notes, not in all of them.
+VOCAB = PSEUDO[:150]
+rest = PSEUDO[150:]
+step = max(1, 1350 // len(BASE))
+for i, w in enumerate(BASE):
+    VOCAB.append(w)
+    VOCAB.extend(rest[i * step:(i + 1) * step])
+VOCAB.extend(rest[len(BASE) * step:])
 # Zipf weights: rank r gets 1/(r+3).
 WEIGHTS = [1.0 / (r + 3) for r in range(len(VOCAB))]
 CUM = []
@@ -78,7 +88,7 @@ def sentence(n=None):
 def paragraph():
     return " ".join(sentence() for _ in range(R.randint(2, 6)))
 
-CLIENTS = [f"Kunde {w.capitalize()} {i}" for i, w in enumerate((BASE[:25] * 2)[:50])]
+CLIENTS = [f"{pseudo(90000 + i).capitalize()} {['GmbH', 'AG', 'KG', 'SE'][i % 4]}" for i in range(50)]
 AREAS = ["Methoden", "Wissen", "Vertrieb", "Technik", "Betrieb", "Recht", "Finanzen", "Marketing"]
 SUB = ["Workshops", "Protokolle", "Konzepte", "Analysen", "Angebote", "Notizen", "Recherche"]
 DUP_TITLES = ["Meeting Notes", "README", "Index", "Übersicht", "Kickoff"]

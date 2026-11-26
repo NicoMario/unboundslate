@@ -98,7 +98,8 @@ fn start_worker(vault: &Arc<Vault>) {
     let weak = Arc::downgrade(vault);
     std::thread::spawn(move || loop {
         let Some(v) = weak.upgrade() else { break };
-        let done = v.index.embed_pending(32).unwrap_or_else(|e| {
+        // --- performance --- 8 passages (~0.4 s) per model call, so a query never waits long
+        let done = v.index.embed_pending(8).unwrap_or_else(|e| {
             tracing::warn!("embedding: {e}");
             0
         });

@@ -461,6 +461,14 @@ impl Vault {
         let t_resolve = std::time::Instant::now();
         let resolved = self.index.end_bulk();
         tracing::info!("scan: {} files in {files_ms} ms, links resolved in {} ms", report.indexed + report.unchanged, t_resolve.elapsed().as_millis());
+        if report.indexed >= 2000 {
+            // Many new rows: merge the full-text segments (faster searches afterwards).
+            let t = std::time::Instant::now();
+            if let Err(e) = self.index.optimize_fulltext() {
+                tracing::warn!("full-text optimize: {e}");
+            }
+            tracing::info!("full-text index merged in {} ms", t.elapsed().as_millis());
+        }
         self.index.scan_finished();
         result?;
         resolved?;

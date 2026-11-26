@@ -244,9 +244,15 @@ pub mod neural {
                 return Err("the semantic model is not installed".into());
             }
             std::fs::create_dir_all(models_dir).map_err(|e| e.to_string())?;
+            // --- performance --- passages are ~480 characters: 512 tokens is plenty
+            // (ONNX Runtime sizes its buffers by it); half the cores at most, so
+            // background embedding leaves the app and the search responsive.
+            let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4));
             let options = InitOptions::new(EmbeddingModel::EmbeddingGemma300MQ)
                 .with_cache_dir(models_dir.to_path_buf())
-                .with_show_download_progress(false);
+                .with_show_download_progress(false)
+                .with_max_length(512)
+                .with_intra_threads(threads);
             let model = TextEmbedding::try_new(options).map_err(|e| format!("loading the semantic model failed: {e}"))?;
             std::fs::write(marker(models_dir), MODEL_NAME).map_err(|e| e.to_string())?;
             Ok(Self { model: Mutex::new(model) })
@@ -257,7 +263,8 @@ pub mod neural {
         fn raw(&self, texts: Vec<String>) -> Vec<Vec<f32>> {
             let n = texts.len();
             let mut model = self.model.lock().unwrap_or_else(|p| p.into_inner());
-            match model.embed(texts, Some(32)) {
+            // --- performance --- small batches: a search waits for at most one of them
+            match model.embed(texts, Some(8)) {
                 Ok(mut vs) => {
                     for v in vs.iter_mut() {
                         normalize(v);

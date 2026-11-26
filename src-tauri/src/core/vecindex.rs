@@ -56,6 +56,25 @@ pub fn sig_from_blob(b: &[u8]) -> Signature {
     Signature { bits, scale }
 }
 
+/// Passage vectors are stored as int8 with one f32 scale (a quarter of the
+/// f32 size); exact re-ranking dequantizes them.
+pub fn q8_to_blob(v: &[f32]) -> Vec<u8> {
+    let max = v.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let scale = if max == 0.0 { 1.0 } else { max / 127.0 };
+    let mut b: Vec<u8> = v.iter().map(|x| ((x / scale).round().clamp(-127.0, 127.0) as i8) as u8).collect();
+    b.extend_from_slice(&scale.to_le_bytes());
+    b
+}
+
+pub fn q8_from_blob(b: &[u8]) -> Vec<f32> {
+    if b.len() < 4 {
+        return Vec::new();
+    }
+    let (q, s) = b.split_at(b.len() - 4);
+    let scale = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+    q.iter().map(|x| (*x as i8) as f32 * scale).collect()
+}
+
 /// How a query is compared with the signatures.
 enum Query {
     /// Few non-zero dimensions (word hashing): exact query weights × the passage's signs.
@@ -67,7 +86,9 @@ enum Query {
 impl Query {
     fn new(q: &[f32], words: usize) -> Self {
         let nnz = q.iter().filter(|x| **x != 0.0).count();
-        if nnz <= 160 {
+        // Very short queries: exact query weights (cheap with few dimensions).
+        // Otherwise sign agreement with popcounts, ~10x faster per passage.
+        if nnz <= 16 {
             Query::Sparse(q.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(d, x)| (d / 64, 1u64 << (d % 64), *x)).collect())
         } else {
             let mut s = signature(q).bits;
@@ -260,6 +281,8 @@ mod tests {
         cache.remove_node("a");
         assert_eq!(cache.candidates(&a, None, 1, 5), vec![2]);
         assert_eq!(sig_from_blob(&sig_to_blob(&signature(&a))), signature(&a));
+        let back = q8_from_blob(&q8_to_blob(&a));
+        assert!(back.iter().zip(&a).all(|(x, y)| (x - y).abs() < 0.01), "{back:?}");
         let only_c: HashSet<String> = ["c".to_string()].into();
         assert_eq!(cache.candidates(&a, Some(&only_c), 2, 5), vec![2]);
         // Dense queries (neural models) use sign agreement.

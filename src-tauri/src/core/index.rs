@@ -98,7 +98,7 @@ CREATE INDEX IF NOT EXISTS nodes_rkey_path ON nodes(rkey_path);
 CREATE INDEX IF NOT EXISTS nodes_client ON nodes(client);
 CREATE INDEX IF NOT EXISTS nodes_type ON nodes(node_type);
 CREATE INDEX IF NOT EXISTS nodes_kind ON nodes(kind);
-CREATE TABLE IF NOT EXISTS bodies (node_id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS bodies (node_id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     id UNINDEXED, title, body, tags, client,
     tokenize = 'unicode61 remove_diacritics 2'
@@ -505,6 +505,56 @@ pub fn fts_terms(input: &str) -> Vec<String> {
         .collect()
 }
 
+/// FTS5-like snippet: about `words` words around the first word that starts
+/// with one of `terms` (case- and accent-insensitive), matches in «», cuts as …
+fn snippet_for(text: &str, terms: &[String], words: usize) -> Option<String> {
+    fn fold(s: &str) -> String {
+        s.chars()
+            .flat_map(char::to_lowercase)
+            .map(|c| match c {
+                'ä' | 'á' | 'à' | 'â' => 'a',
+                'ö' | 'ó' | 'ò' | 'ô' => 'o',
+                'ü' | 'ú' | 'ù' | 'û' => 'u',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'í' | 'ì' | 'î' | 'ï' => 'i',
+                c => c,
+            })
+            .collect()
+    }
+    let keys: Vec<String> = terms.iter().map(|t| fold(t)).filter(|t| !t.is_empty()).collect();
+    let toks: Vec<&str> = text.split_whitespace().take(200_000).collect();
+    if toks.is_empty() {
+        return None;
+    }
+    let hit = |w: &str| {
+        let f = fold(w.trim_matches(|c: char| !c.is_alphanumeric()));
+        keys.iter().any(|k| f.starts_with(k.as_str()))
+    };
+    let first = toks.iter().position(|w| hit(w)).unwrap_or(0);
+    let start = first.saturating_sub(words / 3);
+    let end = (start + words).min(toks.len());
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    for (i, w) in toks[start..end].iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        if hit(w) {
+            out.push('«');
+            out.push_str(w);
+            out.push('»');
+        } else {
+            out.push_str(w);
+        }
+    }
+    if end < toks.len() {
+        out.push('…');
+    }
+    Some(out)
+}
+
 fn quote_term(t: &str) -> String {
     format!("\"{}\"*", t.replace('"', ""))
 }
@@ -521,6 +571,10 @@ fn fts_or_query(input: &str) -> Option<String> {
         .into_iter()
         .filter(|t| t.chars().count() >= 2 && !QUESTION_STOPWORDS.contains(&t.to_lowercase().as_str()))
         .collect();
+    // The longest words are usually the rarest (cheapest to rank, most telling).
+    let mut terms = terms;
+    terms.sort_by_key(|t| std::cmp::Reverse(t.chars().count()));
+    terms.truncate(8);
     (terms.len() >= 2).then(|| terms.iter().map(|t| quote_term(t)).collect::<Vec<_>>().join(" OR "))
 }
 
@@ -582,7 +636,24 @@ impl Index {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(path)?;
+        // --- performance --- an index of another layout is deleted, not migrated
+        // table by table: a fresh file gets 16 KB pages (4x fewer write calls
+        // while indexing than SQLite's 4 KB default).
+        let mut conn = Connection::open(path)?;
+        let version: Option<String> = conn
+            .query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if version.is_some_and(|v| v != SCHEMA_VERSION.to_string()) {
+            drop(conn);
+            for suffix in ["", "-wal", "-shm"] {
+                let mut p = path.as_os_str().to_owned();
+                p.push(suffix);
+                let _ = std::fs::remove_file(std::path::PathBuf::from(p));
+            }
+            conn = Connection::open(path)?;
+        }
+        conn.pragma_update(None, "page_size", 16384)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         let mut idx = Self::init(conn)?;
@@ -706,6 +777,14 @@ impl Index {
         }
     }
 
+    /// Merge the FTS5 segments into one (after a scan that indexed many files).
+    pub fn optimize_fulltext(&self) -> CoreResult<()> {
+        let conn = self.write();
+        conn.execute("INSERT INTO nodes_fts(nodes_fts) VALUES ('optimize')", [])?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
+    }
+
     /// Open a write batch for a full scan (see [`WriteBatch`]).
     pub fn begin_batch(&self) -> CoreResult<WriteBatch<'_>> {
         let g = self.write();
@@ -781,6 +860,8 @@ impl Index {
     /// From now on, single-file writes on this thread skip link resolution;
     /// [`Index::end_bulk`] resolves what they touched.
     pub fn begin_bulk(&self) {
+        // Fewer checkpoints and a bigger page cache while many files are written.
+        let _ = self.write().execute_batch("PRAGMA wal_autocheckpoint = 16384; PRAGMA cache_size = -65536;");
         *self.deferred.lock().unwrap_or_else(|p| p.into_inner()) =
             Some(Deferred { thread: std::thread::current().id(), new_ids: Vec::new(), old_ids: Vec::new(), overflow: false });
     }
@@ -788,13 +869,18 @@ impl Index {
     /// Resolve the links that the files written since [`Index::begin_bulk`] can affect.
     pub fn end_bulk(&self) -> CoreResult<()> {
         let Some(d) = self.deferred.lock().unwrap_or_else(|p| p.into_inner()).take() else { return Ok(()) };
-        if d.overflow {
+        let result = if d.overflow {
             self.resolve_all()
         } else if !d.new_ids.is_empty() || !d.old_ids.is_empty() {
             self.write_tx(|c| Self::resolve_affected(c, &d.new_ids, &d.old_ids))
         } else {
             Ok(())
-        }
+        };
+        // Back to the small defaults; give the scan's page cache back to the system.
+        let _ = self.write().execute_batch(
+            "PRAGMA wal_autocheckpoint = 1000; PRAGMA cache_size = -2000; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;",
+        );
+        result
     }
 
     /// Defer resolution if a scan runs on this thread; returns true when deferred.
@@ -838,7 +924,7 @@ impl Index {
             let mut ins_sig = tx.prepare_cached("INSERT OR REPLACE INTO chunk_sig (chunk_rowid, node_id, model, sig) VALUES (?1, ?2, ?3, ?4)")?;
             for (i, c) in chunks.iter().enumerate() {
                 let (model, blob) = match &vectors {
-                    Some(v) => (e.name(), Some(embedding::to_blob(&v[i]))),
+                    Some(v) => (e.name(), Some(vecindex::q8_to_blob(&v[i]))),
                     None => ("", None),
                 };
                 ins.execute(params![id, i as i64, c, model, blob])?;
@@ -887,7 +973,7 @@ impl Index {
             let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
             for ((rowid, id, ord, text, _), v) in rows.iter().zip(vectors) {
                 // Skip rows that were re-indexed meanwhile (their text changed).
-                if upd.execute(params![e.name(), embedding::to_blob(&v), id, ord, text])? == 0 {
+                if upd.execute(params![e.name(), vecindex::q8_to_blob(&v), id, ord, text])? == 0 {
                     continue;
                 }
                 let sig = vecindex::signature(&v);
@@ -1124,6 +1210,7 @@ impl Index {
         Ok(conn.last_insert_rowid())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn insert_body_and_fts(conn: &Connection, rowid: i64, id: &str, body: &str, title: &str, fts_body: &str, tags: &str, client: &str) -> CoreResult<()> {
         conn.prepare_cached("INSERT OR REPLACE INTO bodies (node_id, body) VALUES (?1, ?2)")?.execute(params![id, body])?;
         conn.prepare_cached("INSERT INTO nodes_fts (rowid, id, title, body, tags, client) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
@@ -1194,7 +1281,7 @@ impl Index {
                 let mut rel = tx.prepare_cached("INSERT INTO links (source_id, target, kind, key_target, key_source_dir) VALUES (?1, ?2, ?3, ?4, ?5)")?;
                 for r in &fm.relations {
                     let t = r.target_name();
-                    rel.execute(params![id, t, format!("relation:{}", r.kind), link_key(&t), key_dir])?;
+                    rel.execute(params![id, t, format!("relation:{}", r.kind), link_key(t), key_dir])?;
                 }
                 let mut blk = tx.prepare_cached("INSERT OR REPLACE INTO blocks (node_id, block_id, text, line) VALUES (?1, ?2, ?3, ?4)")?;
                 for block in &blocks {
@@ -1779,21 +1866,22 @@ impl Index {
 
     fn fulltext(&self, query: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
-        let hits = self.fulltext_match(&q, filter, limit)?;
+        let terms = fts_terms(query);
+        let hits = self.fulltext_match(&q, &terms, filter, limit)?;
         if !hits.is_empty() {
             return Ok(hits);
         }
         // --- performance --- a question rarely has all its words in one note:
         // fall back to any of the meaningful words, ranked by BM25.
         match fts_or_query(query) {
-            Some(or) => self.fulltext_match(&or, filter, limit),
+            Some(or) => self.fulltext_match(&or, &terms, filter, limit),
             None => Ok(hits),
         }
     }
 
     /// Top `limit` matches of an FTS5 query. The ranking runs on the FTS
     /// table alone; only the top rows are joined and get a snippet.
-    fn fulltext_match(&self, q: &str, filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
+    fn fulltext_match(&self, q: &str, terms: &[String], filter: &NodeFilter, limit: usize) -> CoreResult<Vec<NodeSummary>> {
         let (where_sql, mut args) = Self::filter_sql(filter, "n");
         args.push(q.to_string());
         let qi = args.len();
@@ -1821,11 +1909,12 @@ impl Index {
             })?;
             rows.collect::<Result<_, _>>().map_err(budget_error)?
         };
-        let mut snip = conn.prepare_cached(
-            "SELECT snippet(nodes_fts, 2, '«', '»', '…', 12) FROM nodes_fts WHERE nodes_fts MATCH ?1 AND rowid = (SELECT rowid FROM nodes WHERE id = ?2)",
-        )?;
+        // Snippets from the indexed text of the top rows only. (FTS5's snippet()
+        // with `rowid = ?` re-reads the whole doclist of a common term: 25 ms per row.)
+        let mut text = conn.prepare_cached("SELECT body FROM nodes_fts WHERE rowid = (SELECT rowid FROM nodes WHERE id = ?1)")?;
         for h in hits.iter_mut() {
-            h.snippet = snip.query_row(params![q, h.id], |r| r.get(0)).optional().map_err(budget_error)?;
+            let body: Option<String> = text.query_row([&h.id], |r| r.get(0)).optional()?;
+            h.snippet = body.and_then(|b| snippet_for(&b, terms, 12));
         }
         Ok(hits)
     }
@@ -1872,8 +1961,10 @@ impl Index {
         let candidates = {
             let cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());
             let Some(c) = cache.as_ref() else { return Ok(vec![]) };
-            // Re-rank the two best passages of this many notes (recall@10 vs. brute force ≥ 0.95, see docs/performance.md).
-            let max_nodes = (limit * 6).clamp(100, 400);
+            // Re-rank the two best passages of this many notes (recall@10 against
+            // the brute-force search: see docs/performance.md). The environment
+            // variable overrides it for benchmarks.
+            let max_nodes = std::env::var("UNBOUNDSLATE_SEMANTIC_POOL").ok().and_then(|v| v.parse().ok()).unwrap_or((limit * 150).clamp(1500, 3000));
             c.candidates(&qv, allowed.as_ref(), 2, max_nodes)
         };
         if candidates.is_empty() {
@@ -1892,7 +1983,7 @@ impl Index {
             let mut rows = stmt.query(rusqlite::params_from_iter(values.iter()))?;
             while let Some(r) = rows.next()? {
                 let node: String = r.get(0)?;
-                let v = embedding::from_blob(r.get_ref(2)?.as_blob()?);
+                let v = vecindex::q8_from_blob(r.get_ref(2)?.as_blob()?);
                 let sim = embedding::cosine(&qv, &v);
                 if best.get(&node).is_none_or(|(s, _)| sim > *s) {
                     best.insert(node, (sim, r.get(1)?));
@@ -1922,13 +2013,21 @@ impl Index {
         let e = self.embedder();
         let qv = e.embed_query(query);
         let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT node_id, MIN(vec_distance_cosine(vector, ?1)) AS d FROM chunks WHERE model = ?2 AND vector IS NOT NULL \
-             GROUP BY node_id ORDER BY d LIMIT ?3",
-        )?;
-        let min = e.min_score() as f64;
-        let rows = stmt.query_map(params![embedding::to_blob(&qv), e.name(), limit as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(|(_, d)| 1.0 - d > min).map(|(id, _)| id).collect())
+        let mut stmt = conn.prepare("SELECT node_id, vector FROM chunks WHERE model = ?1 AND vector IS NOT NULL")?;
+        let mut rows = stmt.query([e.name()])?;
+        let mut best: HashMap<String, f32> = HashMap::new();
+        while let Some(r) = rows.next()? {
+            let sim = embedding::cosine(&qv, &vecindex::q8_from_blob(r.get_ref(1)?.as_blob()?));
+            let id: String = r.get(0)?;
+            let b = best.entry(id).or_insert(f32::NEG_INFINITY);
+            if sim > *b {
+                *b = sim;
+            }
+        }
+        let min = e.min_score();
+        let mut v: Vec<(String, f32)> = best.into_iter().filter(|(_, s)| *s > min).collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Ok(v.into_iter().take(limit).map(|(id, _)| id).collect())
     }
 
     /// Full-text, semantic or hybrid (reciprocal rank fusion) search.
@@ -2264,5 +2363,91 @@ mod tests {
         let acme = clients.iter().find(|c| c.name == "Acme Corp").unwrap();
         assert_eq!(acme.open_tasks, 1);
         assert_eq!(idx.resolve("[[tasks/deploy]]").unwrap().unwrap().id, "t2");
+    }
+
+    // --- performance ---
+
+    #[test]
+    fn incremental_resolution_matches_full_resolution() {
+        let idx = idx_with(&[
+            ("a/x.md", "---\nid: x\ntitle: Ziel\n---\n[[y]] [[b/y]] [[Ziel]] [[Missing]] [[#Top]]"),
+            ("a/y.md", "---\nid: y1\ntitle: Y one\n---\n[[x]]"),
+            ("b/y.md", "---\nid: y2\ntitle: Y two\n---\n[[a/x]]"),
+        ]);
+        let check = |idx: &Index| {
+            let ours = idx.link_targets().unwrap();
+            idx.resolve_all_reference_sql().unwrap();
+            assert_eq!(idx.link_targets().unwrap(), ours, "same targets as the single-statement SQL");
+        };
+        check(&idx);
+        // Same folder wins: `[[y]]` from a/x.md is a/y.md.
+        assert_eq!(idx.outgoing("x").unwrap()[0].target_id.as_deref(), Some("y1"));
+        // A new note takes over an unresolved link, removing one re-resolves its backlinks.
+        let m = parse_node("---\nid: m\ntitle: Missing\n---\n", "Missing").unwrap();
+        idx.upsert_markdown("c/missing.md", &m, "h").unwrap();
+        check(&idx);
+        idx.remove_path("a/y.md").unwrap();
+        check(&idx);
+        assert_eq!(idx.outgoing("x").unwrap()[0].target_id.as_deref(), Some("y2"));
+        // Deferred (scan) mode resolves at the end.
+        idx.begin_bulk();
+        let y = parse_node("---\nid: y1\ntitle: Y one\n---\n", "y").unwrap();
+        idx.upsert_markdown("a/y.md", &y, "h").unwrap();
+        idx.end_bulk().unwrap();
+        check(&idx);
+        assert_eq!(idx.outgoing("x").unwrap()[0].target_id.as_deref(), Some("y1"));
+    }
+
+    #[test]
+    fn readers_do_not_wait_for_an_open_write_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let idx = Arc::new(Index::open(&dir.path().join("i.sqlite")).unwrap());
+        let n = parse_node("---\nid: n1\ntitle: First\n---\nbody", "n").unwrap();
+        idx.upsert_markdown("n1.md", &n, "h").unwrap();
+        let batch = idx.begin_batch().unwrap();
+        let n2 = parse_node("---\nid: n2\ntitle: Second\n---\nbody", "n").unwrap();
+        idx.upsert_markdown("n2.md", &n2, "h").unwrap();
+        // Another thread reads the committed state at once, without the uncommitted note.
+        let reader = idx.clone();
+        let t = std::time::Instant::now();
+        let seen = std::thread::spawn(move || (reader.get_summary("n1").unwrap().is_some(), reader.get_summary("n2").unwrap().is_some()))
+            .join()
+            .unwrap();
+        assert_eq!(seen, (true, false));
+        assert!(t.elapsed() < Duration::from_millis(500));
+        // The writing thread sees its own batch.
+        assert!(idx.get_summary("n2").unwrap().is_some());
+        batch.finish().unwrap();
+        let reader = idx.clone();
+        assert!(std::thread::spawn(move || reader.get_summary("n2").unwrap().is_some()).join().unwrap());
+    }
+
+    #[test]
+    fn questions_fall_back_to_any_word_and_long_queries_are_capped() {
+        let idx = idx_with(&files());
+        let q = "Wie haben wir die webhook Anbindung für Globex gebaut?";
+        let hits = idx.search(q, &NodeFilter::default(), SearchMode::Fulltext).unwrap();
+        assert!(hits.iter().any(|h| h.id == "t1" || h.id == "arch"), "{hits:?}");
+        let huge = "webhook ".repeat(20_000);
+        assert!(fts_terms(&huge).len() <= MAX_TERMS);
+        let t = std::time::Instant::now();
+        assert!(idx.search(&huge, &NodeFilter::default(), SearchMode::Hybrid).is_ok());
+        assert!(t.elapsed() < Duration::from_secs(5));
+        let many: String = (0..5000).map(|i| format!("w{i} ")).collect();
+        assert_eq!(fts_terms(&many).len(), MAX_TERMS);
+    }
+
+    #[test]
+    fn lists_have_no_row_cap_and_page() {
+        let mut files = Vec::new();
+        for i in 0..1200 {
+            files.push((format!("n/{i}.md"), format!("---\nid: n{i}\ntitle: Note {i:04}\n---\n")));
+        }
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let idx = idx_with(&refs);
+        assert_eq!(idx.list_all(&NodeFilter::default()).unwrap().len(), 1200);
+        let page = idx.list(&NodeFilter { limit: Some(500), offset: Some(1000), ..Default::default() }).unwrap();
+        assert_eq!(page.len(), 200);
+        assert_eq!(page[0].title, "Note 1000");
     }
 }

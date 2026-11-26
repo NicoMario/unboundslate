@@ -9,6 +9,7 @@ import { api, assetUrl, errorMessage, type Transclusion } from "../lib/api";
 import { MarkdownView } from "../components/MarkdownView";
 import { CALLOUT_KINDS, formatLink, type LinkParts } from "./schema";
 import { hostOf } from "./host";
+import { FileCard, IMAGE_FILE, ImageEmbed, PDF_FILE, PdfCard, VIDEO_FILE, VideoEmbed } from "./media";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|heic)$/i;
 const DatabaseView = lazy(() => import("../database/DatabaseView").then((m) => ({ default: m.DatabaseView })));
@@ -43,12 +44,14 @@ export function WikiLinkView({ node, editor, selected }: ReactNodeViewProps) {
 
 // ---------------------------------------------------------------------------
 
-export function EmbedView({ node, editor, selected }: ReactNodeViewProps) {
+export function EmbedView({ node, editor, selected, updateAttributes }: ReactNodeViewProps) {
   const host = hostOf(editor);
   const a = node.attrs as LinkParts;
   const inner = formatLink({ target: a.target, sub: a.sub });
   const [t, setT] = useState<Transclusion | null>(host.embeds.get(inner) ?? null);
   const [error, setError] = useState<string | null>(null);
+  // --- editor --- a file attached in this session is shown from its path before the index has it.
+  const attached = host.attachments.get(a.target);
 
   useEffect(() => {
     let live = true;
@@ -65,15 +68,50 @@ export function EmbedView({ node, editor, selected }: ReactNodeViewProps) {
   }, [inner, host]);
 
   const target = t?.target_id ? host.byId(t.target_id) : null;
+  /** Path of an embedded file: known from the attachment, the index, or written as a path. */
+  const filePath = attached?.path ?? target?.path ?? (a.target.includes("/") ? a.target : null);
+  const hover = (e: React.MouseEvent) => host.onHover?.({ reference: inner, rect: (e.currentTarget as HTMLElement).getBoundingClientRect(), immediate: e.metaKey });
   const header = (
-    <button type="button" className="embed-head" onClick={() => host.open(inner)}>
+    <button type="button" className="embed-head" onClick={() => host.open(inner)} onMouseEnter={hover} onMouseLeave={() => host.onHover?.(null)}>
       ↪ {a.target}
       {a.sub ? `#${a.sub}` : ""}
     </button>
   );
 
+  // --- editor --- files: image with resize handle, PDF preview card, video, other files
+  if (IMAGE_FILE.test(a.target) && filePath)
+    return (
+      <NodeViewWrapper as="span" className={`embed embed-image ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
+        <ImageEmbed
+          src={assetUrl(host.vaultPath, filePath)}
+          alt={a.target}
+          alias={a.alias}
+          editable={editor.isEditable}
+          onResize={(w) => updateAttributes({ alias: w === null ? null : String(w) })}
+        />
+      </NodeViewWrapper>
+    );
+  if (PDF_FILE.test(a.target) && filePath && !a.sub)
+    return (
+      <NodeViewWrapper as="span" className={`embed embed-file ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
+        <PdfCard src={assetUrl(host.vaultPath, filePath)} name={a.alias ?? a.target.split("/").pop() ?? a.target} onOpen={() => host.open(filePath)} />
+      </NodeViewWrapper>
+    );
+  if (VIDEO_FILE.test(a.target) && filePath)
+    return (
+      <NodeViewWrapper as="span" className={`embed ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
+        <VideoEmbed vaultPath={host.vaultPath} path={filePath} />
+      </NodeViewWrapper>
+    );
+  if ((attached?.kind === "file" || (t && !t.target_id && /\.[A-Za-z0-9]{1,8}$/.test(a.target) && !/\.(md|canvas)$/i.test(a.target) && a.target.includes("/"))) && filePath)
+    return (
+      <NodeViewWrapper as="span" className={`embed embed-file ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
+        <FileCard path={filePath} onError={host.onError} />
+      </NodeViewWrapper>
+    );
+
   let body: React.ReactNode;
-  if (AUDIO.test(a.target)) body = <AudioEmbed target={a.target} vaultPath={host.vaultPath} />;
+  if (AUDIO.test(a.target)) body = <AudioEmbed target={attached?.path ?? a.target} vaultPath={host.vaultPath} />;
   else if (target?.node_type === "database")
     body = (
       <span className="embed-db" onKeyDown={(e) => e.stopPropagation()}>

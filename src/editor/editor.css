@@ -72,3 +72,157 @@
   padding: 0 3px;
 }
 
+
+/* --- editor --- Files in notes: drop line, images with a resize handle,
+ * PDF preview, other files. Hairlines, square corners, tokens only. */
+.editor .drop-line {
+  height: 0;
+  margin: -1px 0;
+  border-top: 2px solid var(--color-signal);
+  pointer-events: none;
+}
+body.is-dropping-files .ProseMirror-dropcursor {
+  display: none;
+}
+.embed.embed-image,
+.embed.embed-file {
+  padding: 0;
+  border-left: 0;
+}
+.image-embed {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  line-height: 0;
+}
+.image-embed img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+}
+.image-embed:not([style]) img {
+  width: auto;
+  max-height: 560px;
+}
+.image-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  background: var(--color-void);
+  border: 1px solid var(--color-signal);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.image-embed:hover .image-resize,
+.embed.is-selected .image-resize,
+body.is-resizing-image .image-resize {
+  opacity: 1;
+}
+body.is-resizing-image {
+  cursor: nwse-resize;
+  user-select: none;
+}
+.image-size {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-bone);
+  background: var(--color-void);
+  border: 1px solid var(--color-line);
+}
+.embed.embed-image.is-selected {
+  outline: 0;
+}
+.embed.embed-image.is-selected .image-embed {
+  outline: 1px solid var(--color-signal);
+  outline-offset: 3px;
+}
+.pdf-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  width: 100%;
+  max-width: 560px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+}
+.pdf-card:hover .text-soft {
+  color: var(--color-signal);
+}
+.pdf-thumb {
+  flex: 0 0 auto;
+  width: 90px;
+  line-height: 0;
+  border: 1px solid var(--color-line);
+}
+.pdf-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pdf-thumb-empty {
+  display: block;
+  width: 90px;
+  height: 116px;
+  background: var(--color-carbon);
+}
+.file-card {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  max-width: 560px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+
+/* --- editor --- Hover preview of a link. */
+.hover-preview {
+  position: fixed;
+  z-index: 70;
+  width: 440px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  font-family: var(--font-sans);
+}
+.hover-preview-body {
+  overflow-y: auto;
+  padding: 12px 16px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-soft);
+}
+.hover-preview-body.prose-slate {
+  font-family: var(--font-sans);
+  max-width: none;
+}
+.hover-preview-body h1,
+.hover-preview-body h2,
+.hover-preview-body h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 10px 0 4px;
+}
+.hover-preview-body > :first-child,
+.hover-preview-body > div > :first-child {
+  margin-top: 0;
+}

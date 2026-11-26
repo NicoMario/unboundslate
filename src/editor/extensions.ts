@@ -20,6 +20,7 @@ import { Fidelity } from "./fidelity";
 import { TableKeys, TableToolbar, insertTable } from "./tables";
 import { KeepTabInEditor, leaveCallout } from "./keys";
 import "./editor.css";
+import { Attachments } from "./attachments";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,12 @@ const wikiLinkView: NodeViewRenderer = ({ node: initial, editor }) => {
     button.className = `wikilink ${resolved ? "" : "unresolved"}`;
   };
   draw();
+  // Hover preview (HoverPreview.tsx): after a pause, at once with ⌘.
+  button.addEventListener("mouseenter", (e) => {
+    const a = node.attrs as LinkParts;
+    hostOf(editor).onHover?.({ reference: formatLink({ target: a.target, sub: a.sub }), rect: button.getBoundingClientRect(), immediate: e.metaKey });
+  });
+  button.addEventListener("mouseleave", () => hostOf(editor).onHover?.(null));
   button.addEventListener("click", () => {
     const a = node.attrs as LinkParts;
     hostOf(editor).open(formatLink({ target: a.target, sub: a.sub }));
@@ -455,6 +462,7 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
     BlockIds,
     ListFold.configure({ onChange: (keys) => host.onFolds(keys) }),
     AudioNotes,
+    Attachments,
     SlashCommands,
     WikiLinkSuggest,
     Placeholder.configure({ placeholder: "Write, or type / for blocks and [[ to link" }),

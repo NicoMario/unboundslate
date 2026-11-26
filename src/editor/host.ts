@@ -3,6 +3,7 @@
 // storage so node views and suggestion menus read the latest values.
 import { Extension, type Editor } from "@tiptap/core";
 import type { NodeSummary, Transclusion } from "../lib/api";
+import type { Attachment } from "./files";
 
 export interface EditorHost {
   nodes: NodeSummary[];
@@ -23,6 +24,21 @@ export interface EditorHost {
   onError: (message: string) => void;
   /** Templates for `/template`, loaded on first use. */
   templates: NodeSummary[] | null;
+  /** Files attached in this session by embed target: shown before the index has them. */
+  attachments: Map<string, Attachment>;
+  /** Files were attached (a toast). */
+  onAttached?: (count: number) => void;
+  /** Pointer entered (or left, `null`) a link or embed: the hover preview. */
+  onHover?: (hover: LinkHover | null) => void;
+}
+
+/** A link under the pointer, for the hover preview. */
+export interface LinkHover {
+  /** `Note`, `Note#Heading`, `Note#^block`. */
+  reference: string;
+  rect: DOMRect;
+  /** ⌘ held: show at once. */
+  immediate: boolean;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -58,6 +74,7 @@ export function createHost(): EditorHost {
     onFolds: () => {},
     onError: () => {},
     templates: null,
+    attachments: new Map(),
   };
   return host;
 }

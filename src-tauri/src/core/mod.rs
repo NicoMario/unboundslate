@@ -64,6 +64,8 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- editor --- attachments dropped into notes, daily notes
+pub mod editor_files;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

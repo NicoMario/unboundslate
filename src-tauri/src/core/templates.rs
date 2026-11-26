@@ -450,7 +450,7 @@ impl Vault {
 }
 
 /// Remove a copied template's own `id:` and a `status: template` marker.
-fn drop_template_markers(text: &str) -> String {
+pub(crate) fn drop_template_markers(text: &str) -> String {
     let sp = markdown::spans(text);
     let Some((a, b)) = sp.yaml else { return text.to_string() };
     let raw = &text[a..b];

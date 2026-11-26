@@ -44,6 +44,9 @@ mod onboarding;
 // --- github sync ---
 #[path = "app_gitsync.rs"]
 mod gitsync;
+// --- editor ---
+#[path = "app_editor.rs"]
+mod editor;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1186,6 +1189,14 @@ pub fn run() {
             onboarding::create_vault,
             onboarding::forget_recent_vault,
             onboarding::reveal_vault,
+            // --- editor ---
+            editor::save_attachment,
+            editor::import_attachment,
+            editor::reveal_attachment,
+            editor::daily_config,
+            editor::save_daily_config,
+            editor::daily_note,
+            editor::daily_of,
             onboarding::recent_vaults,
             onboarding::cloud_health,
             // --- github sync ---

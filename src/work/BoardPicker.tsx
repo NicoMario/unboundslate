@@ -83,7 +83,7 @@ export function BoardPicker({
                 pick(cursor);
               }
             }}
-            className="min-w-0 flex-1 bg-transparent text-bone outline-none placeholder:text-dim"
+            className="focus-line min-w-0 flex-1 bg-transparent text-bone outline-none placeholder:text-dim focus-visible:outline-none"
           />
         </label>
         <ul role="listbox" aria-label={title} className="max-h-[280px] overflow-y-auto py-1">

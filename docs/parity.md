@@ -96,6 +96,15 @@ flowchart LR
 | E3.1 | Weighted priority score, cross-client matrix | ✅ | |
 | E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ✅ | Columns by status (editable), priority, client, assignee, tag or any field; Trello cards with cover, labels, checklist, points, PR ([work-automation.md](work-automation.md)) |
 | E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ✅ | Story points with roll-up |
+| E3.2 | Board v4: fixed 300 px columns, card tiles, density, collapsible columns, colour marks, WIP tint | ✅ | [work.md § Board v4](work.md#board-v4); settings per vault in `.unboundslate/work-board.json` |
+| E3.2 | Board drag and drop with physics, manual order (`rank:`), one line per drop | ✅ | Pointer events, slot + FLIP, edge auto-scroll, Esc cancels; Rust test holds a drop to one frontmatter line |
+| E3.2 | Optimistic board writes (UI first, write behind, rollback) | ✅ | Board only; Outline, Table and Inspector still refresh after a write |
+| E3.2 | "+ Add card" per column with capture tokens, multi-line paste | ✅ | `c`/`n`; `@person`, `#tag`, `^date` on top of the ⌥Space grammar |
+| E3.2 | Keyboard-first board: focus, multi-select, bulk pickers, ⌘K actions with shortcuts | ✅ | One Undo step per bulk action |
+| E3.2 | Board filter bar and saved views in the vault | ✅ | `.unboundslate/views/*.json`; no AND/OR builder |
+| E3.2 | Swimlanes by client, assignee, epic, priority (collapsible) | ✅ | Dropping into another epic lane does not change the parent |
+| E3.2 | Checkbox tasks from notes on the board | ◐ | Tick/untick (one byte) and "+ Add card" into an inbox note; moving them to non-done columns is refused |
+| E3.2 | Cycles | ◐ | Two-week cycles as files in `cycles/`, filter, rollover as one reviewed change; no burn-up, capacity or cooldown |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
 | E3.2 | Gantt milestones | ✅ | Diamonds, part of the critical path |
 | E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups, calendar and timeline views and two-way relations; the task table itself still has fixed columns |

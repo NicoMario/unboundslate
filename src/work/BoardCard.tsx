@@ -63,7 +63,7 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
       {...p.dragHandle}
       onClick={p.onFocus}
       onDoubleClick={p.onOpen}
-      className={`group relative flex cursor-grab touch-none flex-col rounded-[2px] border bg-graphite text-left outline-none transition-[opacity,border-color] duration-150 select-none active:cursor-grabbing ${
+      className={`group relative flex cursor-grab touch-none flex-col rounded-[2px] border bg-graphite text-left outline-none focus-visible:outline-none transition-[opacity,border-color] duration-150 select-none active:cursor-grabbing ${
         p.focused ? "border-signal" : p.selected ? "border-edge" : "border-line hover:border-rule"
       } ${p.dimmed ? "opacity-35" : ""} ${i.done ? "text-steel" : ""}`}
     >

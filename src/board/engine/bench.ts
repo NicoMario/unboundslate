@@ -13,6 +13,7 @@
 // (`UNBOUNDSLATE_BENCH=<results.json>`, see appBench.ts).
 import type { CanvasDoc } from "../../lib/api";
 import type { View } from "../model";
+import { runAppBenchIfRequested } from "./appBench";
 
 /** What the editor exposes to the benchmark (registered in dev builds). */
 export interface BenchHost {
@@ -227,7 +228,7 @@ export function installBench(host: BenchHost): () => void {
   window.__boardHost = host;
   window.__boardBench = (s) => runScenario(host, s);
   window.__boardBenchAll = () => runAll(host);
-  void import("./appBench").then((m) => m.runAppBenchIfRequested(host));
+  runAppBenchIfRequested(host);
   return () => {
     if (window.__boardHost === host) {
       delete window.__boardHost;

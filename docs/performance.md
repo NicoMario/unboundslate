@@ -101,6 +101,38 @@ sequenceDiagram
 - **No silent caps.** `Index::list_all` and `list_types` have no limit; `list` pages with `offset`; the UI fetches all nodes (`api.listAllNodes`); MCP `resources/list` pages with `nextCursor`; `knowledge_graph` can be sampled to `max_nodes` best-connected nodes and then says `sampled: true` with the totals.
 - **Neural model.** ONNX Runtime gets at most half the cores (max. 4) and 512 tokens per passage; the background worker embeds 8 passages per call, so a search waits for at most one small batch.
 
+### Board rendering
+
+The canvas board was re-built as rendering engine v4 (camera outside React, spatial index, Canvas 2D scene with level of detail and per-item bitmaps, DOM only for live items; see [canvas.md § Rendering engine v4](canvas.md#rendering-engine-v4)). Before it, the board was React DOM with the camera in React state: fine for 3,000 items when panning, but 10,000 items dropped to 5–14 fps.
+
+**Method.** A seeded synthetic board (`engine/synth.ts`: 76 % paper stickies with 5–40 words, labelled shapes, frames around clusters of 30, tables, icons, ≈ 0.7 connectors per item, 20 % of them elbow) at 3,000 / 10,000 / 25,000 items. `engine/bench.ts` drives the board through real `WheelEvent`s (ctrl = pinch) and `PointerEvent`s, one per animation frame, and records the rAF frame intervals: `pan-*` = 180 frames of diagonal panning at fit / 10 / 40 / 100 % zoom, `zoom` = pinch from the whole board to ~400 % and back, `drag200` = 200 selected items dragged for 120 frames at 30 %, `idle` = the same loop without input (calibration). WebKit reports rAF timestamps in whole milliseconds, so a perfect 60 Hz run shows intervals of 16–18 ms and an idle p95 of 17–18 ms: a p95 at the idle value means no frame over budget. "Dropped" counts intervals over 25 ms. First paint = time from the board data arriving (the preview's `get_board` mock; in the app the editor's first render) to the first drawn frame.
+
+- **Playwright WebKit**, headed, 1440 × 900, device scale 2: `node engine-bench.mjs <label> 3000,10000,25000 headed` (scratchpad script; `DPR=2`) against `preview.html?screen=canvas&bigboard=N&mix=1`.
+- **Real app window (WKWebView)**: a debug build (`npx tauri build --debug --no-bundle`), a vault from `node scripts/bench/gen_board.ts <vault> <N> <config-dir>`, then `UNBOUNDSLATE_CONFIG_DIR=<config-dir> UNBOUNDSLATE_BENCH=<results.json> <debug binary>`. The app opens the board, sizes the window to 1440 × 900 (board area 1440 × 724, DPR 2), runs the same scenarios and writes the JSON. Release builds ignore the variable.
+
+Mean / p95 frame interval in ms (dropped frames in brackets). Idle p95 (calibration): 18 ms in every run.
+
+| Scenario | 3k before | 3k now | 10k before | **10k now** | 25k before | **25k now** |
+| --- | --- | --- | --- | --- | --- | --- |
+| *Real app window (WKWebView)* | | | | | | |
+| Pan, whole board (2–4 %) | 16.7 / 18 (0) | 16.7 / 18 (0) | 35.6 / 72 (143) | **16.7 / 18 (1)** | did not finish ¹ | **16.8 / 17 (1)** |
+| Pan at 10 % | 16.7 / 18 (0) | 16.7 / 18 (0) | 16.8 / 20 (4) | **16.7 / 17 (0)** | — | **16.7 / 17 (0)** |
+| Pan at 40 % | 16.7 / 19 (0) | 16.7 / 18 (0) | 16.7 / 18 (1) | **16.7 / 17 (0)** | — | **16.7 / 18 (0)** |
+| Pan at 100 % | 16.7 / 18 (0) | 16.7 / 18 (0) | 16.7 / 18 (0) | **16.7 / 18 (0)** | — | **16.7 / 18 (0)** |
+| Pinch zoom sweep | 24.3 / 34 (70) | 16.7 / 17 (0) | 69 / 105 (72), max 1.1 s | **16.8 / 18 (1)** | — | **16.8 / 18 (2)** |
+| Drag 200 items | 16.7 / 18 (1) | 16.7 / 18 (0) | 22.5 / 26 (8) | **16.7 / 18 (0)** | — | **16.7 / 18 (0)** |
+| First paint after the data | — ² | 38 ms | — ² | **83 ms** | — | **280 ms** |
+| *Playwright WebKit, headed, DPR 2* | | | | | | |
+| Pan, whole board | 16.7 / 18 (0) | 16.7 / 18 (0) | 118 / 216 (166) | **16.7 / 18 (1)** | 191 / 337 (178) | **16.8 / 17 (1)** |
+| Pan at 10 / 40 / 100 % | 16.7 / 18 (0) | 16.7 / 17–18 (0) | 155–173 / 217–220 (≥ 167) | **16.7 / 18 (0)** | 157–170 / 218–220 (≥ 171) | **16.7 / 18 (0)** |
+| Pinch zoom sweep | 31.3 / 47 (70) | 16.8 / 18 (1) | 164 / 216 (123) | **16.7 / 17–23 (1–3) ³** | 257 / 322 (126) | **16.8 / 18 (1)** |
+| Drag 200 items | 21 / 26 (6) | 16.7 / 18 (0) | 177 / 217 (119) | **16.7 / 17–18 (0)** | 166 / 219 (118) | **16.7 / 18 (1)** |
+| First paint after the data | 166 ms | 70 ms | 301 ms | **155 ms** | 624 ms | **525 ms** |
+
+¹ The 25,000-item board did not finish the benchmark in the old renderer within 15 minutes. ² The old build had no first-paint mark in the app. ³ Four runs of the zoom sweep at 10k: p95 23, 18, 17, 17 ms (one to three intervals over 25 ms each, during the first raster of a dense area).
+
+Budgets: 10k pan and zoom p95 ≤ 16.7 ms (60 fps) — **met** (p95 equals the idle calibration of the harness, 17–18 ms, in the app and in Playwright); 25k p95 ≤ 25 ms — **met** (17–18 ms); first paint of 10k ≤ 1 s — **met** (83 ms in the app, 155 ms in Playwright); 200-item drag ≥ 50 fps — **met** (60 fps, no dropped frame in the app). The DOM under the board went from 9,000–78,000 elements to 15.
+
 ### How to run the benchmark
 
 ```bash
@@ -115,6 +147,7 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 
 ## Watch out for
 
+- **Board rendering numbers need a visible window.** WebKit stops animation frames for a covered or hidden window, so the in-app benchmark keeps its debug window on top; Playwright runs headed (headless WebKit gives optimistic numbers: the old renderer's 10k pan at 100 % looked fine headless and ran at 5 fps headed). The debug app is unoptimised Rust but the same WebKit, so its frame numbers apply to release builds.
 - **Index format 4.** An index of another version is deleted and rebuilt on the next start (a cold scan: 37 s at 25k).
 - **Multi-process writes (data safety).** Writer and readers wait up to 60 s for another process's lock (busy timeout); top-level writes start with `BEGIN IMMEDIATE`. The vault's write lock only orders writes; reads go to the read pool and never take it.
 - **mtime + size fast path.** A tool that changes a file's content but keeps its size and modification time (e.g. `rsync -t` of a same-size edit) is not seen by the warm start; the watcher, saves and "Rescan" still catch it.
@@ -130,6 +163,7 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 
 ## Sources
 
+- Board rendering: the sources of [canvas.md § Rendering engine v4](canvas.md#rendering-engine-v4) and [research/canvas-rendering.md](research/canvas-rendering.md) (benchmark method).
 - SQLite documentation: Write-Ahead Logging (concurrent readers, checkpoints), https://www.sqlite.org/wal.html; PRAGMA reference (`page_size`, `cache_size`, `mmap_size`, `wal_autocheckpoint`, `shrink_memory`), https://www.sqlite.org/pragma.html; FTS5 (rank configuration, `optimize`, BM25, auxiliary functions), https://www.sqlite.org/fts5.html.
 - rusqlite documentation (progress handler, scalar functions, prepared-statement cache), https://docs.rs/rusqlite/0.37.0/rusqlite/.
 - Tauri v2 documentation, calling Rust from the frontend (async commands run off the main thread), https://v2.tauri.app/develop/calling-rust/.

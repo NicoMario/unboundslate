@@ -16,11 +16,14 @@ fn target() -> Option<String> {
 }
 
 /// The results path when a benchmark run was requested. Sizes the window to
-/// 1440 × 900 points so runs are comparable.
+/// 1440 × 900 points so runs are comparable, and keeps it in front: WebKit
+/// stops animation frames for a covered window, which would stall the run.
 #[tauri::command]
 pub fn bench_config(window: WebviewWindow) -> Option<String> {
     let path = target()?;
     let _ = window.set_size(LogicalSize::new(1440.0, 900.0));
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
     Some(path)
 }
 

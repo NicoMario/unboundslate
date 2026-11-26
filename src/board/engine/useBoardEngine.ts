@@ -26,6 +26,8 @@ export interface Engine {
 }
 
 export function useBoardEngine(doc: CanvasDoc, live: Map<string, NodeSummary>, vaultPath: string): Engine {
+  // First-paint measurement: the board data is here when the editor first renders (the preview marks it earlier, at the mock).
+  if (window.__boardArrived === undefined) window.__boardArrived = performance.now();
   const camera = useMemo(() => new Camera(), []);
   const scene = useMemo(() => new Scene(), []);
   const stash = useMemo(() => new Stash(), []);

@@ -134,7 +134,9 @@ flowchart LR
 | Area | Status | Notes |
 | --- | --- | --- |
 | Cold start < 800 ms, note switch < 30 ms, RAM < 250 MB | ◐ | Not measured |
-| 60 FPS with 3 000+ canvas elements | ✅ | Panning measured in WebKit |
+| 60 FPS with 3 000+ canvas elements | ✅ | Rendering engine v4: 10,000 items pan, pinch zoom and 200-item drag at 60 fps (p95 17–18 ms) in the real app window (WKWebView, DPR 2) and Playwright WebKit; 25,000 items p95 17–18 ms; first frame of 10k 83 ms (docs/performance.md § Board rendering) |
+| Canvas motion: eased zoom, drag inertia, native pinch, zoom 2 %–800 % | ✅ | `flyTo` ease-out 200 ms for buttons, keys, fit, selection, frames; hand / Space fling with friction; ctrl-wheel and WebKit gesture events (engine/camera.ts, input.ts) |
+| Canvas accessibility of canvas-drawn items (screen reader list, Tab between items) | ✗ | Items drawn on the scene canvas are invisible to VoiceOver; planned as an off-screen list of visible items |
 | 25 000+ file vaults | ◐ | Not measured |
 | Apple Silicon build, Keychain, global shortcut | ✅ | |
 | Trackpad gestures | ✅ | Pinch and two-finger pan on the canvas |

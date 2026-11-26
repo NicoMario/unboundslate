@@ -180,7 +180,7 @@ The JSON Canvas `subpath` field of file nodes is now typed (`#Heading`, `#^block
 
 ### Performance
 
-The board renders only what is in view (plus a margin), connectors are recomputed only when the board, the selection or the zoom changes, and below 35 % zoom with more than 400 visible nodes the nodes are drawn as plain blocks. Measured in the WebKit preview with a synthetic board of 3 000 nodes and 2 950 connectors (`preview.html?screen=canvas&bigboard=3000`): panning averages 17.3 ms per frame with 1 972 nodes visible at 10 % zoom and 16.7 ms at 400 %, i.e. about 60 FPS.
+Superseded by the rendering engine v4 (below, and [performance.md § Board rendering](performance.md#board-rendering)); the numbers here are history. The board rendered only what is in view (plus a margin), connectors are recomputed only when the board, the selection or the zoom changes, and below 35 % zoom with more than 400 visible nodes the nodes are drawn as plain blocks. Measured in the WebKit preview with a synthetic board of 3 000 nodes and 2 950 connectors (`preview.html?screen=canvas&bigboard=3000`): panning averages 17.3 ms per frame with 1 972 nodes visible at 10 % zoom and 16.7 ms at 400 %, i.e. about 60 FPS.
 
 After Phase 6d (minimap, rotation, reaction badges and comment pins in place), the same measurement gives 17.1–17.8 ms per frame (p95 21–23 ms) with 1 904 nodes visible at 10 % zoom and 16.7 ms (p95 19 ms) at 400 %: still about 60 FPS. The minimap redraws its canvas only when items change; panning moves just the viewport outline.
 
@@ -517,3 +517,86 @@ sequenceDiagram
 - Methods behind the templates: Lean Canvas (Ash Maurya), https://leanstack.com/lean-canvas ; Business Model Canvas and Value Proposition Canvas (Strategyzer), https://www.strategyzer.com/library/the-business-model-canvas and https://www.strategyzer.com/library/the-value-proposition-canvas ; Crazy 8s (Google Design Sprint kit), https://designsprintkit.withgoogle.com/methodology/phase3-sketch/crazy-8s ; Pre-mortem (Gary Klein, HBR 2007), https://hbr.org/2007/09/performing-a-project-premortem ; BPMN 2.0 shapes (OMG), https://www.omg.org/spec/BPMN/2.0/ ; Now/Next/Later roadmaps (ProdPad), https://www.prodpad.com/blog/invented-now-next-later-roadmap/
 - MCP prompts and resources: https://modelcontextprotocol.io/specification/2025-06-18/server/prompts
 - The pages above were not re-read in this session; they are the standard references for these methods. No YouTube videos were used.
+
+## Rendering engine v4
+
+### Before
+
+`BoardEditor.tsx` drew the board as React DOM in world coordinates: one `div` per visible item (`BoardNode`), one SVG layer with **every** connector, and the camera as React state (`useState<View>`). Every wheel event, pan step and drag step re-rendered the whole 2,000-line editor, filtered all items for the viewport (`doc.nodes.filter`) and mounted or unmounted DOM at the viewport edges. A drag wrote a new `nodes` array per pointer move; undo serialised the whole board (`JSON.stringify`) per change; hit testing went through the DOM (`elementFromPoint`, `data-id`). That held for 3,000 items when panning, but not at 10,000: see the table below. JavaScript itself was not the bottleneck (a few ms per frame); WebKit lost the frames styling, laying out and painting 20,000–78,000 elements on every camera change.
+
+### Now
+
+The board is a **hybrid renderer**, the architecture recommended in [research/canvas-rendering.md](research/canvas-rendering.md): a Canvas 2D scene for every item, DOM only for what has to be live HTML, the camera outside React, and a spatial index for every "what is where" question.
+
+```mermaid
+flowchart TB
+    subgraph Input["Input (engine/input.ts, BoardEditor pointer handlers)"]
+        wheel["wheel: pan · ctrl/⌘ = pinch zoom"] & gest["WebKit gesturestart/change/end"] & ptr["pointer: hit test via the index"]
+    end
+    Input --> cam["Camera (engine/camera.ts)<br/>ref, not React · flyTo ease-out · fling with friction · 2 %–800 %"]
+    cam -->|"one rAF per frame"| frame["frame listeners"]
+    doc["React document (CanvasDoc)"] -->|"sync by object identity"| scene["Scene (engine/scene.ts)<br/>hash-grid index · paint order · connector geometry"]
+    stash["Stash: items of a drag / resize / rotation"] -->|"patch"| scene
+    frame --> canvas["Scene canvas (engine/renderer.ts)<br/>grid · frames · connectors · items · overlay pass"]
+    frame --> dom["DOM layer (engine/ActiveLayer.tsx)<br/>one transform · editing · Markdown · live cards · handles · pins"]
+    frame --> mini["minimap outline · style bar · zoom %"]
+    scene --> canvas & dom
+    canvas --> lod{"on-screen size"}
+    lod -->|"< 14 px"| blocks["flat blocks, batched by colour"]
+    lod -->|"14–32 px"| greek["greeked text bars"]
+    lod -->|"≥ 32 px"| bmp["per-item bitmap (LRU, 160 MB)"]
+    cam -->|"140 ms after the last change"| settled["React: settled view"]
+```
+
+- **Camera out of React.** Input handlers only change the camera (`engine/camera.ts`). One `requestAnimationFrame` callback hands the view to every listener: the scene canvas redraws, the DOM layer gets one `transform` write, the minimap moves its outline, the style bar follows its selection, the zoom percentage updates. React hears about the camera only 140 ms after it came to rest (`settled`), for code that needs the zoom in render (facilitation's world marks, content's previews).
+- **Spatial index** (`engine/spatial.ts`): a uniform hash grid with 512-unit cells (the AFFiNE approach; RBush was not needed). The scene compares items by object identity (the editor never mutates an item), so only changed items move in the index. Culling, hit testing (rotation-aware; lines by their stroke; connectors by the distance to the sampled curve; frames only when nothing else is hit, as before), marquee selection, snapping candidates (once per drag) and connector magnets query it instead of scanning the board.
+- **Scene canvas** (`engine/renderer.ts`, `engine/paint.ts`): the canvas twin of `BoardNode`, with the same tokens, paddings and text layout. Level of detail goes by the item's on-screen size (its smaller side): below 14 px a flat block (stickies keep their paper colour; one path per colour), 14–32 px greeked text bars, from 32 px full detail, with 15 % hysteresis so items do not flicker at a boundary. Full detail comes from a **bitmap per item**: rasterised at the exact zoom when the camera rests or pans (blitted 1:1 on whole device pixels, as sharp as DOM text), at √2 zoom steps while zooming, never more than 5 ms of rasterising per moving frame. Bitmaps live in an LRU cache with a 160 MB budget and are dropped while the window is hidden (WKWebView kills pages that hog memory); a moved item keeps its bitmap, so drags never re-rasterise. Connectors are drawn from cached `Path2D`s; below 12 % zoom as one batched stroke of straight segments.
+- **Overlay pass:** selection outlines, hover, group outlines, alignment guides, marquee, connector and line previews, magnets and the ink stroke in progress are drawn after the items in the same frame, so a selection never invalidates a bitmap.
+- **DOM layer** (`engine/ActiveLayer.tsx`): only the item being edited, Markdown text, live cards, file and link cards at least 36 px on screen (at most 120, nearest to the centre first), selection handles, reaction badges, comment pins and the connector label editor. It re-renders when the viewport leaves the area it was rendered for (half a viewport of margin), when the zoom changes by 25 % or when a drag moves something it shows. Handles and pins keep their screen size through a CSS variable (`--inv-k`) set per frame. Facilitation's world marks render here too.
+- **One text layout** (`engine/text.ts`, `stickyLayout` in `stage.ts`): stickies wrap with the same function on the canvas, in the DOM (which now renders the computed lines) and in `fitText`, so a sticky looks the same in both and never overflows (the old DOM wrapping disagreed with `fitText`, which also measured before Geist had loaded, and cut text off). Canvas text has no `font-feature-settings`, but WebKit honours the descriptor on an `@font-face` rule: "Geist Canvas" is Geist with the app's `ss01` and tabular figures. Bitmaps are rasterised on a canvas inside the document, because WebKit smooths text on a detached canvas like subpixel text (measured: 24 % more ink than the DOM; 0.2 % on an attached canvas).
+- **Motion:** zoom buttons, + / −, 0 (fit), ⇧2 (zoom to selection), the frame list, comment focus and template inserts ease out over 200 ms (`flyTo`, zoom interpolated geometrically). A released hand or Space drag keeps sliding with friction `v · 0.92^(dt / 16.7 ms)` (frame-rate independent; trackpad scrolling gets no JS inertia, macOS sends its own momentum). Trackpad pinch works through ctrl + wheel and WebKit's `gesturestart/change/end` (`k = k₀ · scale` at the fingers; ctrl-wheel ignored while a gesture runs). Zoom range 2 %–800 % (was 10 %–400 %). The dot grid is drawn on the canvas: 40-unit dots fade out as they get denser than 28 px and 5× coarser dots take over, so the grid never becomes noise.
+- **One write per gesture:** a drag, resize, rotation or line-end drag moves items in the *stash* (scene and DOM layer show them there); the document and undo get one commit on release. Undo keeps the documents themselves (structural sharing) instead of JSON copies: O(change) instead of O(board) per step, and an undo restores the same objects, so caches stay valid.
+- **Benchmark:** `preview.html?screen=canvas&bigboard=N&mix=1` with `window.__boardBench(scenario)` (`engine/bench.ts`), also in the real app window (`UNBOUNDSLATE_BENCH`); see [performance.md](performance.md#board-rendering). Measured results (10,000 items, real app window, p95 frame interval): pan 17–18 ms (before 18–72 ms), pinch zoom 18 ms (before 105 ms), 200-item drag 60 fps (before 26 ms p95); first frame 83 ms after the data arrives (Playwright: 155 ms, before 301 ms).
+
+### Collaboration-ready data model
+
+Nothing for multi-user editing ships, and the file format did not change. Per-item `version` and fractional `index` fields would be kept by the Rust model (`#[serde(flatten)] extra` in `core/canvas.rs`) and ignored by other JSON Canvas readers, but they would change every saved item on every edit (noise in Git and sync diffs, more conflicts in the per-item 3-way merge) without a consumer today; the renderer does not need them, its caches key on object identity. The plan for when a sync engine lands:
+
+```mermaid
+flowchart LR
+    subgraph Item["item (JSON Canvas node + optional fields)"]
+        id["id"] --- v["version: n (+1 per change)"] --- z["index: fractional key, e.g. 'a0V'"] --- t["deleted: true (tombstone)"]
+    end
+    local["local edit"] -->|"diff {id, before, after}"| undo["undo stack (local origin only)"]
+    local --> crdt["shared doc: one map per item"]
+    remote["remote change"] --> crdt
+    crdt -->|"changed ids"| sc["Scene.sync / patch"]
+    sc --> render["renderer (unchanged)"]
+```
+
+- **Item versions** (Excalidraw `version` / `versionNonce`): a counter per item makes "did this item change" cheap across processes and decides concurrent edits per item (higher version wins, ties by nonce).
+- **Fractional z index** (tldraw, BlockSuite): reordering one item writes one key between its neighbours instead of reordering the array (today the array order is the z order).
+- **Tombstones:** a deleted item stays as `{id, deleted: true}` until every peer has seen it, so a late edit does not bring it back.
+- **Undo as diffs**, restricted to local origins (`Y.UndoManager`, Loro undo); the reference history is already O(change).
+- **Yjs vs. Automerge vs. own:** Yjs is the most used and fastest for maps of items, with an undo manager and awareness for cursors; Automerge keeps the full history and has a Rust core that would fit `src-tauri`; Loro has movable lists and fractional order built in. An own last-writer-wins per item (version + nonce, as Excalidraw does) is enough for whiteboards and keeps `.canvas.json` the source of truth, also for agents over MCP. Recommendation: own per-item LWW in Rust first, a CRDT only if text inside an item has to merge character by character.
+
+### Watch out for
+
+- **Two renderers to keep in sync.** A new item type or style needs `BoardNode` (editing, DOM layer) *and* `engine/paint.ts` (canvas). Stickies share one layout function; other types share tokens and paddings but are drawn twice. Compare with the screenshot script (dark, light; 100 / 40 / 10 %).
+- **DOM above canvas.** Live DOM items (Markdown text, live cards) sit above all canvas items, even when a sticky is above them in z order. Beyond 120 of them, or below 36 px, they show a summary face on the canvas.
+- **Accessibility.** Canvas items are invisible to VoiceOver. The board keeps its label and keyboard shortcuts, but an off-screen list of the visible items (and Tab between them) is not built yet.
+- **Connector arrowheads now show** (the default `toEnd: "arrow"` of JSON Canvas). The old SVG markers never matched their colour ids, so the board showed no arrowheads, only exports did.
+- **Greeked placeholders** can show for a frame or two when zooming fast into a dense area (rasterising is capped at 5 ms per moving frame).
+- **The settled `view`** that React code sees lags behind the camera while it moves; code that needs the live camera reads `viewRef.current` / `cam.view` or registers `cam.onFrame`. Content's action preview ghosts follow the camera only after it rests.
+- **WKWebView stops animation frames for a covered window**, so the in-app benchmark keeps its window on top (debug builds only, when `UNBOUNDSLATE_BENCH` is set).
+
+### Sources
+
+- Our research: [research/canvas-rendering.md](research/canvas-rendering.md) (architecture, migration steps, budgets), [research/tldraw.md](research/tldraw.md), [research/excalidraw.md](research/excalidraw.md), [research/affine-edgeless.md](research/affine-edgeless.md), [research/apple-freeform.md](research/apple-freeform.md). No code was copied; tldraw (non-free license) was studied only.
+- Excalidraw (MIT), https://github.com/excalidraw/excalidraw: `packages/excalidraw/renderer/staticScene.ts` (static vs. interactive canvas), `packages/element/src/renderElement.ts` (per-element canvas cache by zoom), `packages/excalidraw/components/App.tsx` and `App.wheel.ts` (wheel and Safari gestures), `packages/excalidraw/data/reconcile.ts` (version / versionNonce).
+- AFFiNE / BlockSuite (MIT parts), https://github.com/toeverything/AFFiNE: `blocksuite/framework/std/src/gfx/grid.ts` (hash-grid index), `layer.ts`, `viewport.ts`, `viewport-element.ts` (WebKit notes: no `will-change`, translate-only path, DPR caps).
+- tldraw (studied, not copied), https://github.com/tldraw/tldraw: `packages/editor/src/lib/hooks/useGestureEvents.ts`, `useShapeCulling.tsx`, camera and `PerformanceManager`.
+- RBush (considered, not used), https://github.com/mourner/rbush.
+- MDN: GestureEvent, https://developer.mozilla.org/en-US/docs/Web/API/GestureEvent ; WheelEvent.deltaMode, https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent/deltaMode ; `@font-face` `font-feature-settings`, https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-feature-settings ; `imageSmoothingQuality`, https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingQuality .
+- Yjs, https://github.com/yjs/yjs ; Automerge, https://automerge.org ; Loro, https://loro.dev ; fractional indexing (David Greenspan), https://observablehq.com/@dgreensp/implementing-fractional-indexing .
+- These pages were not re-read in this session; they are the references the research teardowns cite. No studies or videos were used. All numbers are our own measurements.

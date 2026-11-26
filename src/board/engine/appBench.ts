@@ -17,8 +17,19 @@ export const benchEnabled = () => import.meta.env.DEV || !!requested;
 export async function startAppBench(): Promise<void> {
   if (!inTauri) return;
   requested = await invoke<string | null>("bench_config").catch(() => null);
+  if (!requested) return;
   // In memory only: the stored last screen stays as it was.
-  if (requested) useSlate.setState({ screen: "canvas" });
+  useSlate.setState({ screen: "canvas" });
+  // Diagnostics when the run never starts (no board, a script error).
+  const errors: string[] = [];
+  window.addEventListener("error", (e) => errors.push(String(e.message)));
+  window.addEventListener("unhandledrejection", (e) => errors.push(String((e as PromiseRejectionEvent).reason)));
+  setTimeout(() => {
+    if (ran) return;
+    const st = useSlate.getState() as unknown as Record<string, unknown>;
+    const text = JSON.stringify({ error: "the benchmark did not start within 120 s", errors, screen: st.screen, onboarding: !!st.onboarding });
+    void invoke("bench_write", { text }).catch(() => {});
+  }, 120_000);
 }
 
 /** Called when a board editor registers its benchmark host. */

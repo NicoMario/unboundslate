@@ -1019,6 +1019,9 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // --- editor --- ⌘W closes the note tab (app_editor.rs)
+        .menu(editor::app_menu)
+        .on_menu_event(editor::on_menu_event)
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
             // onboarding over an empty placeholder; the demo is only written on request.

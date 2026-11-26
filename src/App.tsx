@@ -55,7 +55,12 @@ export default function App() {
       const warn = conflictToast(r);
       if (warn) useSlate.getState().notify(warn, "error");
     };
-    const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule), onGitSyncStatus(onGitSync)]);
+    const unlisten = Promise.all([
+      onVaultEvent(onEvent),
+      onMcpStatus(schedule),
+      onGitSyncStatus(onGitSync),
+      import("./editor/tabs").then((m) => m.onCloseTabMenu()), // --- editor --- ⌘W closes a note tab
+    ]);
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
       if (s.onboarding) return; // --- onboarding --- no shell shortcuts until a vault is open

@@ -91,3 +91,83 @@ pub fn daily_of(state: State<'_, SlateState>, path: String) -> CmdResult<Option<
         None => Ok(None),
     }
 }
+
+// ---------------------------------------------------------------------------
+// ⌘W closes the active note tab (Knowledge tabs). Tauri's default macOS menu
+// binds ⌘W to "Close Window", which the page never sees; this menu is the
+// default one with that item replaced by "Close Tab", which asks the page
+// (the page closes the window itself when there is no tab to close).
+
+const CLOSE_TAB: &str = "us-close-tab";
+
+pub fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    let pkg = app.package_info();
+    let about = AboutMetadata { name: Some(pkg.name.clone()), version: Some(pkg.version.to_string()), ..Default::default() };
+    let close_tab = MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?;
+    Menu::with_items(
+        app,
+        &[
+            #[cfg(target_os = "macos")]
+            &Submenu::with_items(
+                app,
+                pkg.name.clone(),
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, None, Some(about))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::services(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, None)?,
+                    &PredefinedMenuItem::hide_others(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(app, "File", true, &[&close_tab])?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, None)?,
+                    &PredefinedMenuItem::redo(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, None)?,
+                    &PredefinedMenuItem::copy(app, None)?,
+                    &PredefinedMenuItem::paste(app, None)?,
+                    &PredefinedMenuItem::select_all(app, None)?,
+                ],
+            )?,
+            #[cfg(target_os = "macos")]
+            &Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                "Window",
+                true,
+                &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?],
+            )?,
+            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?,
+        ],
+    )
+}
+
+pub fn on_menu_event<R: tauri::Runtime>(app: &AppHandle<R>, event: tauri::menu::MenuEvent) {
+    use tauri::Manager;
+    if event.id() != CLOSE_TAB {
+        return;
+    }
+    let focused = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false));
+    match focused {
+        // The main window decides: a note tab, or the window.
+        Some(w) if w.label() == "main" => {
+            let _ = app.emit_to("main", "close-tab", ());
+        }
+        // Other windows (quick capture) close as before.
+        Some(w) => {
+            let _ = w.close();
+        }
+        None => {}
+    }
+}

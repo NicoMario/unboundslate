@@ -353,3 +353,12 @@ body.is-resizing-image {
   content: " …";
   color: var(--color-dim);
 }
+
+/* --- editor --- Tabs: a text row, the active tab underlined with a hairline. */
+.tab-row .tab {
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+}
+.tab-row .tab.is-active {
+  border-bottom-color: var(--color-bone);
+}

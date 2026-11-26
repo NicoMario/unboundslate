@@ -552,9 +552,9 @@ export const api = {
   openDemoVault: () => invoke<AppInfo>("open_demo_vault"),
   rescan: () => invoke("rescan_vault"),
   listNodes: (filter?: NodeFilter) => invoke<NodeSummary[]>("list_nodes", { filter }),
-  // --- performance --- every matching node, fetched in pages of 5,000
+  // --- performance --- every matching node (pages of 100,000: one sorted query per page)
   listAllNodes: async (filter?: NodeFilter) => {
-    const page = 5000;
+    const page = 100000;
     const all: NodeSummary[] = [];
     for (let offset = 0; ; offset += page) {
       const rows = await invoke<NodeSummary[]>("list_nodes", { filter: { ...filter, limit: page, offset } });

@@ -208,11 +208,11 @@ for _ in range(5):
 out["overview"] = stats(lat)
 seen, offset, t = 0, 0, time.perf_counter()
 while True:
-    _, b = req(f"/api/nodes?limit=5000&offset={offset}")
+    _, b = req(f"/api/nodes?limit=100000&offset={offset}")
     n = json.loads(b)["count"]
     seen += n
-    offset += 5000
-    if n < 5000:
+    offset += 100000
+    if n < 100000:
         break
 out["list_all_nodes"] = {"ms": round((time.perf_counter() - t) * 1000), "nodes": seen, "expected": total_nodes}
 
@@ -252,6 +252,9 @@ time.sleep(0.5)
 p, ready_ms, t0, _ = start()
 indexed_ms, during, _, ix = wait_indexed(t0, probe=False)
 out["warm_start"] = {"api_ready_ms": round(ready_ms), "scan_done_ms": round(indexed_ms), "scan": ix}
+time.sleep(3)
+out["rss_idle_mb"] = rss_mb(p.pid)
+out["footprint_idle_mb"] = footprint_mb(p.pid)
 # The same latencies once more in the state an app is in most of the time: started warm.
 lat = []
 for i in ids:
@@ -265,9 +268,8 @@ for mode in ["fulltext", "semantic", "hybrid"]:
             ms, _ = req("/api/search?" + urllib.parse.urlencode({"q": q, "mode": mode, "limit": 20}))
             lat.append(ms)
     out["warm_search_" + mode] = stats(lat)
-time.sleep(3)
-out["rss_idle_mb"] = rss_mb(p.pid)
-out["footprint_idle_mb"] = footprint_mb(p.pid)
+out["rss_after_warm_queries_mb"] = rss_mb(p.pid)
+out["footprint_after_warm_queries_mb"] = footprint_mb(p.pid)
 stop(p)
 
 # 4. correctness counts computed in-process

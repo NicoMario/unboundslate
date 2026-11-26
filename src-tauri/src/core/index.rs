@@ -319,6 +319,8 @@ const BATCH_TIME: Duration = Duration::from_millis(250);
 /// Wall-clock budget of one search query (a pathological query is stopped).
 const QUERY_BUDGET: Duration = Duration::from_millis(1500);
 const READERS: usize = 4;
+/// The in-memory passage signatures are released after this long without a semantic search.
+const VECTOR_IDLE: Duration = Duration::from_secs(600);
 
 struct Reader {
     conn: Mutex<Connection>,
@@ -366,7 +368,11 @@ pub struct Index {
     next_reader: AtomicUsize,
     embedder: RwLock<Arc<dyn Embedder>>,
     deferred: Mutex<Option<Deferred>>,
-    vectors: Mutex<Option<VecCache>>,
+    vectors: Arc<Mutex<Option<VecCache>>>,
+    /// Seconds (since `epoch()`) of the last semantic search; the signatures
+    /// are dropped after [`VECTOR_IDLE`] without one (memory of an idle app).
+    vectors_used: Arc<AtomicU64>,
+    vectors_reaper: std::sync::Once,
     /// A chunk write happened while the vector cache was not loaded: drop
     /// the cache at the next commit so it is reloaded with that write.
     vec_stale: AtomicBool,
@@ -713,7 +719,9 @@ impl Index {
             next_reader: AtomicUsize::new(0),
             embedder: RwLock::new(Arc::new(HashingEmbedder)),
             deferred: Mutex::new(None),
-            vectors: Mutex::new(None),
+            vectors: Arc::new(Mutex::new(None)),
+            vectors_used: Arc::new(AtomicU64::new(0)),
+            vectors_reaper: std::sync::Once::new(),
             vec_stale: AtomicBool::new(false),
             progress: ScanProgress::default(),
         })
@@ -1921,6 +1929,17 @@ impl Index {
 
     /// Load the passage signatures of the current model (first semantic query).
     fn ensure_vectors(&self, model: &str) -> CoreResult<()> {
+        self.vectors_used.store(epoch().elapsed().as_secs(), Ordering::Relaxed);
+        self.vectors_reaper.call_once(|| {
+            let (cache, used) = (Arc::downgrade(&self.vectors), self.vectors_used.clone());
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(30));
+                let Some(cache) = cache.upgrade() else { break };
+                if epoch().elapsed().as_secs().saturating_sub(used.load(Ordering::Relaxed)) > VECTOR_IDLE.as_secs() {
+                    *cache.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                }
+            });
+        });
         // Lock order everywhere: database connection first, then the cache.
         let conn = self.read();
         let mut cache = self.vectors.lock().unwrap_or_else(|p| p.into_inner());

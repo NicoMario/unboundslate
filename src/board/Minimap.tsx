@@ -6,7 +6,8 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPE } from "react";
 import type { CanvasNode } from "../lib/api";
 import { cssColor, useTheme } from "../lib/theme";
-import { bounds, colorOf, nodeBox, type Box, type Point } from "./model";
+import { paperOf } from "./stage"; // --- stage v4 ---
+import { bounds, nodeBox, type Box, type Point } from "./model";
 import type { Camera } from "./engine/camera";
 
 const W = 208;
@@ -52,7 +53,7 @@ export const Minimap = memo(function Minimap({ nodes, camera, onNavigate }: Prop
     const py = (y: number) => oy + (y - box.y) * k;
     // Frames as outlines, items as blocks in their colour.
     g.lineWidth = 1;
-    const [wire, steel, wireDim] = [cssColor("wire") || "#3A414C", cssColor("steel") || "#8A919C", cssColor("wire-dim") || "#5E6570"];
+    const [wire, wireDim] = [cssColor("wire") || "#3A414C", cssColor("wire-dim") || "#5E6570"];
     for (const n of nodes) {
       const b = nodeBox(n);
       if (n.type === "group") {
@@ -63,8 +64,8 @@ export const Minimap = memo(function Minimap({ nodes, camera, onNavigate }: Prop
     for (const n of nodes) {
       if (n.type === "group" || n.type === "line" || n.type === "ink") continue;
       const b = nodeBox(n);
-      g.fillStyle = n.type === "sticky" ? colorOf(n.color) ?? steel : wireDim;
-      g.globalAlpha = n.type === "sticky" ? 0.55 : 0.7;
+      g.fillStyle = n.type === "sticky" ? paperOf(n.color) : wireDim; // --- stage v4 ---
+      g.globalAlpha = n.type === "sticky" ? 0.9 : 0.7;
       g.fillRect(px(b.x), py(b.y), Math.max(1, b.width * k), Math.max(1, b.height * k));
     }
     g.globalAlpha = 1;

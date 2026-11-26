@@ -104,7 +104,8 @@ export function stickyLayout(n: { width: number; height: number; text?: string; 
   const footer = !!(n.author || n.tags?.length || n.votes || voting);
   const innerW = n.width - pad * 2;
   const areaH = n.height - pad * 2 - (footer ? 20 : 0);
-  const size = n.style?.fontSize ?? fitText(text, innerW, areaH, Math.round(Math.min(n.width, n.height) / 7.5));
+  // --- stage v4 --- calmer type: at most 1/9 of the note
+  const size = n.style?.fontSize ?? fitText(text, innerW, areaH, Math.round(Math.min(n.width, n.height) / 9));
   const weight = n.style?.bold ? 500 : 400;
   return { pad, footer, innerW, areaH, size, weight, lines: text ? wrapLines(text, size, innerW, weight) : [] };
 }

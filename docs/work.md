@@ -55,7 +55,7 @@ Durations come from `duration_minutes` (8 h = one calendar day, at least one day
 | View | What it does |
 | --- | --- |
 | **Outline** | The hierarchy per client with progress (done / total leaves). ↑↓ move, ← collapse or jump to the parent, → expand, ⏎ open the document, double-click opens. Collapsed state is remembered. |
-| **Board** | Columns by status (editable), priority band, client, assignee, tag or any frontmatter key, with drag and drop; swimlanes by client or parent; WIP limits: click a status column's count to set its limit; over the limit the count turns Amber. Trello-style cards with cover, tags, checklist progress, PR state, due date, story points and assignee ([work-automation.md](work-automation.md)). |
+| **Board** | Board v4 (see [Board v4](#board-v4) below): columns by status (editable), priority band, client, assignee, tag or any frontmatter key at a fixed width; card tiles with cover, tags, checklist, PR, due, points and assignee ([work-automation.md](work-automation.md)); drag and drop with manual order; quick capture per column; keyboard model; filter bar with saved views; swimlanes; cycles. |
 | **Gantt** | Bars are planned work from the schedule; the tick on each row is the due date. Critical bars have an Amber outline, late bars are Amber, blocker lines are arrows (Amber along the critical path). Parents without their own estimate show a summary bar over their children. Drag a bar to move its start, drag its right edge to change the estimate. Days / Weeks zoom, weekends shaded, today in Signal. |
 | **Table** | Sortable columns (task, state, start, due, slack, priority), filters (text, state, overdue, critical, blocked, no dates) and saved views. |
 | **Matrix** | Cross-client priority matrix: urgency (deadline component of the score) against importance (60 % manual priority + 40 % client tier), quadrants Do now / Plan / Fit in / Later. Overlapping labels are hidden until hover. |
@@ -127,7 +127,7 @@ When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in 
 
 - **Calendar days, not working days.** The scheduler ignores weekends, holidays and people's capacity; 8 h of estimate is one day. Two tasks on the same day for the same person are not levelled.
 - **The critical path is relative to the whole plan in scope.** With one client in scope it is that client's plan; across all clients it is the longest chain overall.
-- **WIP limits and saved table views are stored per machine** (localStorage), not in the vault.
+- **Saved table views and the board's column configuration are stored per machine** (localStorage). The board's density, collapsed columns, colours, WIP limits, lanes, capture target and saved board views are stored in the vault ([Board v4](#board-v4)).
 - **GitHub sync needs network access and runs only while the app is open.** There are no webhooks (the app is local and not reachable from GitHub). Rate limits: 5 000 requests per hour per token; each sync costs one request per 100 changed issues plus one per pushed change. Assignee changes from the vault are not pushed yet. Linked pull-request status, issue comments and creating issues from local tasks are described in [work-automation.md](work-automation.md). A task linked by hand (only `github_issue_url`) is not pushed until it has been pulled once.
 - **The ⌥Space shortcut** can be taken by another app (Spotlight alternatives, input-source switching). Registration failures are logged and ⌘K → `quick capture` still works. The window hides when it loses focus.
 - **Quick capture is English-only** and rule-based; it does not call a language model.
@@ -142,4 +142,144 @@ When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in 
 - GitHub fine-grained personal access tokens: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
 - Tauri v2 global shortcut plugin and multi-window configuration: https://v2.tauri.app/plugin/global-shortcut/, https://v2.tauri.app/reference/config/#windowconfig
 - `keyring` crate (macOS Keychain backend): https://docs.rs/keyring
+- No YouTube videos were used.
+
+---
+
+# Board v4
+
+The user found the board cramped and not intuitive enough. The target was Linear's speed and keyboard-first calm with Trello's card joy, inside design v3. The research behind it is in [research/linear.md](research/linear.md), [research/trello.md](research/trello.md) and [research/jira.md](research/jira.md); their gap lists named the code problems fixed here.
+
+## Before
+
+- Columns were grid cells of `minmax(176px, 1fr)`: on a laptop they shrank to 176 px, and cards were full-width rows separated by `border-t` hairlines. There was no figure and ground between the page, a column and a card, which is most of why it felt cramped.
+- Drag and drop used native HTML5 drag: the OS ghost image, no slot, no reorder inside a column (there was no order field), unreliable auto-scroll in the WebView.
+- Every drop and edit awaited the Rust write and then ran `refresh()`, which reloads every list of the app (info, clients, priorities, time blocks, all nodes, work items).
+- New cards came only from ⌥Space or ⌘K; there was no composer in a column and no keyboard model on the board (the Outline had arrows).
+- Filters existed in the Table only; WIP limits and lanes were per machine (localStorage); lanes were client or parent.
+
+## Now
+
+```mermaid
+flowchart LR
+    subgraph ui["Board v4 (src/work)"]
+        board["Board.tsx<br/>columns · lanes · keyboard · pickers"]
+        card["BoardCard.tsx<br/>tile · hover actions"]
+        drag["useBoardDrag.ts<br/>pointer drag · slot · FLIP · edge scroll"]
+        comp["BoardComposer.tsx<br/>+ Add card · paste"]
+        filt["BoardFilterBar.tsx<br/>filter · saved views"]
+        model["boardModel.ts · rank.ts · cycles.ts<br/>pure, unit-tested"]
+        store["workStore.ts<br/>optimistic overlay"]
+        prefs["boardPrefs.ts"]
+    end
+    subgraph rust["Rust core"]
+        wb["core/work_board.rs<br/>work-board.json · views/*.json"]
+        upsert["upsert_task · update_fields<br/>(format-preserving frontmatter)"]
+        cb["set_checkbox · checklist_edit"]
+        wi["work_items"]
+    end
+    board --> card & comp & filt
+    card --> drag
+    board --> model
+    board -- "commit(changes)" --> store
+    store -- "background write" --> upsert & cb
+    store -- "reconcile: work_items only" --> wi
+    prefs <--> wb
+```
+
+**Layout.** Columns are 300 px wide (280 px when compact) at every window width and scroll sideways. Three levels of figure and ground: the page (Void), a column (Carbon), a card (Graphite: white on paper in light mode) with a 1 px hairline and 2 px corners, 8–10 px apart. A card shows tags as colour squares, the title at 15 px (14 px compact) and one telemetry row: key (GitHub issue number, or the type of a non-task), the due date as coloured text (Alert red overdue, Amber due within a day, Verified done), checklist n/m, PR state, points and assignee initials. Hovering or focusing a card shows complete, open and more. A column header shows its name, count, WIP limit and points; `⋯` sets a colour mark and the WIP limit and collapses it (also `z`). Over its WIP limit the whole column takes an Amber tint. A collapsed column is a 44 px strip with its count and vertical name and still takes drops. Density (comfortable / compact) is a toggle (`⇧D`).
+
+**Drag and drop.** Pointer events, not HTML5 drag:
+
+```mermaid
+sequenceDiagram
+    participant U as Pointer
+    participant D as useBoardDrag
+    participant B as Board
+    participant S as workStore
+    participant R as Rust
+    U->>D: down + 4 px
+    D->>B: lift: the card leaves the list, a ghost follows tilted 2.5° with a contact shadow
+    U->>D: move
+    D->>B: cell + index from layout offsets: a slot of the card's height opens, neighbours slide (FLIP, 160 ms)
+    D->>D: near an edge: auto-scroll, faster closer to it
+    U->>D: up (Esc cancels: the card flies back)
+    D->>B: onDrop(cell, index)
+    B->>S: commit(change): overlay in the same frame (0–1 ms)
+    B-->>U: the card animates from the release point into its slot
+    S->>R: upsert_task / update_fields in the background
+    R-->>S: ok: read work_items once · error: roll back + message
+```
+
+**Order.** A card's place in a column is `rank:` in its frontmatter, a fractional index ([`src/work/rank.ts`](../src/work/rank.ts)): a drop writes a key strictly between its new neighbours, so no other card is renumbered. Keys use `0-9A-Za-z`, always start with a letter (YAML never reads them as numbers) and grow by about one character per five inserts at the same spot. Cards never placed sort by priority: they have a *virtual* key from their score and id in the same key space, so a card can land between two unplaced cards and still only its own file changes. A reorder in a column changes exactly one frontmatter line in one file; a move to another column changes the column's value (for status the `status:` line) and the rank only when the card's current key does not already sort into the drop position. The `core::work_board` tests hold this to one changed line.
+
+**Optimistic store.** [`workStore.ts`](../src/work/workStore.ts) keeps pending changes as an overlay over the work items. The board renders the overlay in the same frame, the Rust write runs behind it, and when no write is in flight it reads `work_items` once (not the whole app). A failed write undoes what was already written, drops the overlay and shows the error. Every board action records one Undo entry, also when it changed several cards.
+
+**Quick capture.** Every column (and lane) ends in “+ Add card”; `c` or `n` opens it in the focused card's column, so a new card in the right column needs one key press before typing. ⏎ creates the card and keeps the composer open; Esc closes it. The line uses the ⌥Space grammar (`core/capture.rs`: dates, durations, `@client`, `#tag`, `!priority`) plus `@person` for a known assignee and `^date` (`^fri`, `^tomorrow`, `^12-24`, `^2026-12-01`) for the due date. The card inherits the column's and lane's values (status, priority band, client, assignee, tag or field, and the cycle while the cycle filter is on) and lands at the bottom. Pasting several lines offers one card per line (bullets and checkboxes are stripped). **New cards** in the toolbar switches the target to `- [ ]` lines in an inbox note (default `Inbox.md`, created when missing) with Dataview fields (`[due:: 2026-12-01]`, `[assignee:: dana]`), so they become checkbox tasks.
+
+**Checkbox tasks.** `- [ ]` lines in notes are work items when the vault's conventions turn on `checkbox_tasks` ([conventions.md](conventions.md)). On the board they are cards with the key “Note”. Complete (Space, the tick, or a drop on Done) changes exactly one byte of that line; text, dates and other columns stay in the note, and the board says so instead of writing. Due dates are read from Obsidian Tasks (`📅 2026-12-01`, parsed for compatibility only and never rendered), Dataview (`[due:: …]`, `due:: …`), `(due: …)` and `fällig: 1.12.2026`.
+
+**Filter bar.** `f` or `/` focuses it: text (every word must match the title, client, project, assignee or a tag), assignee, tag, client, due (overdue, within a day, this week, none) and “Only mine” (`q`; “me” is the display name of this Mac, or `me` in `.unboundslate/work-board.json`). Non-matching cards dim (default) or hide. `x` in the empty field clears all facets. **Save view** writes the filter, grouping and lanes to `.unboundslate/views/<name>.json`; **Views** applies one.
+
+**Swimlanes** by client, assignee, epic (parent) or priority band, each collapsible with its count. Dropping into another lane changes that value (not for epics: the parent relation stays).
+
+**Cycles.** A cycle is a note in `cycles/` named by its start date (`cycles/2026-11-23.md`) and lasts 14 days; a task belongs to it through `cycle: 2026-11-23`. The toolbar shows the current cycle with done/total and filters to it; `y` adds or removes the focused or selected cards. When open cards still sit in an ended cycle, **Roll over n** shows the change as a dry run (each file and its `cycle:` line before and after) and applies it as one Undo step.
+
+**Settings in the vault.** Density, collapsed columns and lanes, column colours, WIP limits, lanes and the capture target are in `.unboundslate/work-board.json`, saved views in `.unboundslate/views/`. Both are kept out of `.unboundslate/.gitignore` (which ignores derived data), so they travel with the vault.
+
+### Every board action and its shortcut
+
+Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plus words filters, ⏎ runs the first.
+
+| Action | Keys |
+| --- | --- |
+| Focus next / previous card (into the next lane at the end of a cell) | `j` `↓` / `k` `↑` |
+| Focus the column on the left / right | `←` / `→` |
+| Open card | `⏎`, double-click, open icon |
+| Edit the title in place (⏎ saves, Esc cancels) | `e`, `F2` |
+| Complete or reopen | `Space`, tick icon |
+| Select card / extend the selection / select all visible | `x`, ⇧-click / `⇧J` `⇧K` / `⌘A` |
+| Set status, assignee, priority, label (toggle), due date on the selection | `s`, `a`, `p`, `l`, `d` (in-place picker; typed values allowed) |
+| Move to the previous / next column | `,` / `.` |
+| New card in this column | `c`, `n`, “+ Add card” |
+| Add to or remove from the current cycle | `y` |
+| Filter / only mine / clear the filter | `f` `/` / `q` / `x` in the empty filter field |
+| Collapse or expand the focused card's column | `z` |
+| Toggle compact density | `⇧D` |
+| Clear the selection, close a picker or the composer, cancel a drag | `Esc` |
+| Undo the last board change (one step per bulk action) | `⌘Z` |
+| Drag a card (reorder or move; Esc cancels) | pointer |
+
+### Measured (browser preview, headless WebKit, `?board=rich`)
+
+| Criterion | Result |
+| --- | --- |
+| Key presses before typing a new card in the right column | 1 (`c` in the focused column) |
+| Drop: optimistic state update (`performance.now()` around the store update) | 0–1 ms over 18 drops |
+| Drop: pointer-up to the next animation frame | 11–30 ms over 18 drops (headless, no GPU; median 14 ms) |
+| One frontmatter line per reorder drop, no other file touched | `core::work_board` tests |
+| Checkbox toggle: one byte in one line, 0 bytes elsewhere | `core::work_board` and `core::work` tests |
+| Column width at 1024 / 1440 / 1920 px | 300 px comfortable, 280 px compact at all three |
+
+## Watch out for
+
+- **One rank for all groupings.** It orders cards within any cell, so changing the column grouping keeps each card's relative order. Keys grow when cards are inserted again and again at the same spot (about one character per five inserts); nothing rebalances them.
+- **Unplaced cards follow their priority.** A card you never moved sorts by its score, which changes as deadlines approach, so it can pass a card you placed by hand.
+- **The optimistic overlay covers the board only.** The Inspector, Outline and Table show the vault after the next read (milliseconds later).
+- **Checkbox tasks are tick-only on the board.** Renaming, dates, assignee and other columns are refused with a message; edit the line in the note. With checkbox capture on, new lines appear on the board only when the vault's conventions count checkboxes.
+- **Swimlanes by epic do not change parents** on a drop between lanes.
+- **Cycles** have no capacity, cooldown or burn-up; a cycle file's own frontmatter is not read (a cycle always lasts 14 days).
+- **The column configuration** (status columns and grouping) is still per machine, as before; everything else in this section is per vault.
+- **The drop timing** was measured in a headless browser without a GPU; the desktop WebView is usually faster.
+
+## Sources
+
+- Research teardowns: [research/linear.md](research/linear.md), [research/trello.md](research/trello.md), [research/jira.md](research/jira.md)
+- Linear: filters https://linear.app/docs/filters, cycles https://linear.app/docs/use-cycles, sync engine https://linear.app/now/scaling-the-linear-sync-engine, keyboard map https://www.pie-menu.com/shortcuts/linear
+- Trello keyboard shortcuts: https://support.atlassian.com/trello/docs/keyboard-shortcuts-in-trello/; drag preview and slot model: Atlassian Pragmatic drag and drop https://atlassian.design/components/pragmatic-drag-and-drop/about
+- Jira keyboard shortcuts: https://support.atlassian.com/jira-software-cloud/docs/use-keyboard-shortcuts/
+- Kanban WIP limits: https://www.atlassian.com/agile/kanban/wip-limits
+- Fractional indexing: David Greenspan, “Implementing Fractional Indexing” (2020) https://observablehq.com/@dgreensp/implementing-fractional-indexing; the algorithm as in rocicorp/fractional-indexing (CC0) https://github.com/rocicorp/fractional-indexing
+- FLIP animations: Paul Lewis, “FLIP Your Animations” https://aerotwist.com/blog/flip-your-animations/
+- Obsidian Tasks emoji format: https://publish.obsidian.md/tasks/Reference/Task+Formats/Tasks+Emoji+Format; Dataview inline fields: https://blacksmithgu.github.io/obsidian-dataview/annotation/add-metadata/
 - No YouTube videos were used.

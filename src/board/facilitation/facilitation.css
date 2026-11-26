@@ -1,0 +1,72 @@
+/* --- C1-facilitation --- tokens and motion of the facilitation layer. */
+:root {
+  /* Laser: a warm red that reads on the charcoal stage (no glow). */
+  --laser: #ff5a47;
+}
+:root[data-theme="light"] {
+  --laser: #d8321f;
+}
+
+.fac-laser,
+.fac-laser * {
+  cursor: none !important;
+}
+
+/* Floating reactions rise about a third of the screen and fade. */
+@keyframes fac-float {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34vh);
+  }
+}
+.fac-float {
+  animation: fac-float 2.1s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+/* Chrome that appears (timer strip, panels) fades in without moving the rest. */
+@keyframes fac-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fac-in {
+  animation: fac-in 180ms ease-out;
+}
+
+/* Hidden steps: covered by the empty stage itself, so nothing shows through. */
+.fac-cover {
+  background-color: var(--stage);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fac-float {
+    0% {
+      opacity: 0;
+    }
+    15% {
+      opacity: 1;
+    }
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  .fac-in {
+    animation: none;
+  }
+}

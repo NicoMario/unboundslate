@@ -74,14 +74,14 @@ flowchart LR
 | E2.2 | Stickies in colours and sizes | ✅ | |
 | E2.2 | Author shown on stickies | ✅ | Filled from the display name |
 | E2.2 | Emoji reactions, tagging | ✅ | Monochrome reactions (+1, ✓, ?, !) and sticky tags, read by agents |
-| E2.2 | Automatic clustering by colour, tag or frame | ◐ | Clusters exist in the topology for agents; no clustering action |
+| E2.2 | Automatic clustering by colour, tag or frame | ✅ | Cluster by topic on the device (local model or TF-IDF + k-means) with preview, labelled frames, one undo; MCP `cluster_board` ([canvas.md](canvas.md#templates-layout-and-ai-actions-v4)). Colour and frame clusters in the topology |
 | E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
-| E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 14 templates, tables, 194 icons, images via paste / drop / picker with OCR |
-| E2.2 | Frames as slides, outline | ✅ | |
-| E2.2 | Follow-me mode | ✗ | Needs real-time collaboration |
-| E2.2 | Timer | ✅ | |
-| E2.2 | Anonymous voting with evaluation | ◐ | Dot voting and ranking; not anonymous per person |
-| E2.2 | Private mode, revealed at once | ✅ | |
+| E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 25 templates in 7 categories with facilitation scripts, own templates in the vault, tables, 194 icons, images via paste / drop / picker with OCR |
+| E2.2 | Frames as slides, outline | ✅ | Outline with custom order, facilitator notes and hidden steps; animated camera ([canvas.md](canvas.md#facilitation-v4)) |
+| E2.2 | Follow-me mode | ✗ | Needs real-time collaboration; the `summon` / `follow` messages exist (`facilitation/session.ts`) for that layer |
+| E2.2 | Timer | ✅ | Presets and custom minutes, pause, +1/+5, amber last 30 s, synthesised end chime, optional focus sound |
+| E2.2 | Anonymous voting with evaluation | ◐ | Voting sessions with per-voter limits, anonymity, scope, results, Select top N and Markdown for agents; voters take turns on one Mac (no voting from other devices yet) |
+| E2.2 | Private mode, revealed at once | ✅ | Reveal with or without authors |
 | E2.3 | Semantic topology, Mermaid, MCP export | ✅ | Plus a Markdown description with positions, tables, process flows and branches |
 | E2.4 | Live notes and tasks on the board | ✅ | |
 | E2.4 | GitHub issues, PDF pages, web previews on the board | ◐ | Issues as task cards; PDF pages and web previews are missing |
@@ -96,6 +96,15 @@ flowchart LR
 | E3.1 | Weighted priority score, cross-client matrix | ✅ | |
 | E3.2 | Kanban: configurable columns, swimlanes, WIP limits, drag & drop | ✅ | Columns by status (editable), priority, client, assignee, tag or any field; Trello cards with cover, labels, checklist, points, PR ([work-automation.md](work-automation.md)) |
 | E3.2 | Outliner: hierarchy, progress, estimates, keyboard | ✅ | Story points with roll-up |
+| E3.2 | Board v4: fixed 300 px columns, card tiles, density, collapsible columns, colour marks, WIP tint | ✅ | [work.md § Board v4](work.md#board-v4); settings per vault in `.unboundslate/work-board.json` |
+| E3.2 | Board drag and drop with physics, manual order (`rank:`), one line per drop | ✅ | Pointer events, slot + FLIP, edge auto-scroll, Esc cancels; Rust test holds a drop to one frontmatter line |
+| E3.2 | Optimistic board writes (UI first, write behind, rollback) | ✅ | Board only; Outline, Table and Inspector still refresh after a write |
+| E3.2 | "+ Add card" per column with capture tokens, multi-line paste | ✅ | `c`/`n`; `@person`, `#tag`, `^date` on top of the ⌥Space grammar |
+| E3.2 | Keyboard-first board: focus, multi-select, bulk pickers, ⌘K actions with shortcuts | ✅ | One Undo step per bulk action |
+| E3.2 | Board filter bar and saved views in the vault | ✅ | `.unboundslate/views/*.json`; no AND/OR builder |
+| E3.2 | Swimlanes by client, assignee, epic, priority (collapsible) | ✅ | Dropping into another epic lane does not change the parent |
+| E3.2 | Checkbox tasks from notes on the board | ◐ | Tick/untick (one byte) and "+ Add card" into an inbox note; moving them to non-done columns is refused |
+| E3.2 | Cycles | ◐ | Two-week cycles as files in `cycles/`, filter, rollover as one reviewed change; no burn-up, capacity or cooldown |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
 | E3.2 | Gantt milestones | ✅ | Diamonds, part of the critical path |
 | E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups, calendar and timeline views and two-way relations; the task table itself still has fixed columns |
@@ -142,6 +151,66 @@ flowchart LR
 
 The user also named Notion and AFFiNE. Databases with typed properties, relations, rollups, formulas and table / board / gallery / list views are built ([databases.md](databases.md)). Replacing Notion still needs inline database blocks in pages, calendar and timeline views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). AFFiNE's Doc ↔ Canvas toggle is built (Canvas tab); replacing it still needs real-time collaboration (row E2.x).
 
+### Gaps found in the November 2026 research
+
+The teardowns in [research/](research/) compared each area with the tool people actually use, not only with the specification. Rows here are open until a workstream closes them; the synthesis and roadmap are in [research/strategy.md](research/strategy.md).
+
+**Whiteboard (Mural, Miro, FigJam, Freeform)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 first pass (26 Nov 2026); shapes and connectors not yet restyled |
+| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✗ | Workstream C1-engine |
+| Presentation outline with custom order, notes, hidden steps | ✅ | C1-facilitation: `outline` extension, drag to reorder, notes, hide until revealed, eased camera (≤ 540 ms), `03 / 08` progress; agents read `## Outline` |
+| Timer pause, +1/+5 min, end chime, focus sound | ✅ | C1-facilitation: WebAudio chime and focus sound (off by default), no audio files |
+| Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | C1-facilitation: all settings, live counter, results panel, Select top N, Markdown to board/clipboard, `## Voting sessions` for agents. Missing: CSV, voting from participants' own devices |
+| Laser pointer, celebration, floating reactions | ✅ | C1-facilitation: hold Q (L while presenting), paper confetti in sticky colours, reactions 1–4; reduced motion respected |
+| Summon / Follow / presenter view on a second screen | ◐ | C1-facilitation: presenter view window (notes, outline, timer, remote control), tested in the preview with two windows, not yet run in the desktop build; Summon / Follow defined as messages, need the multi-user layer |
+| Private mode reveal with or without authors | ✅ | C1-facilitation; without authors removes the names from the file |
+| Templates with facilitation guidance (duration, group size, steps), save own templates | ✅ | 25 templates, picker with categories, thumbnails from data, purpose/duration/group/steps; script stored on the board (`workshops`); save board or selection to `templates/boards/`. No how-to videos |
+| Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥G), arrange in frames (⌥F), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
+| In-app clustering, summary, board to spec/backlog | ✅ | Arrange ▾ → Cluster by topic (preview, apply, ⌘Z), Summary / Spec / Backlog / Checklist / Markdown notes (dry run, write, one Undo removes notes and sticky links); same over MCP. Summary is extractive (no LLM in the app); `summarize_board` prompt for an external agent |
+| Ghost layer: agent proposals shown in place to accept/reject | ◐ | Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
+| Mermaid paste becomes editable shapes | ✗ | Mermaid export only |
+| GIFs, link previews, PDF/PowerPoint import, embeds | ✗ | |
+| Visitor links, cursors, real-time co-editing | ✗ | Foundation planned (CRDT-ready model) |
+
+**Work (Linear, Trello, Jira, GitHub Projects)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Card tiles with clear hierarchy, fixed comfortable column width | ✗ | Rows with hairlines, columns shrink to 176 px |
+| Drag & drop with physics, reorder within a column (stored rank) | ✗ | Native HTML5 drag, no order field |
+| Optimistic updates (no full refresh after a drop) | ✗ | |
+| "+ Add card" per column, multi-line paste | ✗ | |
+| Keyboard grammar (j/k, x multi-select, s/a/p/l/d pickers, G-then-X) | ✗ | |
+| Filter bar on the board, saved views as vault files | ◐ | Filters in the Table only, views per machine |
+| Checkbox lines from notes as first-class tasks | ◐ | Extracted from meeting notes only |
+| Triage inbox and AI triage suggestions | ✗ | |
+| Cycles / sprints with rollover and capacity | ✗ | |
+| Query language over frontmatter (JQL-like) | ✗ | |
+| Time-in-status history, insights, project health updates | ✗ | |
+
+**Knowledge (Obsidian, OneNote, Notion and the challengers)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Obsidian Bases (`.base`) and Dataview/Tasks blocks run or convert | ✗ | Shown as raw text |
+| Tabs, split view, saved layouts | ✗ | |
+| Daily / periodic notes | ✗ | |
+| Hover preview, outline and outgoing-links panel | ✗ | |
+| Search operators and embeddable saved searches | ✗ | |
+| Version history with diff | ✗ | Workstream C3b |
+| Inline comments | ✗ | Workstream C3b |
+| Extension architecture with enforced permissions | ✗ | Workstream C3b (plan + first slice) |
+| Pen: pressure, lasso, ink to shape/text, replay, iPad | ✗ | |
+| Transcription of recordings, meeting notes | ✗ | |
+| Formulas with lists, `map`/`filter`, `let`; chart/form/dashboard views | ◐ | |
+| Toggle headings, tabs block, web embeds, page icon and cover | ✗ | |
+| In-app AI chat and approval screen for agent dry runs | ✗ | Agents work through MCP only |
+| Publish to the web, share links, permissions | ✗ | |
+| Mobile capture (share sheet) | ✗ | |
+
 ## Watch out for
 
 - This file is updated with every phase. A row turns ✅ only when it is built, tested and documented.
@@ -152,4 +221,4 @@ The user also named Notion and AFFiNE. Databases with typed properties, relation
 
 - The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
 - The code in this repository as of commit `32d98d3`.
-- No external studies, videos or web pages were used for this review.
+- No external studies, videos or web pages were used for the specification review. The section "Gaps found in the November 2026 research" is based on the teardowns in [research/](research/), which link every source.

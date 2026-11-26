@@ -11,7 +11,11 @@ pub mod canvas;
 pub mod canvas_md;
 // --- canvas (Mural) ---
 pub mod canvas_mural;
+// --- C1-facilitation ---
+pub mod canvas_facilitation;
 pub mod board_export;
+// --- content --- templates, layout and AI board actions
+pub mod board_ai;
 pub mod capture;
 pub mod database;
 pub mod demo;
@@ -64,6 +68,8 @@ pub mod gcal;
 // --- agent tooling ---
 pub mod excalidraw;
 pub mod review;
+// --- C2-work ---
+pub mod work_board;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

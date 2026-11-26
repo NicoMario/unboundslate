@@ -18,16 +18,24 @@
 // what agents read; the right column shows it live.
 import { Dock } from "./Dock"; // --- stage v4 ---
 import { useStage } from "./stage"; // --- stage v4 ---
+import { useBoardFacilitation } from "./facilitation/useBoardFacilitation"; // --- facilitation ---
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, inTauri, type BoardDoc, type CanvasDoc, type CanvasEdge, type CanvasNode, type Dash, type NodeSummary, type Side } from "../lib/api";
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry } from "../components/ui";
-import { DRAG_MIME, IconPalette, ShapePalette, TemplatePalette } from "./Library";
+import { DRAG_MIME, IconPalette, ShapePalette } from "./Library";
 import { StyleBar } from "./StyleBar";
 import { shapeDef } from "./shapes";
-import { TEMPLATES } from "./templates";
+// --- content --- templates v2, auto-layout, AI board actions, live agent edits
+import { clearPrompt, placeTemplate, templateCanvas, type BoardTemplate, type TemplateMeta } from "./templates";
+import { TemplatePicker } from "./templates/Picker";
+import { layoutForKey } from "./layout";
+import { ActionPreview, ArrangeMenu, layout as runBoardLayout, startCluster, Trail } from "./ai/Actions";
+import { boardAi } from "./ai/api";
+import { mergeBoards, useTrail } from "./ai/live";
+import { useLiveBoard } from "./ai/useLive";
 import { CommentComposer, CommentsPanel } from "./Comments";
 import { Minimap } from "./Minimap";
 import { ShortcutHelp } from "./Shortcuts";
@@ -104,7 +112,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 ];
 type Placeable = "sticky" | "text" | "frame" | "shape" | "table" | "icon";
 const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [200, 200], text: [280, 72], frame: [560, 360], table: [480, 160], icon: [96, 112] };
-type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | null;
+type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | "arrange" | null; // --- content --- arrange
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; samples: { t: number; x: number; y: number }[] }
@@ -236,11 +244,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (o && (o.guides.xs.length || o.guides.ys.length || gd.xs.length || gd.ys.length)) o.guides = gd;
     cam.invalidate();
   };
-  const [voting, setVoting] = useState(false);
-  const [privateMode, setPrivateMode] = useState(false);
-  const [present, setPresent] = useState<number | null>(null);
-  const [timer, setTimer] = useState<{ ends: number; total: number } | null>(null);
-  const [now, setNow] = useState(Date.now());
+  // --- facilitation --- present, timer, vote and private mode live in facilitation/ (useBoardFacilitation)
   const [cardQuery, setCardQuery] = useState<string | null>(null);
   const [saving, setSaving] = useState<"saved" | "dirty" | "saving">("saved");
   const [readAs, setReadAs] = useState<"markdown" | "mermaid">("markdown");
@@ -292,7 +296,17 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const docRef = useRef(doc);
   docRef.current = doc;
   // --- engine --- always the live camera
-  const viewRef = useMemo(() => ({ get current(): View { return cam.view; } }), [cam]);
+  const viewRef = useMemo(
+    () => ({
+      get current(): View {
+        return cam.view;
+      },
+      set current(v: View) {
+        cam.set(v);
+      },
+    }),
+    [cam],
+  );
 
   const byId = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes]);
   const taken = () => new Set([...docRef.current.nodes.map((n) => n.id), ...docRef.current.edges.map((e) => e.id)]);
@@ -335,18 +349,36 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   useEffect(() => () => void flush(), [flush]);
 
-  // External change (agent, file edit, Doc → Canvas): take it when we have no unsaved edits.
-  useEffect(() => {
-    const incoming = JSON.stringify(board.canvas);
-    if (incoming === lastSaved.current) {
-      setTopology(board.topology);
-      return;
-    }
-    if (JSON.stringify(docRef.current) !== lastSaved.current) return;
-    lastSaved.current = incoming;
-    setDoc(board.canvas);
-    setTopology(board.topology);
-  }, [board]);
+  // External change (agent, file edit, Doc → Canvas).
+  // --- content --- merged into unsaved local edits (3-way per item) instead
+  // of waiting, and what changed is outlined briefly (the agent draws live).
+  const [trail, markTrail] = useTrail();
+  const takeIncoming = useCallback(
+    (b: BoardDoc) => {
+      const incoming = JSON.stringify(b.canvas);
+      if (incoming === lastSaved.current) {
+        setTopology(b.topology);
+        return;
+      }
+      const base = JSON.parse(lastSaved.current) as CanvasDoc;
+      const dirty = JSON.stringify(docRef.current) !== lastSaved.current;
+      const m = mergeBoards(base, docRef.current, b.canvas);
+      lastSaved.current = incoming;
+      setDoc(m.doc);
+      docRef.current = m.doc;
+      setTopology(b.topology);
+      markTrail(m.changed);
+      if (dirty) {
+        // Local edits still to save: save the merge soon.
+        setSaving("dirty");
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = window.setTimeout(() => void flush(), 500);
+      }
+    },
+    [flush, markTrail],
+  );
+  useEffect(() => takeIncoming(board), [board, takeIncoming]);
+  useLiveBoard(board.path, takeIncoming);
 
   const refocus = () => window.setTimeout(() => root.current?.focus({ preventScroll: true }), 0);
 
@@ -428,7 +460,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (type === "sticky") {
       base.color = stickyColor;
       if (me && me !== "Me") base.author = me;
-      if (privateMode) base.hidden = true;
+      if (fac.privateMode) base.hidden = true; // --- facilitation ---
     }
     return { ...base, ...extra };
   };
@@ -478,27 +510,32 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     addNodes([created], [{ id: newId("edge", taken()), fromNode: src.id, fromSide: side, toNode: created.id, toSide: opposite[side], style }], created.id);
   };
 
-  const insertTemplate = (id: string) => {
+  // --- content --- templates v2: place into free space, record the script,
+  // and start typing in the first prompt sticky (open → pick → type).
+  const insertTemplate = (t: BoardTemplate) => {
     setPanel(null);
-    const t = TEMPLATES.find((x) => x.id === id);
-    if (!t) return;
     const ids = taken();
-    const r = t.build(0, 0, (p) => {
-      const n = newId(p, ids);
+    const p = placeTemplate(docRef.current, t, centre(), (prefix) => {
+      const n = newId(prefix, ids);
       ids.add(n);
       return n;
     });
-    const b = bounds(r.nodes)!;
-    // Into free space: right of what is on the board, else the view centre.
-    const all = bounds(docRef.current.nodes);
-    const c = centre();
-    const dx = all ? snap(all.x + all.width + 160 - b.x) : snap(c.x - b.x - b.width / 2);
-    const dy = all ? snap(all.y - b.y) : snap(c.y - b.y - b.height / 2);
-    const nodes = r.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy }));
-    addNodes(nodes, r.edges);
-    flyTo(fitView(bounds(nodes), size.w, size.h, 64, 1));
-    refocus();
+    commit(p.doc);
+    setSel(new Set(p.first ? [p.first] : []));
+    setEdgeSel(null);
+    flyTo(fitView(p.bounds, size.w, size.h, 64, 1));
+    if (p.first) setEditing(p.first);
+    else refocus();
   };
+  const saveTemplate = async (meta: TemplateMeta, selection: boolean) => {
+    try {
+      const path = await boardAi.saveTemplate({ ...meta }, templateCanvas(docRef.current, selection ? sel : null, meta));
+      notify(`Saved as a template: ${path}`);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const actionCtx = { path: board.path, doc, sel, commit: (next: CanvasDoc) => commit(next), flush };
 
   const placeImage = useCallback(
     async (rel: string, at?: Point) => {
@@ -669,11 +706,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (h.id) {
       const id = h.id;
       const n = byId.get(id);
-      if (voting && n?.type === "sticky") {
-        const votes = Math.max(0, (n.votes ?? 0) + (e.altKey ? -1 : 1));
-        commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...x, votes: votes || undefined } : x)) });
-        return;
-      }
+      if (fac.onItemPointer(n, e)) return; // --- facilitation --- a click votes during a voting session
       // A click selects the whole group; a second click on a member of the selected group picks that member.
       const gid = groupOf(n);
       const whole = gid ? expandGroups(doc.nodes, [id]) : null;
@@ -691,7 +724,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       const moving = new Set([...next].filter((m) => !byId.get(m)?.locked));
       for (const m of [...moving]) if (byId.get(m)?.type === "group") for (const c of frameMembers(doc.nodes, m)) if (!byId.get(c)?.locked) moving.add(c);
       // ⌥-drag moves a copy (with the connectors among the copies).
-      if (e.altKey && !voting && moving.size) {
+      if (e.altKey && !fac.voteLive && moving.size) {
         const d = duplicate(doc, moving, 0, 0);
         const origCopy = new Map<string, Point>();
         for (const n of d.doc.nodes.slice(doc.nodes.length)) origCopy.set(n.id, { x: n.x, y: n.y });
@@ -939,7 +972,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (!n) return;
     const key = n.type === "group" ? "label" : "text";
     if ((n[key] ?? "") === text) return;
-    commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...x, [key]: text || undefined } : x)) });
+    // --- content --- a prompt sticky someone wrote on is a normal sticky
+    commit({ ...doc, nodes: doc.nodes.map((x) => (x.id === id ? { ...clearPrompt(x, text), [key]: text || undefined } : x)) });
   };
 
   const commitCells = (id: string, cells: string[][]) => {
@@ -1141,13 +1175,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
-    if (present !== null) {
-      if (e.key === "ArrowRight" || e.key === " ") setPresent(Math.min(frames.length - 1, present + 1));
-      else if (e.key === "ArrowLeft") setPresent(Math.max(0, present - 1));
-      else if (e.key === "Escape") setPresent(null);
-      e.preventDefault();
-      return;
-    }
+    if (fac.onKey(e)) return; // --- facilitation --- present, timer, vote, laser, reactions
     if (e.key === " ") {
       space.current = true;
       e.preventDefault();
@@ -1198,6 +1226,18 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       e.preventDefault();
       const lock = !doc.nodes.find((n) => sel.has(n.id))?.locked;
       commit({ ...doc, nodes: doc.nodes.map((n) => (sel.has(n.id) ? { ...n, locked: lock || undefined } : n)) });
+      return;
+    }
+    // --- content --- ⌥G tidy, ⌥F arrange in frames, ⌥M mind map, ⌥S stack, ⌥D spread, ⌥K cluster by topic
+    const lay = layoutForKey(e);
+    if (lay) {
+      e.preventDefault();
+      if (!runBoardLayout(actionCtx, lay)) notify(lay === "tidy" || lay === "stack" || lay === "spread" ? "Select two or more items first." : "Nothing to arrange.");
+      return;
+    }
+    if (e.altKey && !mod && e.code === "KeyK") {
+      e.preventDefault();
+      void startCluster(actionCtx);
       return;
     }
     if (mod) return;
@@ -1272,25 +1312,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
   };
 
-  // Presenting zooms to one frame at a time.
-  useEffect(() => {
-    if (present === null) return;
-    const f = frames[present];
-    if (f) flyTo(fitView(f, size.w, size.h, 48, 2));
-  }, [present, frames, size.w, size.h]);
-
-  // Timer.
-  useEffect(() => {
-    if (!timer) return;
-    const t = window.setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() >= timer.ends) {
-        window.clearInterval(t);
-        notify("Time is up");
-      }
-    }, 500);
-    return () => window.clearInterval(t);
-  }, [timer, notify]);
+  // --- facilitation --- presenting (animated camera), timer, voting sessions, private mode, laser, celebrate
+  const fac = useBoardFacilitation({ doc, docRef, commit, view, viewRef, setView, size, root, me, sel, setSel, panel, setPanel, notify, refocus });
 
   // ---- derived ----------------------------------------------------------
 
@@ -1313,10 +1336,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     return out;
   }, [selNodes, doc.nodes, sel]);
   const selEdge = edgeSel ? doc.edges.find((e) => e.id === edgeSel) ?? null : null;
-  // --- engine --- O(board) summaries only when the items change, not on every render
-  const hiddenCount = useMemo(() => doc.nodes.filter((n) => n.hidden).length, [doc.nodes]);
-  const remaining = timer ? Math.max(0, Math.ceil((timer.ends - now) / 1000)) : 0;
-  const votes = useMemo(() => doc.nodes.filter((n) => (n.votes ?? 0) > 0).sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)), [doc.nodes]);
+  const votes = useMemo(() => doc.nodes.filter((n) => (n.votes ?? 0) > 0).sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)), [doc.nodes]); // --- engine --- memoised
   const g = gCursor; // --- engine --- the kind of gesture in progress (the gesture itself is in gRef)
 
   // --- engine --- what the canvas overlay pass draws from React state
@@ -1326,9 +1346,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     o.sel = sel;
     o.edgeSel = edgeSel;
     o.selGroups = selGroups;
-    o.voting = voting;
     cam.invalidate();
-  }, [eng.renderer, sel, edgeSel, selGroups, voting, cam]);
+  }, [eng.renderer, sel, edgeSel, selGroups, cam]);
 
   const moveToDoc = async () => {
     if (!single) return;
@@ -1381,7 +1400,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         return { x: m.x, y: m.y - 24, width: 0, height: 0 };
       })()
     : bounds(selNodes.map(nodeBox));
-  const showBar = tool === "select" && !editing && !g && (selEdge || selNodes.length > 0) && selBox && present === null;
+  const showBar = tool === "select" && !editing && !g && (selEdge || selNodes.length > 0) && selBox && !fac.presenting;
   // High enough to leave the rotate handle (28 px above the item) free.
   const barLift = single && !selEdge && single.type !== "group" && single.type !== "line" && single.type !== "ink" ? 88 : 56;
   const barPos = (v: View) =>
@@ -1421,25 +1440,11 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           <button aria-expanded={panel === "export"} disabled={exporting} onClick={() => setPanel(panel === "export" ? null : "export")} className={`${panel === "export" ? "text-bone" : "hover:text-bone"} disabled:opacity-40`}>
             {exporting ? "Exporting…" : "Export ▾"}
           </button>
-          {voting && (
-            <button aria-pressed onClick={() => setVoting(false)} title="Voting: click stickies to vote, ⌥-click takes a vote back. Click to stop." className="text-bone">
-              Voting
-            </button>
-          )}
-          {privateMode && (
-            <button aria-pressed onClick={() => setPrivateMode(false)} title="New stickies stay hidden until revealed. Click to stop." className="text-bone">
-              Private
-            </button>
-          )}
-          {hiddenCount > 0 && (
-            <button onClick={() => commit({ ...doc, nodes: doc.nodes.map((n) => (n.hidden ? { ...n, hidden: undefined } : n)) })} className="text-amber hover:text-bone">
-              Reveal {hiddenCount}
-            </button>
-          )}
-          {!!timer && remaining > 0 && <TimerControl remaining={remaining} running onStart={() => {}} onStop={() => setTimer(null)} />}
-          <button aria-expanded={panel === "facilitate"} onClick={() => setPanel(panel === "facilitate" ? null : "facilitate")} title="Vote, private mode, timer" className={panel === "facilitate" ? "text-bone" : "hover:text-bone"}>
-            Facilitate ▾
+          {/* --- content --- layout and synthesis */}
+          <button aria-expanded={panel === "arrange"} onClick={() => setPanel(panel === "arrange" ? null : "arrange")} title="Tidy, cluster by topic, spec, backlog, summary" className={panel === "arrange" ? "text-bone" : "hover:text-bone"}>
+            Arrange ▾
           </button>
+          {fac.cluster /* --- facilitation --- */}
           {aside && (
             <button aria-pressed={agentsOpen} onClick={toggleAgents} title="Show or hide what agents read" className={agentsOpen ? "text-bone" : "hover:text-bone"}>
               Agents view
@@ -1452,50 +1457,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           {panel === "export" && (
             <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
           )}
-          {panel === "facilitate" && (
-            <div role="menu" aria-label="Facilitate" className="absolute top-14 right-3 z-30 w-80 border border-rule bg-carbon text-[14px]" onPointerDown={(e) => e.stopPropagation()}>
-              <button
-                role="menuitem"
-                disabled={!frames.length}
-                onClick={() => {
-                  setPanel(null);
-                  setPresent(0);
-                  refocus();
-                }}
-                className="flex w-full items-baseline justify-between gap-4 border-b border-line px-4 py-2.5 text-left hover:bg-graphite disabled:opacity-40"
-              >
-                <span className="text-bone">Present</span>
-                <span className="text-[12px] text-steel">{frames.length ? `${frames.length} frames · ← →` : "needs frames"}</span>
-              </button>
-              <button role="menuitemcheckbox" aria-checked={voting} onClick={() => setVoting(!voting)} className="flex w-full items-baseline justify-between gap-4 px-4 py-2.5 text-left hover:bg-graphite">
-                <span className={voting ? "text-bone" : "text-soft"}>Vote</span>
-                <span className="text-[12px] text-steel">{voting ? "on · click stickies" : "click stickies to vote"}</span>
-              </button>
-              <button role="menuitemcheckbox" aria-checked={privateMode} onClick={() => setPrivateMode(!privateMode)} className="flex w-full items-baseline justify-between gap-4 border-t border-line px-4 py-2.5 text-left hover:bg-graphite">
-                <span className={privateMode ? "text-bone" : "text-soft"}>Private mode</span>
-                <span className="text-[12px] text-steel">{privateMode ? "on" : "stickies hidden until revealed"}</span>
-              </button>
-              <div className="flex items-baseline justify-between gap-4 border-t border-line px-4 py-2.5">
-                <span className="text-soft">Timer</span>
-                <span className="flex gap-3 font-mono text-[12px] text-steel">
-                  {[3, 5, 10, 15].map((m) => (
-                    <button
-                      key={m}
-                      role="menuitem"
-                      onClick={() => {
-                        setTimer({ ends: Date.now() + m * 60_000, total: m });
-                        setPanel(null);
-                      }}
-                      className="hover:text-bone"
-                    >
-                      {m} min
-                    </button>
-                  ))}
-                </span>
-              </div>
-            </div>
-          )}
-          {panel && panel !== "export" && panel !== "facilitate" && (
+          {/* --- content --- */}
+          {panel === "arrange" && <ArrangeMenu {...actionCtx} onClose={() => setPanel(null)} />}
+          {panel === "templates" && <TemplatePicker hasSelection={sel.size > 0} onPick={insertTemplate} onSave={saveTemplate} onClose={() => { setPanel(null); refocus(); }} />}
+          <ActionPreview {...actionCtx} view={view} onShow={(nodes) => flyTo(fitView(bounds(nodes), size.w, size.h, 96, 1))} onOpen={(path) => onOpen(path)} />
+          <Trail trail={trail} doc={doc} view={view} />
+          {panel && panel !== "export" && panel !== "facilitate" && panel !== "arrange" && panel !== "templates" && (
             <div data-overlay="" className="absolute bottom-20 left-1/2 z-30 -translate-x-1/2">
               {panel === "shapes" && (
                 <ShapePalette
@@ -1519,10 +1486,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                   }}
                 />
               )}
-              {panel === "templates" && <TemplatePalette onPick={insertTemplate} />}
             </div>
           )}
-          {present === null && (
+          {!fac.presenting && (
             <Dock
               tool={tool}
               panel={panel}
@@ -1596,7 +1562,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               editing={editing}
               editingEdge={editingEdge}
               handlesFor={single && !editing && tool === "select" && !single.locked && (!g || g.startsWith("move") || g === "resize" || g === "rotate" || g === "lineEnd") ? single.id : null}
-              voting={voting}
+              voting={false}
               threads={threads}
               activeThread={activeThread}
               commentsOpen={commentsOpen}
@@ -1614,6 +1580,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                 if (ed && label !== (ed.label ?? "")) commit({ ...d, edges: d.edges.map((x) => (x.id === id ? { ...x, label: label || undefined } : x)) });
               }}
             />
+            {fac.world /* --- facilitation --- hidden steps, vote marks */}
           </div>
           {showBar && (
             <div
@@ -1646,22 +1613,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               />
             </div>
           )}
-          {present !== null && (
-            <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-6 border border-rule bg-carbon px-5 py-2.5 text-steel">
-              <button onClick={() => setPresent(Math.max(0, present - 1))} className="hover:text-bone">
-                ←
-              </button>
-              <span className="text-bone">
-                {frames[present]?.label ?? "Frame"} <span className="font-mono text-[12px] text-steel">{present + 1} / {frames.length}</span>
-              </span>
-              <button onClick={() => setPresent(Math.min(frames.length - 1, present + 1))} className="hover:text-bone">
-                →
-              </button>
-              <button onClick={() => setPresent(null)} className="hover:text-bone">
-                Done
-              </button>
-            </div>
-          )}
+          {fac.overlay /* --- facilitation --- */}
           {cardQuery !== null && (
             <div className="absolute top-4 left-1/2 w-[420px] -translate-x-1/2 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
               <input
@@ -1686,7 +1638,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               ))}
             </div>
           )}
-          {minimap && present === null && <Minimap nodes={doc.nodes} camera={cam} onNavigate={(c) => setView((v) => ({ ...v, x: size.w / 2 - c.x * v.k, y: size.h / 2 - c.y * v.k }))} />}
+          {minimap && !fac.presenting && <Minimap nodes={doc.nodes} camera={cam} onNavigate={(c) => setView((v) => ({ ...v, x: size.w / 2 - c.x * v.k, y: size.h / 2 - c.y * v.k }))} />}
           {composer && (
             <CommentComposer
               x={Math.max(8, Math.min(size.w - 296, composer.at.x * view.k + view.x + 8))}
@@ -1734,7 +1686,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               />
             </div>
           )}
-          {present === null && (
+          {!fac.presenting && (
             <div className="absolute right-4 bottom-4 z-10 flex h-8 items-stretch border border-rule bg-carbon font-mono text-[12px] text-steel" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               <button aria-pressed={minimap} onClick={toggleMinimap} title="Minimap (M)" className={`px-2.5 font-sans text-[13px] ${minimap ? "text-bone" : "hover:text-bone"}`}>
                 Map
@@ -1871,39 +1823,4 @@ function ZoomLabel({ camera }: { camera: Camera }) {
     () => Math.round(camera.view.k * 100),
   );
   return <>{pct}%</>;
-}
-
-function TimerControl({ remaining, running, onStart, onStop }: { remaining: number; running: boolean; onStart: (minutes: number) => void; onStop: () => void }) {
-  const [open, setOpen] = useState(false);
-  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
-  const ss = String(remaining % 60).padStart(2, "0");
-  if (running)
-    return (
-      <button onClick={onStop} title="Stop the timer" className={`font-mono text-[13px] ${remaining <= 30 ? "text-amber" : "text-bone"}`}>
-        {mm}:{ss}
-      </button>
-    );
-  return (
-    <span className="relative">
-      <button onClick={() => setOpen(!open)} className="hover:text-bone">
-        Timer
-      </button>
-      {open && (
-        <span className="absolute top-7 right-0 z-10 flex gap-4 border border-rule bg-carbon px-4 py-2">
-          {[3, 5, 10, 15].map((m) => (
-            <button
-              key={m}
-              onClick={() => {
-                setOpen(false);
-                onStart(m);
-              }}
-              className="font-mono text-[12px] whitespace-nowrap hover:text-bone"
-            >
-              {m} min
-            </button>
-          ))}
-        </span>
-      )}
-    </span>
-  );
 }

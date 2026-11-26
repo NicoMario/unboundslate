@@ -14,10 +14,14 @@ import { workMock } from "./preview-work";
 import { calendarMock } from "./calendarMock";
 // --- onboarding ---
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
+import { contentMock } from "./preview-content"; // --- content ---
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
 // --- engine ---
 import { syntheticBoard } from "../board/engine/synth";
+// --- C2-work --- Board v4 settings, views, field edits; ?board=rich
+import { boardMock, enrichBoard } from "./preview-board";
+import { workshopBoard } from "./preview-workshop"; // --- C1-facilitation ---
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -166,6 +170,14 @@ mockIPC((cmd, args) => {
   // --- onboarding ---
   const ob = onboardingMock(cmd, a);
   if (ob !== undefined) return ob;
+  // --- C2-work ---
+  enrichBoard(fx);
+  const bd = boardMock(cmd, a, fx);
+  if (bd !== undefined) return bd;
+  // --- content --- board actions and the feedback wall
+  const boardOf = (path: string) => { const n = nodes().find((x) => x.path === path); return n && (fx.boards?.[n.id]?.canvas ?? fx.canvases?.[n.id]); };
+  const ct = contentMock(cmd, a, params, boardOf, (path, canvas) => { const n = nodes().find((x) => x.path === path); if (n) (fx.boards ??= {})[n.id] = { ...(fx.boards?.[n.id] ?? { path: n.path, id: n.id, topology: fx.docs[n.id].context.canvas_topology, doc: null }), canvas }; });
+  if (ct !== undefined) return ct;
   switch (cmd) {
     case "get_app_info":
       return {
@@ -246,6 +258,8 @@ mockIPC((cmd, args) => {
       const ctx = n && fx.docs[n.id]?.context;
       if (!n || n.kind !== "canvas") throw `not a canvas: ${a.reference}`;
       fx.boards ??= {};
+      // --- C1-facilitation --- ?board=workshop (or workshop-live) shows a workshop board
+      if (params.get("board")?.startsWith("workshop") && !fx.boards[n.id]) fx.boards[n.id] = workshopBoard(n.path, n.id, { live: params.get("board") === "workshop-live" });
       return fx.boards[n.id] ?? { path: n.path, id: n.id, canvas: fx.canvases?.[n.id], topology: ctx.canvas_topology, doc: null };
     }
     case "save_board": {

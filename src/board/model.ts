@@ -245,7 +245,8 @@ export function bounds(boxes: Box[]): Box | null {
 /** View that fits `b` into a viewport of `w × h` with padding. */
 export function fitView(b: Box | null, w: number, h: number, pad = 64, maxK = 1.25): View {
   if (!b) return { x: w / 2, y: h / 2, k: 1 };
-  const k = Math.max(0.1, Math.min(maxK, (w - 2 * pad) / Math.max(1, b.width), (h - 2 * pad) / Math.max(1, b.height)));
+  // --- engine --- down to 2 % (engine/camera.ts K_MIN): a 25,000-item board fits
+  const k = Math.max(0.02, Math.min(maxK, (w - 2 * pad) / Math.max(1, b.width), (h - 2 * pad) / Math.max(1, b.height)));
   return { k, x: w / 2 - (b.x + b.width / 2) * k, y: h / 2 - (b.y + b.height / 2) * k };
 }
 
@@ -253,7 +254,7 @@ export const toWorld = (v: View, sx: number, sy: number): Point => ({ x: (sx - v
 
 /** Zoom by `factor` keeping the screen point (sx, sy) fixed. */
 export function zoomAt(v: View, sx: number, sy: number, factor: number): View {
-  const k = Math.min(4, Math.max(0.1, v.k * factor));
+  const k = Math.min(8, Math.max(0.02, v.k * factor)); // --- engine --- zoom range 2 %–800 %
   return { k, x: sx - ((sx - v.x) * k) / v.k, y: sy - ((sy - v.y) * k) / v.k };
 }
 
@@ -330,29 +331,35 @@ export function frameOrder(nodes: CanvasNode[]): CanvasNode[] {
 
 // ---------------------------------------------------------------------------
 
-/** Snapshot history for undo / redo (the canvas keeps its own). */
+/**
+ * Undo / redo history (the canvas keeps its own). --- engine --- it keeps the
+ * documents themselves, not JSON copies: the editor never mutates a
+ * document or an item, so consecutive states share every unchanged item
+ * (structural sharing). A step costs one array of references instead of a
+ * serialisation of the whole board (O(change), not O(board)), and an undo
+ * restores the exact objects, so the renderer's caches stay valid.
+ */
 export class History {
-  private past: string[] = [];
-  private future: string[] = [];
+  private past: CanvasDoc[] = [];
+  private future: CanvasDoc[] = [];
   constructor(private limit = 100) {}
   push(doc: CanvasDoc) {
-    const s = JSON.stringify(doc);
-    if (this.past[this.past.length - 1] === s) return;
-    this.past.push(s);
+    if (this.past[this.past.length - 1] === doc) return;
+    this.past.push(doc);
     if (this.past.length > this.limit) this.past.shift();
     this.future = [];
   }
   undo(current: CanvasDoc): CanvasDoc | null {
     const prev = this.past.pop();
     if (!prev) return null;
-    this.future.push(JSON.stringify(current));
-    return JSON.parse(prev);
+    this.future.push(current);
+    return prev;
   }
   redo(current: CanvasDoc): CanvasDoc | null {
     const next = this.future.pop();
     if (!next) return null;
-    this.past.push(JSON.stringify(current));
-    return JSON.parse(next);
+    this.past.push(current);
+    return next;
   }
   get canUndo() {
     return this.past.length > 0;

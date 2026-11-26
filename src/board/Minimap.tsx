@@ -1,19 +1,20 @@
 // Minimap: the whole board in a small canvas with the viewport on top.
 // Click or drag to move the view there. The board is redrawn only when its
 // items change; panning moves the viewport outline only, so it stays fast
-// with thousands of items.
+// with thousands of items. --- engine --- the outline follows the camera
+// directly (one style write per frame), without re-rendering React.
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPE } from "react";
 import type { CanvasNode } from "../lib/api";
 import { cssColor, useTheme } from "../lib/theme";
-import { bounds, colorOf, nodeBox, type Box, type Point, type View } from "./model";
+import { bounds, colorOf, nodeBox, type Box, type Point } from "./model";
+import type { Camera } from "./engine/camera";
 
 const W = 208;
 const H = 136;
 
 interface Props {
   nodes: CanvasNode[];
-  view: View;
-  size: { w: number; h: number };
+  camera: Camera;
   /** Centre the view on a world point. */
   onNavigate: (p: Point) => void;
 }
@@ -28,11 +29,11 @@ export function minimapFrame(content: Box | null, viewport: Box): { box: Box; k:
   return { box, k, ox: (W - box.width * k) / 2, oy: (H - box.height * k) / 2 };
 }
 
-export const Minimap = memo(function Minimap({ nodes, view, size, onNavigate }: Props) {
+export const Minimap = memo(function Minimap({ nodes, camera, onNavigate }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const outline = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const content = useMemo(() => bounds(nodes.map(nodeBox)), [nodes]);
-  const viewport: Box = { x: -view.x / view.k, y: -view.y / view.k, width: size.w / view.k, height: size.h / view.k };
   // The mapping follows the content only (not the viewport), so panning never redraws the board.
   const frame = useMemo(() => minimapFrame(content, { x: 0, y: 0, width: 1000, height: 700 }), [content]);
 
@@ -70,15 +71,26 @@ export const Minimap = memo(function Minimap({ nodes, view, size, onNavigate }: 
   }, [nodes, frame, theme]);
 
   const { box, k, ox, oy } = frame;
-  const vx = ox + (viewport.x - box.x) * k;
-  const vy = oy + (viewport.y - box.y) * k;
-  const vw = viewport.width * k;
-  const vh = viewport.height * k;
-  // Clip the outline to the minimap.
-  const cx = Math.max(0, vx);
-  const cy = Math.max(0, vy);
-  const cw = Math.max(4, Math.min(W, vx + vw) - cx);
-  const ch = Math.max(4, Math.min(H, vy + vh) - cy);
+  // The viewport outline, clipped to the minimap, moved on every camera frame.
+  useEffect(() => {
+    const place = () => {
+      const el = outline.current;
+      if (!el) return;
+      const v = camera.view;
+      const vx = ox + (-v.x / v.k - box.x) * k;
+      const vy = oy + (-v.y / v.k - box.y) * k;
+      const vw = (camera.w / v.k) * k;
+      const vh = (camera.h / v.k) * k;
+      const cx = Math.max(0, vx);
+      const cy = Math.max(0, vy);
+      el.style.left = `${cx}px`;
+      el.style.top = `${cy}px`;
+      el.style.width = `${Math.max(4, Math.min(W, vx + vw) - cx)}px`;
+      el.style.height = `${Math.max(4, Math.min(H, vy + vh) - cy)}px`;
+    };
+    place();
+    return camera.onFrame(place);
+  }, [camera, box, k, ox, oy]);
 
   const go = (e: RPE<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -109,7 +121,7 @@ export const Minimap = memo(function Minimap({ nodes, view, size, onNavigate }: 
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <canvas ref={canvas} style={{ width: W, height: H }} className="block" />
-      <div className="pointer-events-none absolute border border-signal" style={{ left: cx, top: cy, width: cw, height: ch }} />
+      <div ref={outline} className="pointer-events-none absolute border border-signal" />
     </div>
   );
 });

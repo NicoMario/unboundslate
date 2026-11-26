@@ -18,13 +18,12 @@
 // what agents read; the right column shows it live.
 import { Dock } from "./Dock"; // --- stage v4 ---
 import { useStage } from "./stage"; // --- stage v4 ---
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, inTauri, type BoardDoc, type CanvasDoc, type CanvasEdge, type CanvasNode, type Dash, type NodeSummary, type Side } from "../lib/api";
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry } from "../components/ui";
-import { BoardNode, dashArray } from "./BoardNode";
 import { DRAG_MIME, IconPalette, ShapePalette, TemplatePalette } from "./Library";
 import { StyleBar } from "./StyleBar";
 import { shapeDef } from "./shapes";
@@ -35,13 +34,19 @@ import { ShortcutHelp } from "./Shortcuts";
 import { exportBoard, type ExportFormat } from "./exporter";
 import { installBench } from "./engine/bench"; // --- engine ---
 import { benchEnabled } from "./engine/appBench"; // --- engine ---
+// --- engine --- rendering engine v4: camera outside React, scene canvas, DOM only for live items
+import { useBoardEngine } from "./engine/useBoardEngine";
+import { ActiveLayer } from "./engine/ActiveLayer";
+import { attachCameraInput } from "./engine/input";
+import { releaseVelocity, zoomAround, type Camera } from "./engine/camera";
+import { dashPattern } from "./engine/paint";
+import type { Scene } from "./engine/scene";
 import {
   addReply,
   addThread,
   alignNodes,
   angleTo,
   centerOf,
-  corners,
   deleteThread,
   distributeNodes,
   dropOrphanComments,
@@ -49,12 +54,8 @@ import {
   getComments,
   groupNodes,
   groupOf,
-  reactionsOf,
-  REACTIONS,
   regroup,
   resizeRotated,
-  rotatePoint,
-  rotationOf,
   setResolved,
   toggleReaction,
   ungroupNodes,
@@ -62,12 +63,10 @@ import {
 } from "./mural";
 import {
   PRESETS,
-  SIDES,
   alignGuides,
   anchor,
   besideSlot,
   bounds,
-  colorOf,
   contains,
   duplicate,
   edgePath,
@@ -85,11 +84,11 @@ import {
   snap,
   toWorld,
   visibleRect,
-  zoomAt,
   type Box,
   type Point,
   type View,
 } from "./model";
+import { useSyncExternalStore } from "react"; // --- engine ---
 
 type Tool = "select" | "hand" | "sticky" | "text" | "frame" | "shape" | "line" | "pen" | "table" | "icon" | "comment";
 const TOOLS: { id: Tool; label: string; key: string }[] = [
@@ -108,8 +107,8 @@ const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [
 type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | null;
 
 type Gesture =
-  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
-  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean; dup?: boolean; refine?: string; sel0?: string[] }
+  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; samples: { t: number; x: number; y: number }[] }
+  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean; dup?: boolean; refine?: string; sel0?: string[]; base?: Map<string, CanvasNode>; cands?: Box[] }
   | { kind: "resize"; id: string; start: Point; x: number; y: number; w: number; h: number; before: CanvasDoc }
   | { kind: "rotate"; id: string; c: Point; before: CanvasDoc }
   | { kind: "box"; start: Point; now: Point; add: boolean }
@@ -129,10 +128,11 @@ interface Props {
 
 const GUIDE_TOL = 6;
 
-/** Snap `p` to the nearest side anchor of an item it is over (magnetic ends). */
-function magnet(nodes: CanvasNode[], p: Point, skip: string | null, k: number): { p: Point; node: CanvasNode | null; side: Side | null } {
+/** Snap `p` to the nearest side anchor of an item it is over (magnetic ends). --- engine --- candidates from the spatial index */
+function magnet(scene: Scene, p: Point, skip: string | null, k: number): { p: Point; node: CanvasNode | null; side: Side | null } {
   const m = 24 / k;
-  const hit = nodes
+  const hit = scene
+    .query({ x: p.x - m, y: p.y - m, width: 2 * m, height: 2 * m })
     .filter((n) => n.id !== skip && n.type !== "group" && n.type !== "line" && n.type !== "ink" && p.x >= n.x - m && p.x <= n.x + n.width + m && p.y >= n.y - m && p.y <= n.y + n.height + m)
     .sort((a, b) => a.width * a.height - b.width * b.height)[0];
   if (!hit) return { p, node: null, side: null };
@@ -200,7 +200,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const vaultPath = useSlate((s) => s.info?.vault_path ?? "");
   const [doc, setDoc] = useState<CanvasDoc>(board.canvas);
   const [topology, setTopology] = useState(board.topology);
-  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  // --- engine --- the camera lives outside React (engine/camera.ts): input moves it and one
+  // animation frame draws the scene; `view` is where it last came to rest (React state).
+  const eng = useBoardEngine(doc, live, vaultPath);
+  const cam: Camera = eng.camera;
+  const view = eng.settled;
+  /** Jump the camera (no animation). */
+  const setView = useCallback((v: View | ((v: View) => View)) => cam.set(typeof v === "function" ? v(cam.target) : v), [cam]);
+  /** Ease the camera there (~200 ms, ease-out). */
+  const flyTo = useCallback((v: View | ((v: View) => View)) => cam.flyTo(typeof v === "function" ? v(cam.target) : v), [cam]);
   const [size, setSize] = useState({ w: 1000, h: 700 });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [edgeSel, setEdgeSel] = useState<string | null>(null);
@@ -215,8 +223,19 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const toggleStage = useStage((s) => s.toggle);
   const [pen, setPen] = useState<{ color: string; width: number; dash: Dash }>({ color: "", width: 2, dash: "solid" });
   const [panel, setPanel] = useState<Panel>(null);
-  const [gesture, setGesture] = useState<Gesture | null>(null);
-  const [guides, setGuides] = useState<{ xs: number[]; ys: number[] }>({ xs: [], ys: [] });
+  // --- engine --- the gesture in progress lives in a ref; React only hears what changes the cursor
+  const gRef = useRef<Gesture | null>(null);
+  const [gCursor, setGCursor] = useState<string | null>(null);
+  const setGesture = (g: Gesture | null) => {
+    gRef.current = g;
+    setGCursor(g ? `${g.kind}${g.kind === "move" && g.moved ? (g.dup ? ":copy" : ":move") : ""}` : null);
+  };
+  const overlay = () => eng.renderer?.overlay;
+  const setGuides = (gd: { xs: number[]; ys: number[] }) => {
+    const o = overlay();
+    if (o && (o.guides.xs.length || o.guides.ys.length || gd.xs.length || gd.ys.length)) o.guides = gd;
+    cam.invalidate();
+  };
   const [voting, setVoting] = useState(false);
   const [privateMode, setPrivateMode] = useState(false);
   const [present, setPresent] = useState<number | null>(null);
@@ -272,8 +291,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const pointer = useRef<Point | null>(null);
   const docRef = useRef(doc);
   docRef.current = doc;
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  // --- engine --- always the live camera
+  const viewRef = useMemo(() => ({ get current(): View { return cam.view; } }), [cam]);
 
   const byId = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes]);
   const taken = () => new Set([...docRef.current.nodes.map((n) => n.id), ...docRef.current.edges.map((e) => e.id)]);
@@ -345,7 +364,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const el = root.current;
     if (!el) return;
     requestAnimationFrame(() => setTimeout(() => (window.__boardFirstPaint ??= performance.now()), 0));
-    return installBench({ el, view: () => viewRef.current, setView: (v) => setView(v), doc: () => docRef.current, select: (ids) => setSel(new Set(ids)) });
+    return installBench({ el, view: () => cam.view, setView: (v) => cam.set(v), doc: () => docRef.current, select: (ids) => setSel(new Set(ids)) });
   }, []);
 
   // The canvas takes the keyboard when it opens, so V S T L ... work at once.
@@ -360,9 +379,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (!el) return;
     const ro = new ResizeObserver(() => {
       setSize({ w: el.clientWidth, h: el.clientHeight });
+      cam.setSize(el.clientWidth, el.clientHeight); // --- engine ---
       if (!fitted.current && el.clientWidth > 0) {
         fitted.current = true;
-        setView(fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
+        cam.set(fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
       }
     });
     ro.observe(el);
@@ -377,25 +397,18 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const s = screen(e);
     return toWorld(viewRef.current, s.x, s.y);
   };
-  const fit = (nodes: CanvasNode[] = doc.nodes) => setView(fitView(bounds(nodes), size.w, size.h));
+  const fit = (nodes: CanvasNode[] = doc.nodes) => flyTo(fitView(bounds(nodes), size.w, size.h));
   const centre = () => toWorld(viewRef.current, size.w / 2, size.h / 2);
   const pasteAt = () => pointer.current ?? centre();
 
-  // Wheel: pan, pinch / ⌘ zooms. Native listener so preventDefault works.
+  // Wheel: pan, pinch / ⌘ zooms; WebKit pinch gestures. Native listeners so preventDefault works.
+  // --- engine --- the input moves the camera only (engine/input.ts); nothing re-renders.
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      // Panels on the canvas (comments, help) scroll themselves.
-      if ((e.target as HTMLElement).closest?.("[data-overlay]")) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01)));
-      else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+    // Panels on the canvas (comments, help) scroll themselves.
+    return attachCameraInput(el, cam, (t) => !!(t as HTMLElement | null)?.closest?.("[data-overlay]"));
+  }, [cam]);
 
   // ---- creation ---------------------------------------------------------
 
@@ -483,7 +496,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const dy = all ? snap(all.y - b.y) : snap(c.y - b.y - b.height / 2);
     const nodes = r.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy }));
     addNodes(nodes, r.edges);
-    setView(fitView(bounds(nodes), size.w, size.h, 64, 1));
+    flyTo(fitView(bounds(nodes), size.w, size.h, 64, 1));
     refocus();
   };
 
@@ -550,6 +563,45 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   }, [placeImage, setError]);
 
   // ---- pointer ----------------------------------------------------------
+  // --- engine --- items on the scene canvas are hit geometrically through the
+  // spatial index; live DOM items (editing, Markdown, live cards) by their element.
+
+  /** What is under the pointer: an item (topmost) or else a connector. */
+  const hitAt = (target: EventTarget | null, p: Point): { id?: string; edge?: string } => {
+    const el = (target as HTMLElement | null)?.closest?.<HTMLElement>("[data-id]");
+    if (el?.dataset.id) return { id: el.dataset.id };
+    const k = cam.view.k;
+    const n = eng.scene.hitNode(p, 4 / k);
+    if (n && n.type !== "group") return { id: n.id };
+    const ed = eng.scene.hitEdge(p, 7 / k);
+    if (ed) return { edge: ed };
+    return n ? { id: n.id } : {};
+  };
+
+  /** Clear the gesture previews on the canvas. */
+  const clearPreviews = () => {
+    const o = overlay();
+    if (!o) return;
+    o.marquee = null;
+    o.connect = null;
+    o.magnet = null;
+    o.ink = null;
+    o.guides = { xs: [], ys: [] };
+    cam.invalidate();
+  };
+
+  /** Move items without a commit (the stash): the canvas and the DOM layer follow. */
+  const stashNodes = (list: CanvasNode[]) => {
+    eng.scene.patch(list);
+    eng.stash.set(list);
+    cam.invalidate();
+  };
+
+  /** The document with the stashed items in it (one write per gesture). */
+  const withStash = (d: CanvasDoc): CanvasDoc => {
+    const st = eng.stash.nodes;
+    return st.size ? { ...d, nodes: d.nodes.map((n) => st.get(n.id) ?? n) } : d;
+  };
 
   const onPointerDown = (e: RPE<HTMLDivElement>) => {
     if (editing || editingEdge) return;
@@ -557,10 +609,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     root.current?.focus();
     const target = e.target as HTMLElement;
     const p = world(e);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointers (benchmark) have no capture */
+    }
+    cam.stop(); // --- engine --- a touch stops a slide or a flight
 
     if (e.button === 1 || space.current || tool === "hand") {
-      setGesture({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y });
+      setGesture({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: cam.view.x, vy: cam.view.y, samples: [] });
       return;
     }
     const handle = target.closest<HTMLElement>("[data-handle]");
@@ -584,14 +641,13 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (tool === "comment") {
       e.preventDefault(); // --- conventions/ux --- the composer keeps the focus
       // On the item or connector under the pointer, else on the board here.
-      const el = target.closest<HTMLElement | SVGElement>("[data-id], [data-edge]");
-      const tid = el ? ((el as HTMLElement).dataset.id ?? (el as HTMLElement).dataset.edge) : undefined;
-      setComposer({ target: tid, at: p });
+      const h = hitAt(target, p);
+      setComposer({ target: h.id ?? h.edge, at: p });
       if (!e.shiftKey) setTool("select");
       return;
     }
     if (tool === "line") {
-      const m = magnet(doc.nodes, p, null, view.k);
+      const m = magnet(eng.scene, p, null, cam.view.k);
       setGesture({ kind: "line", start: m.node ? m.p : p, now: p, from: m.node?.id ?? null, fromSide: m.side ?? undefined });
       return;
     }
@@ -604,15 +660,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       if (!e.shiftKey) setTool("select");
       return;
     }
-    const edgeEl = target.closest<SVGElement>("[data-edge]");
-    if (edgeEl) {
-      setEdgeSel(edgeEl.dataset.edge!);
+    const h = hitAt(target, p);
+    if (h.edge) {
+      setEdgeSel(h.edge);
       setSel(new Set());
       return;
     }
-    const nodeEl = target.closest<HTMLElement | SVGElement>("[data-id]");
-    if (nodeEl) {
-      const id = (nodeEl as HTMLElement).dataset.id!;
+    if (h.id) {
+      const id = h.id;
       const n = byId.get(id);
       if (voting && n?.type === "sticky") {
         const votes = Math.max(0, (n.votes ?? 0) + (e.altKey ? -1 : 1));
@@ -634,7 +689,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       setEdgeSel(null);
       // Frames carry what sits inside them; locked items stay put.
       const moving = new Set([...next].filter((m) => !byId.get(m)?.locked));
-      for (const m of [...moving]) for (const c of frameMembers(doc.nodes, m)) if (!byId.get(c)?.locked) moving.add(c);
+      for (const m of [...moving]) if (byId.get(m)?.type === "group") for (const c of frameMembers(doc.nodes, m)) if (!byId.get(c)?.locked) moving.add(c);
       // ⌥-drag moves a copy (with the connectors among the copies).
       if (e.altKey && !voting && moving.size) {
         const d = duplicate(doc, moving, 0, 0);
@@ -661,75 +716,114 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   };
 
   const onPointerMove = (e: RPE<HTMLDivElement>) => {
-    const g = gesture;
-    pointer.current = world(e);
-    if (!g) return;
+    const g = gRef.current;
     const p = world(e);
-    if (g.kind === "pan") setView({ ...view, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy });
-    else if (g.kind === "move") {
+    pointer.current = p;
+    const o = overlay();
+    const k = cam.view.k;
+    if (!g) {
+      // Hover outline (drawn on the canvas).
+      if (o && (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "CANVAS")) {
+        const id = eng.scene.hitNode(p, 4 / k)?.id ?? null;
+        if (id !== o.hover) {
+          o.hover = id;
+          cam.invalidate();
+        }
+      }
+      return;
+    }
+    if (g.kind === "pan") {
+      g.samples.push({ t: performance.now(), x: e.clientX, y: e.clientY });
+      if (g.samples.length > 12) g.samples.shift();
+      cam.set({ ...cam.view, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy });
+    } else if (g.kind === "move") {
       let dx = snap(p.x - g.start.x);
       let dy = snap(p.y - g.start.y);
       if (!dx && !dy && !g.moved) return;
-      if (!g.moved) setGesture({ ...g, moved: true });
+      if (!g.moved) {
+        g.moved = true;
+        setGesture(g);
+        const ids = g.orig;
+        g.base = new Map(docRef.current.nodes.filter((n) => ids.has(n.id)).map((n) => [n.id, n]));
+        // Snapping candidates once per drag (Excalidraw's SnapCache): what is in view and not moving.
+        g.cands = eng.scene.query(visibleRect(cam.view, size.w, size.h, 0)).filter((n) => !ids.has(n.id) && n.type !== "line" && n.type !== "ink");
+      }
+      const base = g.base!;
       // Smart guides: line up with what is around (not with what moves).
-      const cur = g.dup ? new Map(docRef.current.nodes.map((n) => [n.id, n])) : byId;
-      const moved = [...g.orig.entries()].map(([id, o]) => {
-        const n = cur.get(id)!;
-        return { x: o.x + dx, y: o.y + dy, width: n.width, height: n.height };
-      });
+      const moved: Box[] = [];
+      for (const [id, oo] of g.orig) {
+        const n = base.get(id);
+        if (n) moved.push({ x: oo.x + dx, y: oo.y + dy, width: n.width, height: n.height });
+      }
       const box = bounds(moved);
       if (box && !e.altKey) {
-        const vis = visibleRect(view, size.w, size.h, 0);
-        const others = doc.nodes.filter((n) => !g.orig.has(n.id) && n.type !== "line" && n.type !== "ink" && intersects(vis, n));
-        const gd = alignGuides(box, others, GUIDE_TOL / view.k);
+        const gd = alignGuides(box, g.cands ?? [], GUIDE_TOL / k);
         dx += gd.dx;
         dy += gd.dy;
         setGuides({ xs: gd.xs, ys: gd.ys });
+      } else setGuides({ xs: [], ys: [] });
+      const list: CanvasNode[] = [];
+      for (const [id, oo] of g.orig) {
+        const n = base.get(id);
+        if (n) list.push({ ...n, x: oo.x + dx, y: oo.y + dy });
       }
-      setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => (g.orig.has(n.id) ? { ...n, x: g.orig.get(n.id)!.x + dx, y: g.orig.get(n.id)!.y + dy } : n)) }));
+      stashNodes(list);
     } else if (g.kind === "resize") {
-      setDoc((d) => ({
-        ...d,
-        nodes: d.nodes.map((n) => (n.id === g.id ? { ...n, ...resizeRotated({ ...n, x: g.x, y: g.y }, g.start, p, g.w, g.h, snap) } : n)),
-      }));
+      const n = byId.get(g.id);
+      if (n) stashNodes([{ ...n, ...resizeRotated({ ...n, x: g.x, y: g.y }, g.start, p, g.w, g.h, snap) }]);
     } else if (g.kind === "rotate") {
+      const n = byId.get(g.id);
       const deg = angleTo(g.c, p, e.shiftKey);
-      setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === g.id ? { ...n, rotation: deg || undefined } : n)) }));
-    } else if (g.kind === "box" || g.kind === "connect") setGesture({ ...g, now: p });
-    else if (g.kind === "line") setGesture({ ...g, now: e.shiftKey ? snap45(g.start, p) : p });
-    else if (g.kind === "lineEnd") {
+      if (n) stashNodes([{ ...n, rotation: deg || undefined }]);
+    } else if (g.kind === "box") {
+      g.now = p;
+      if (o) o.marquee = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), width: Math.abs(p.x - g.start.x), height: Math.abs(p.y - g.start.y) };
+      cam.invalidate();
+    } else if (g.kind === "connect" || g.kind === "line") {
+      g.now = g.kind === "line" && e.shiftKey ? snap45(g.start, p) : p;
+      const m = magnet(eng.scene, g.now, g.from, k);
+      if (o) {
+        const from = g.kind === "connect" ? byId.get(g.from) : null;
+        const start = g.kind === "connect" ? (from ? anchor(from, g.side) : null) : g.start;
+        o.connect = start ? { from: start, to: m.node ? m.p : g.now, dashed: g.kind === "connect" } : null;
+        o.magnet = m.node ? { box: m.node, p: m.p } : null;
+      }
+      cam.invalidate();
+    } else if (g.kind === "lineEnd") {
       const n = byId.get(g.id);
       const ends = n && lineEnds(n);
       if (!n || !ends) return;
-      const m = magnet(doc.nodes, p, null, view.k);
+      const m = magnet(eng.scene, p, null, k);
       const q = m.node ? m.p : p;
       const [a, b] = g.end === 0 ? [q, ends[1]] : [ends[0], q];
-      setDoc((d) => ({
-        ...d,
-        nodes: d.nodes.map((x) => {
-          if (x.id !== g.id) return x;
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          const { x: _x, y: _y, width: _w, height: _h, points: _p, ...rest } = x;
-          return lineNode(x.id, a, b, rest);
-        }),
-      }));
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { x: _x, y: _y, width: _w, height: _h, points: _p, ...rest } = n;
+      if (o) o.magnet = m.node ? { box: m.node, p: m.p } : null;
+      stashNodes([lineNode(n.id, a, b, rest)]);
     } else if (g.kind === "ink") {
       const last = g.points[g.points.length - 1];
-      if (Math.hypot(p.x - last.x, p.y - last.y) > 1.5 / view.k) setGesture({ ...g, points: [...g.points, p] });
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 1.5 / k) {
+        g.points.push(p);
+        if (o) o.ink = { points: g.points, color: pen.color ? PRESETS[pen.color] : eng.renderer!.P.bone, width: pen.width, dash: dashPattern(pen.dash, pen.width) };
+        cam.invalidate();
+      }
     }
   };
 
-  const hitNode = (p: Point, exclude?: string): CanvasNode | null => {
-    const hits = doc.nodes.filter((n) => n.id !== exclude && n.type !== "line" && p.x >= n.x && p.x <= n.x + n.width && p.y >= n.y && p.y <= n.y + n.height);
-    return hits.filter((n) => n.type !== "group").pop() ?? hits.pop() ?? null;
-  };
+  const hitNode = (p: Point, exclude?: string): CanvasNode | null => eng.scene.hitNode(p, 0, (n) => n.id === exclude || n.type === "line");
 
   const onPointerUp = (e: RPE<HTMLDivElement>) => {
-    const g = gesture;
+    const g = gRef.current;
     setGesture(null);
-    setGuides({ xs: [], ys: [] });
+    clearPreviews();
     if (!g) return;
     const p = world(e);
+    if (g.kind === "pan") {
+      // --- engine --- a released hand / Space drag keeps sliding (friction in camera.ts).
+      const v = releaseVelocity(g.samples, performance.now());
+      cam.fling(v.vx, v.vy);
+      return;
+    }
     if (g.kind === "move" && !g.moved) {
       // ⌥-click without a drag makes no copy; a click on a member of the selected group picks it.
       if (g.dup) {
@@ -740,8 +834,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
     if (g.kind === "move" && g.dup && !g.moved) return;
     if (g.kind === "move" && g.moved) {
+      // One write per drag: the stash goes into the document now.
       // Connectors of moved nodes re-attach to the sides that now face each other.
-      const d = docRef.current;
+      const d = withStash(docRef.current);
+      eng.stash.clear();
       const pos = new Map(d.nodes.map((n) => [n.id, n]));
       const edges = d.edges.map((ed) => {
         if (!g.orig.has(ed.fromNode) && !g.orig.has(ed.toNode)) return ed;
@@ -749,23 +845,31 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         const b = pos.get(ed.toNode);
         if (!a || !b) return ed;
         const [fromSide, toSide] = facingSides(a, b);
-        return { ...ed, fromSide, toSide };
+        return ed.fromSide === fromSide && ed.toSide === toSide ? ed : { ...ed, fromSide, toSide };
       });
       commit({ ...d, edges }, g.before);
-    } else if (g.kind === "resize" || g.kind === "lineEnd" || g.kind === "rotate") commit(docRef.current, g.before);
-    else if (g.kind === "box") {
+    } else if (g.kind === "resize" || g.kind === "lineEnd" || g.kind === "rotate") {
+      if (eng.stash.nodes.size) {
+        const d = withStash(docRef.current);
+        eng.stash.clear();
+        commit(d, g.before);
+      }
+    } else if (g.kind === "box") {
       const r: Box = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), width: Math.abs(p.x - g.start.x), height: Math.abs(p.y - g.start.y) };
       if (r.width < 4 && r.height < 4) return;
-      const picked = doc.nodes.filter((n) => (n.type === "group" ? contains(r, n) && intersects(r, n) && r.width >= n.width * 0.9 : intersects(r, nodeBox(n)))).map((n) => n.id);
+      const picked = eng.scene
+        .query(r)
+        .filter((n) => (n.type === "group" ? contains(r, n) && intersects(r, n) && r.width >= n.width * 0.9 : intersects(r, nodeBox(n))))
+        .map((n) => n.id);
       setSel(expandGroups(doc.nodes, [...(g.add ? sel : []), ...picked]));
     } else if (g.kind === "connect") {
       const src = byId.get(g.from)!;
       // A click (no drag) on a side dot adds the next step beside it.
-      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < 4 / view.k) {
+      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) < 4 / cam.view.k) {
         stepBeside(src, g.side);
         return;
       }
-      const target = hitNode(p, g.from) ?? magnet(doc.nodes, p, g.from, view.k).node;
+      const target = hitNode(p, g.from) ?? magnet(eng.scene, p, g.from, cam.view.k).node;
       const id = newId("edge", taken());
       if (target) {
         if (doc.edges.some((x) => x.fromNode === g.from && x.toNode === target.id)) return;
@@ -777,8 +881,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         addNodes([created], [{ id, fromNode: g.from, fromSide: g.side, toNode: created.id, toSide: opposite[g.side] }], created.id);
       }
     } else if (g.kind === "line") {
-      const end = magnet(doc.nodes, g.now, g.from, view.k);
-      if (Math.hypot(g.now.x - g.start.x, g.now.y - g.start.y) < 6 / view.k) return;
+      const end = magnet(eng.scene, g.now, g.from, cam.view.k);
+      if (Math.hypot(g.now.x - g.start.x, g.now.y - g.start.y) < 6 / cam.view.k) return;
       if (g.from && end.node && end.node.id !== g.from) {
         // From item to item: a real connector (stays attached when items move).
         const id = newId("edge", taken());
@@ -811,16 +915,16 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   const onDoubleClick = (e: React.MouseEvent) => {
     // With pointer capture the event targets the canvas; ask what is under the pointer.
-    const target = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) ?? (e.target as HTMLElement);
-    const edgeEl = target.closest<SVGElement>("[data-edge]");
-    if (edgeEl) {
-      setEditingEdge(edgeEl.dataset.edge!);
+    const target = document.elementFromPoint(e.clientX, e.clientY) ?? e.target;
+    const h = hitAt(target, world(e));
+    if (h.edge) {
+      setEditingEdge(h.edge);
       return;
     }
-    const nodeEl = target.closest<HTMLElement | SVGElement>("[data-id]");
-    if (nodeEl) {
-      const n = byId.get((nodeEl as HTMLElement).dataset.id!);
+    if (h.id) {
+      const n = byId.get(h.id);
       if (n && !n.locked && ["sticky", "text", "shape", "group", "table", "icon", "line"].includes(n.type)) setEditing(n.id);
+      else if (n?.type === "node_card" && n.node_ref && (target as HTMLElement | null)?.tagName === "CANVAS") onOpen(n.node_ref);
       return;
     }
     const n = createNode("sticky", world(e), { text: "" });
@@ -981,7 +1085,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
     // Keep the thread's item in view, left of the panel.
     const at = c;
-    if (at) setView((v) => ({ ...v, x: (size.w - 340) / 2 - at.x * v.k, y: size.h / 2 - at.y * v.k }));
+    if (at) flyTo((v) => ({ ...v, x: (size.w - 340) / 2 - at.x * v.k, y: size.h / 2 - at.y * v.k }));
   };
 
   const runExport = async (format: ExportFormat, selection: boolean) => {
@@ -1018,7 +1122,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   const zoomToSelection = () => {
     const b = bounds(selNodes.map(nodeBox));
-    if (b) setView(fitView(b, size.w, size.h, 96, 2));
+    if (b) flyTo(fitView(b, size.w, size.h, 96, 2));
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -1152,8 +1256,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     if (k === "0") fit();
-    else if (k === "+" || k === "=") setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1.2));
-    else if (k === "-") setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1 / 1.2));
+    else if (k === "+" || k === "=") flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1.2));
+    else if (k === "-") flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1 / 1.2));
     else if (k === "k") setCardQuery("");
     else if (k === "m") toggleMinimap();
     else if (k === "r") {
@@ -1172,7 +1276,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   useEffect(() => {
     if (present === null) return;
     const f = frames[present];
-    if (f) setView(fitView(f, size.w, size.h, 48, 2));
+    if (f) flyTo(fitView(f, size.w, size.h, 48, 2));
   }, [present, frames, size.w, size.h]);
 
   // Timer.
@@ -1190,12 +1294,6 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // ---- derived ----------------------------------------------------------
 
-  const visible = visibleRect(view, size.w, size.h);
-  const shown = doc.nodes.filter((n) => sel.has(n.id) || intersects(visible, nodeBox(n)));
-  const groups = shown.filter((n) => n.type === "group").sort((a, b) => b.width * b.height - a.width * a.height);
-  const others = shown.filter((n) => n.type !== "group");
-  // Far out, text is unreadable anyway: draw plain blocks (fast with thousands of nodes).
-  const lod = view.k < 0.35 && others.length > 400;
   const selNodes = useMemo(() => [...sel].map((id) => byId.get(id)).filter((n): n is CanvasNode => !!n), [sel, byId]);
   const single = selNodes.length === 1 ? selNodes[0] : null;
   // Groups whose members are all selected get a dashed outline.
@@ -1215,12 +1313,22 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     return out;
   }, [selNodes, doc.nodes, sel]);
   const selEdge = edgeSel ? doc.edges.find((e) => e.id === edgeSel) ?? null : null;
-  const hiddenCount = doc.nodes.filter((n) => n.hidden).length;
+  // --- engine --- O(board) summaries only when the items change, not on every render
+  const hiddenCount = useMemo(() => doc.nodes.filter((n) => n.hidden).length, [doc.nodes]);
   const remaining = timer ? Math.max(0, Math.ceil((timer.ends - now) / 1000)) : 0;
-  const votes = doc.nodes.filter((n) => (n.votes ?? 0) > 0).sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0));
-  const g = gesture;
-  const connectTarget =
-    g?.kind === "connect" ? magnet(doc.nodes, g.now, g.from, view.k) : g?.kind === "line" ? magnet(doc.nodes, g.now, g.from, view.k) : null;
+  const votes = useMemo(() => doc.nodes.filter((n) => (n.votes ?? 0) > 0).sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)), [doc.nodes]);
+  const g = gCursor; // --- engine --- the kind of gesture in progress (the gesture itself is in gRef)
+
+  // --- engine --- what the canvas overlay pass draws from React state
+  useLayoutEffect(() => {
+    const o = eng.renderer?.overlay;
+    if (!o) return;
+    o.sel = sel;
+    o.edgeSel = edgeSel;
+    o.selGroups = selGroups;
+    o.voting = voting;
+    cam.invalidate();
+  }, [eng.renderer, sel, edgeSel, selGroups, voting, cam]);
 
   const moveToDoc = async () => {
     if (!single) return;
@@ -1263,67 +1371,6 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // ---- render -----------------------------------------------------------
 
-  const edgeColor = (e: CanvasEdge, selected: boolean) => (selected ? "var(--color-signal)" : colorOf(e.color) ?? "var(--color-wire-dim)");
-
-  // Edges are recomputed when the board, the selection or the zoom changes,
-  // not on every pan frame.
-  const kBucket = Math.round(view.k * 20) / 20;
-  const edgeLayer = useMemo(
-    () => (
-      <>
-        {doc.edges.map((e) => {
-          const a = byId.get(e.fromNode);
-          const b = byId.get(e.toNode);
-          if (!a || !b) return null;
-          const geo = edgePath(a, b, e);
-          const selected = edgeSel === e.id;
-          const c = edgeColor(e, selected);
-          const m = `url(#arr-${c.slice(1)})`;
-          const w = e.style?.width ?? 1.25;
-          return (
-            <g key={e.id}>
-              <path data-edge={e.id} d={geo.d} fill="none" stroke="transparent" strokeWidth={14 / kBucket} style={{ pointerEvents: "stroke", cursor: "pointer" }} />
-              <path
-                d={geo.d}
-                fill="none"
-                stroke={c}
-                strokeWidth={w === 1.25 ? 1.25 / kBucket : w}
-                strokeDasharray={dashArray(e.style?.dash, w === 1.25 ? 1.25 / kBucket : w)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                markerEnd={(e.toEnd ?? "arrow") === "arrow" ? m : undefined}
-                markerStart={e.fromEnd === "arrow" ? m : undefined}
-              />
-              {editingEdge === e.id ? (
-                <foreignObject x={geo.mid.x - 90} y={geo.mid.y - 14} width={180} height={28} style={{ pointerEvents: "all" }}>
-                  <EdgeLabelEditor
-                    initial={e.label ?? ""}
-                    onDone={(label) => {
-                      setEditingEdge(null);
-                      refocus();
-                      if (label !== (e.label ?? "")) commit({ ...doc, edges: doc.edges.map((x) => (x.id === e.id ? { ...x, label: label || undefined } : x)) });
-                    }}
-                  />
-                </foreignObject>
-              ) : (
-                e.label && (
-                  <g data-edge={e.id} style={{ pointerEvents: "all", cursor: "pointer" }}>
-                    <rect x={geo.mid.x - e.label.length * 3.4 - 8} y={geo.mid.y - 10} width={e.label.length * 6.8 + 16} height={20} fill="var(--color-void)" />
-                    <text x={geo.mid.x} y={geo.mid.y + 4} textAnchor="middle" fontSize={12} fill={selected ? "var(--color-bone)" : "var(--color-steel)"} fontFamily="Geist Variable, sans-serif">
-                      {e.label}
-                    </text>
-                  </g>
-                )
-              )}
-            </g>
-          );
-        })}
-      </>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc.edges, byId, edgeSel, editingEdge, kBucket],
-  );
-
   // Screen position of the style bar: above the selection.
   const selBox = selEdge
     ? (() => {
@@ -1335,9 +1382,27 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       })()
     : bounds(selNodes.map(nodeBox));
   const showBar = tool === "select" && !editing && !g && (selEdge || selNodes.length > 0) && selBox && present === null;
-  const barLeft = selBox ? Math.max(8, Math.min(size.w - barW - 8, (selBox.x + selBox.width / 2) * view.k + view.x - barW / 2)) : 0;
   // High enough to leave the rotate handle (28 px above the item) free.
-  const barTop = selBox ? Math.max(8, selBox.y * view.k + view.y - (single && !selEdge && single.type !== "group" && single.type !== "line" && single.type !== "ink" ? 88 : 56)) : 0;
+  const barLift = single && !selEdge && single.type !== "group" && single.type !== "line" && single.type !== "ink" ? 88 : 56;
+  const barPos = (v: View) =>
+    selBox
+      ? { left: Math.max(8, Math.min(size.w - barW - 8, (selBox.x + selBox.width / 2) * v.k + v.x - barW / 2)), top: Math.max(8, selBox.y * v.k + v.y - barLift) }
+      : { left: 0, top: 0 };
+  const { left: barLeft, top: barTop } = barPos(cam.view);
+  // --- engine --- the style bar follows the camera frame by frame (no React render)
+  const barPosRef = useRef(barPos);
+  barPosRef.current = barPos;
+  useEffect(
+    () =>
+      cam.onFrame((v) => {
+        const el = barRef.current;
+        if (!el) return;
+        const q = barPosRef.current(v);
+        el.style.left = `${q.left}px`;
+        el.style.top = `${q.top}px`;
+      }),
+    [cam],
+  );
 
   const patchSelected = (patch: (n: CanvasNode) => CanvasNode) => commit({ ...doc, nodes: doc.nodes.map((n) => (sel.has(n.id) ? patch(n) : n)) });
   const patchEdge = (patch: (e: CanvasEdge) => CanvasEdge) => commit({ ...doc, edges: doc.edges.map((e) => (e.id === edgeSel ? patch(e) : e)) });
@@ -1509,220 +1574,47 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           }}
           className="stage-field focus-line relative min-h-0 flex-1 touch-none overflow-hidden outline-none select-none"
           style={{
-            cursor: g?.kind === "pan" ? "grabbing" : g?.kind === "rotate" ? "grabbing" : g?.kind === "move" && g.moved ? (g.dup ? "copy" : "move") : space.current || tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "comment" ? "cell" : "crosshair",
-            backgroundPosition: `${view.x}px ${view.y}px`,
-            backgroundSize: `${40 * view.k}px ${40 * view.k}px`,
+            cursor:
+              g === "pan" || g === "rotate" ? "grabbing" : g === "move:copy" ? "copy" : g === "move:move" ? "move" : space.current || tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "comment" ? "cell" : "crosshair",
+            // --- engine --- the dot grid is drawn (and faded with zoom) on the scene canvas
+            backgroundImage: "none",
           }}
         >
-          <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
-            {groups.map((n) => (
-              <BoardNode key={n.id} node={n} selected={sel.has(n.id)} editing={editing === n.id} live={null} voting={false} onCommitText={commitText} onCommitCells={commitCells} onOpen={onOpen} />
-            ))}
-            <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
-              <defs>
-                {[...new Set(["#5E6570", "#38BDF8", ...Object.values(PRESETS)])].map((c) => (
-                  <marker key={c} id={`arr-${c.slice(1)}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-                    <path d="M0 0 L8 4 L0 8 z" fill={c} />
-                  </marker>
-                ))}
-              </defs>
-              {edgeLayer}
-              {g?.kind === "connect" && byId.get(g.from) && (
-                <path
-                  d={`M${anchor(byId.get(g.from)!, g.side).x} ${anchor(byId.get(g.from)!, g.side).y} L${connectTarget?.node ? connectTarget.p.x : g.now.x} ${connectTarget?.node ? connectTarget.p.y : g.now.y}`}
-                  stroke="var(--color-signal)"
-                  strokeWidth={1.25 / view.k}
-                  strokeDasharray={`${4 / view.k}`}
-                  fill="none"
-                />
-              )}
-              {g?.kind === "line" && (
-                <path d={`M${g.start.x} ${g.start.y} L${connectTarget?.node ? connectTarget.p.x : g.now.x} ${connectTarget?.node ? connectTarget.p.y : g.now.y}`} stroke="var(--color-signal)" strokeWidth={1.5 / view.k} fill="none" />
-              )}
-              {connectTarget?.node && (
-                <>
-                  <rect x={connectTarget.node.x - 3 / view.k} y={connectTarget.node.y - 3 / view.k} width={connectTarget.node.width + 6 / view.k} height={connectTarget.node.height + 6 / view.k} fill="none" stroke="var(--color-signal)" strokeWidth={1 / view.k} />
-                  <circle cx={connectTarget.p.x} cy={connectTarget.p.y} r={5 / view.k} fill="var(--color-signal)" />
-                </>
-              )}
-              {g?.kind === "ink" && (
-                <path
-                  d={g.points.map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(" ")}
-                  stroke={pen.color ? PRESETS[pen.color] : "var(--color-bone)"}
-                  strokeWidth={pen.width}
-                  strokeDasharray={dashArray(pen.dash, pen.width)}
-                  fill="none"
-                  strokeLinecap="round"
-                />
-              )}
-              {guides.xs.map((x) => (
-                <line key={`gx${x}`} x1={x} x2={x} y1={visible.y} y2={visible.y + visible.height} stroke="var(--color-amber)" strokeWidth={1 / view.k} />
-              ))}
-              {guides.ys.map((y) => (
-                <line key={`gy${y}`} y1={y} y2={y} x1={visible.x} x2={visible.x + visible.width} stroke="var(--color-amber)" strokeWidth={1 / view.k} />
-              ))}
-            </svg>
-            {lod
-              ? others.map((n) => (
-                  <div
-                    key={n.id}
-                    data-id={n.id}
-                    className={`absolute ${sel.has(n.id) ? "outline outline-1 outline-signal" : ""}`}
-                    style={{ left: n.x, top: n.y, width: n.width, height: n.height, transform: rotationOf(n) ? `rotate(${rotationOf(n)}deg)` : undefined, background: n.type === "sticky" ? `color-mix(in srgb, ${colorOf(n.color) ?? "var(--color-steel)"} 22%, var(--color-carbon))` : "var(--color-graphite)" }}
-                  />
-                ))
-              : others.map((n) => (
-                  <BoardNode
-                    key={n.id}
-                    node={n}
-                    selected={sel.has(n.id)}
-                    editing={editing === n.id}
-                    live={n.node_ref ? live.get(n.node_ref) ?? null : null}
-                    voting={voting}
-                    onCommitText={commitText}
-                    onCommitCells={commitCells}
-                    onOpen={onOpen}
-                  />
-                ))}
-            {single && !editing && tool === "select" && !single.locked && (
-              <>
-                {single.type === "line" &&
-                  (lineEnds(single) ?? []).map((pt, i) => (
-                    <span
-                      key={i}
-                      data-handle={`end${i}`}
-                      data-node={single.id}
-                      title="Drag the end onto an item to attach it"
-                      className="absolute size-2.5 cursor-move rounded-full border border-signal bg-void hover:bg-signal"
-                      style={{ left: pt.x, top: pt.y, transform: `translate(-50%, -50%) scale(${1 / view.k})` }}
-                    />
-                  ))}
-                {single.type !== "group" &&
-                  single.type !== "line" &&
-                  SIDES.map((s) => {
-                    const a = anchor(single, s);
-                    return (
-                      <span
-                        key={s}
-                        data-handle={s}
-                        data-node={single.id}
-                        title="Drag to connect · click to add the next step here"
-                        className="absolute size-2.5 cursor-crosshair rounded-full border border-signal bg-void hover:bg-signal"
-                        style={{ left: a.x, top: a.y, transform: `translate(-50%, -50%) scale(${1 / view.k})` }}
-                      />
-                    );
-                  })}
-                {single.type !== "line" &&
-                  (() => {
-                    const br = corners(single)[2];
-                    return (
-                      <span
-                        data-handle="resize"
-                        data-node={single.id}
-                        className="absolute size-2 cursor-nwse-resize bg-bone hover:bg-signal"
-                        style={{ left: br.x, top: br.y, transform: `translate(-50%, -50%) scale(${1 / view.k}) rotate(${rotationOf(single)}deg)` }}
-                      />
-                    );
-                  })()}
-                {single.type !== "line" &&
-                  single.type !== "group" &&
-                  single.type !== "ink" &&
-                  (() => {
-                    const c = centerOf(single);
-                    const top = rotatePoint({ x: c.x, y: single.y - 28 / view.k }, c, rotationOf(single));
-                    return (
-                      <span
-                        data-handle="rotate"
-                        data-node={single.id}
-                        title="Drag to rotate · ⇧ snaps to 15°"
-                        className="absolute size-2.5 cursor-grab rounded-full border border-bone bg-void hover:bg-bone"
-                        style={{ left: top.x, top: top.y, transform: `translate(-50%, -50%) scale(${1 / view.k})` }}
-                      />
-                    );
-                  })()}
-              </>
-            )}
-            {selGroups.map((b, i) => (
-              <div
-                key={i}
-                aria-hidden="true"
-                className="pointer-events-none absolute border border-dashed border-signal/70"
-                style={{ left: b.x - 8 / view.k, top: b.y - 8 / view.k, width: b.width + 16 / view.k, height: b.height + 16 / view.k, borderWidth: 1 / view.k }}
-              />
-            ))}
-            {!lod &&
-              others.map((n) => {
-                const rs = n.reactions ? reactionsOf(n) : [];
-                if (!rs.length) return null;
-                const b = nodeBox(n);
-                return (
-                  <div
-                    key={`r-${n.id}`}
-                    className="absolute flex origin-top-left gap-px"
-                    style={{ left: b.x, top: b.y + b.height + 6, transform: view.k > 1 ? `scale(${1 / view.k})` : undefined }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                  >
-                    {rs.map(([key, who]) => {
-                      const mine = who.includes(me);
-                      return (
-                        <button
-                          key={key}
-                          title={`${REACTIONS.find((x) => x.key === key)?.label}: ${who.join(", ")}`}
-                          onClick={() => commit({ ...docRef.current, nodes: docRef.current.nodes.map((x) => (x.id === n.id ? toggleReaction(x, key, me) : x)) })}
-                          className={`flex h-[22px] items-center gap-1.5 border px-1.5 font-mono text-[11px] ${mine ? "border-edge bg-graphite text-bone" : "border-line bg-carbon text-steel hover:text-bone"}`}
-                        >
-                          <span>{REACTIONS.find((x) => x.key === key)?.glyph ?? key}</span>
-                          <span>{who.length}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            {threads.map((t) => {
-              if (t.resolved) return null;
-              const n = t.target ? byId.get(t.target) : null;
-              const ed = t.target && !n ? doc.edges.find((x) => x.id === t.target) : null;
-              let p: Point | null = null;
-              if (n) {
-                const b = nodeBox(n);
-                p = { x: b.x + b.width, y: b.y };
-              } else if (ed) {
-                const a = byId.get(ed.fromNode);
-                const b = byId.get(ed.toNode);
-                if (a && b) p = edgePath(a, b, ed).mid;
-              } else if (!t.target) p = { x: t.x ?? 0, y: t.y ?? 0 };
-              if (!p || !intersects(visible, { x: p.x, y: p.y, width: 1, height: 1 })) return null;
-              const count = 1 + (t.replies?.length ?? 0);
-              return (
-                <button
-                  key={t.id}
-                  data-comment={t.id}
-                  title={`${t.author}: ${t.text}`}
-                  aria-label={`Comment by ${t.author}, ${count} message${count === 1 ? "" : "s"}`}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    focusThread(t);
-                  }}
-                  className={`absolute flex h-5 min-w-5 origin-bottom-left items-center justify-center rounded-[2px] rounded-bl-none border px-1 font-mono text-[11px] ${activeThread === t.id && commentsOpen ? "border-signal bg-graphite text-bone" : "border-edge bg-graphite text-bone hover:border-signal"}`}
-                  style={{ left: p.x - 2 / view.k, top: p.y - 20 / view.k, transform: `scale(${1 / view.k})`, transformOrigin: "0 100%" }}
-                >
-                  {count}
-                </button>
-              );
-            })}
-          </div>
-          {g?.kind === "box" && (
-            <div
-              className="pointer-events-none absolute border border-signal/70 bg-signal/5"
-              style={{
-                left: Math.min(g.start.x, g.now.x) * view.k + view.x,
-                top: Math.min(g.start.y, g.now.y) * view.k + view.y,
-                width: Math.abs(g.now.x - g.start.x) * view.k,
-                height: Math.abs(g.now.y - g.start.y) * view.k,
+          {/* --- engine --- scene canvas: every item that is not live DOM (engine/renderer.ts) */}
+          <canvas ref={eng.canvasRef} aria-hidden="true" className="absolute top-0 left-0" />
+          {/* --- engine --- DOM layer under one camera transform, set per frame (engine/ActiveLayer.tsx) */}
+          <div ref={eng.worldRef} className="absolute top-0 left-0 origin-top-left">
+            <ActiveLayer
+              scene={eng.scene}
+              camera={cam}
+              renderer={eng.renderer}
+              stash={eng.stash}
+              docVersion={doc}
+              edges={doc.edges}
+              live={live}
+              sel={sel}
+              editing={editing}
+              editingEdge={editingEdge}
+              handlesFor={single && !editing && tool === "select" && !single.locked && (!g || g.startsWith("move") || g === "resize" || g === "rotate" || g === "lineEnd") ? single.id : null}
+              voting={voting}
+              threads={threads}
+              activeThread={activeThread}
+              commentsOpen={commentsOpen}
+              me={me}
+              onCommitText={commitText}
+              onCommitCells={commitCells}
+              onOpen={onOpen}
+              onReact={(id, key) => commit({ ...docRef.current, nodes: docRef.current.nodes.map((x) => (x.id === id ? toggleReaction(x, key, me) : x)) })}
+              onFocusThread={focusThread}
+              onEdgeLabel={(id, label) => {
+                setEditingEdge(null);
+                refocus();
+                const d = docRef.current;
+                const ed = d.edges.find((x) => x.id === id);
+                if (ed && label !== (ed.label ?? "")) commit({ ...d, edges: d.edges.map((x) => (x.id === id ? { ...x, label: label || undefined } : x)) });
               }}
             />
-          )}
+          </div>
           {showBar && (
             <div
               ref={(el) => {
@@ -1794,7 +1686,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               ))}
             </div>
           )}
-          {minimap && present === null && <Minimap nodes={doc.nodes} view={view} size={size} onNavigate={(c) => setView((v) => ({ ...v, x: size.w / 2 - c.x * v.k, y: size.h / 2 - c.y * v.k }))} />}
+          {minimap && present === null && <Minimap nodes={doc.nodes} camera={cam} onNavigate={(c) => setView((v) => ({ ...v, x: size.w / 2 - c.x * v.k, y: size.h / 2 - c.y * v.k }))} />}
           {composer && (
             <CommentComposer
               x={Math.max(8, Math.min(size.w - 296, composer.at.x * view.k + view.x + 8))}
@@ -1847,13 +1739,13 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               <button aria-pressed={minimap} onClick={toggleMinimap} title="Minimap (M)" className={`px-2.5 font-sans text-[13px] ${minimap ? "text-bone" : "hover:text-bone"}`}>
                 Map
               </button>
-              <button onClick={() => setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1 / 1.2))} title="Zoom out (−)" aria-label="Zoom out" className="border-l border-line px-2.5 hover:text-bone">
+              <button onClick={() => flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1 / 1.2))} title="Zoom out (−)" aria-label="Zoom out" className="border-l border-line px-2.5 hover:text-bone">
                 −
               </button>
               <button onClick={() => fit()} title="Fit the board (0) · ⇧2 zooms to the selection" className="w-14 border-l border-line text-center text-bone hover:text-signal">
-                {Math.round(view.k * 100)}%
+                <ZoomLabel camera={cam} />
               </button>
-              <button onClick={() => setView((v) => zoomAt(v, size.w / 2, size.h / 2, 1.2))} title="Zoom in (+)" aria-label="Zoom in" className="border-l border-line px-2.5 hover:text-bone">
+              <button onClick={() => flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1.2))} title="Zoom in (+)" aria-label="Zoom in" className="border-l border-line px-2.5 hover:text-bone">
                 +
               </button>
               <button onClick={() => setHelp(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" className="border-l border-line px-2.5 hover:text-bone">
@@ -1898,7 +1790,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             {frames.map((f, i) => (
               <button
                 key={f.id}
-                onClick={() => setView(fitView(f, size.w, size.h, 48, 2))}
+                onClick={() => flyTo(fitView(f, size.w, size.h, 48, 2))}
                 className={`flex justify-between gap-3 border-t border-line py-2 text-left hover:text-signal ${i === frames.length - 1 ? "border-b" : ""}`}
               >
                 <span className="truncate">{f.label || "Frame"}</span>
@@ -1972,30 +1864,13 @@ function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (
   );
 }
 
-function EdgeLabelEditor({ initial, onDone }: { initial: string; onDone: (v: string) => void }) {
-  const [v, setV] = useState(initial);
-  const done = useRef(false);
-  const finish = () => {
-    if (done.current) return;
-    done.current = true;
-    onDone(v.trim());
-  };
-  return (
-    <input
-      autoFocus
-      value={v}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={finish}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter" || e.key === "Escape") finish();
-      }}
-      placeholder="Label"
-      aria-label="Connector label"
-      className="h-full w-full border border-signal bg-void px-2 text-center text-[12px] text-bone outline-none"
-    />
+/** --- engine --- the zoom percentage, following the camera without re-rendering the editor. */
+function ZoomLabel({ camera }: { camera: Camera }) {
+  const pct = useSyncExternalStore(
+    (f) => camera.onFrame(f),
+    () => Math.round(camera.view.k * 100),
   );
+  return <>{pct}%</>;
 }
 
 function TimerControl({ remaining, running, onStart, onStop }: { remaining: number; running: boolean; onStart: (minutes: number) => void; onStop: () => void }) {

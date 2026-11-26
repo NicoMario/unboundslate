@@ -26,7 +26,7 @@ export const measure: Measure = (text, size, weight = 300) => {
 
 const iconCache = new Map<string, string | null>();
 /** Children of a lucide icon's SVG (24 × 24 box), rendered once off-screen. */
-function iconBody(name: string): string | null {
+export function iconBody(name: string): string | null {
   if (iconCache.has(name)) return iconCache.get(name)!;
   const Icon = ICONS[name];
   let body: string | null = null;

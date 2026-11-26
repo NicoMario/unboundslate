@@ -12,7 +12,7 @@ import { colorOf } from "./model";
 import { rotationOf } from "./mural";
 import { shapeDef } from "./shapes";
 import { ICONS } from "./icons";
-import { fitText, INK, INK_SOFT, paperOf } from "./stage"; // --- stage v4 ---
+import { INK, INK_SOFT, paperOf, stickyLayout } from "./stage"; // --- stage v4 ---
 
 interface Props {
   node: CanvasNode;
@@ -83,12 +83,10 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   if (n.type === "sticky") {
     // --- stage v4 --- paper stickies: solid paper colour, dark ink, text fitted to the note
     const hidden = n.hidden === true;
-    const pad = Math.max(12, Math.round(Math.min(n.width, n.height) * 0.08));
-    const footer = n.author || n.tags?.length || n.votes || voting;
-    const innerW = n.width - pad * 2;
-    const innerH = n.height - pad * 2 - (footer ? 20 : 0);
-    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 7.5));
-    const sticky = textStyle(n, fitted);
+    // --- engine --- the same layout the canvas scene draws (stage.ts stickyLayout)
+    const L = stickyLayout(n, voting);
+    const { pad, footer } = L;
+    const sticky = textStyle(n, L.size);
     return (
       <div
         data-id={n.id}
@@ -103,9 +101,13 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
             Private until revealed
           </span>
         ) : (
-          <span className="flex flex-1 items-center overflow-hidden leading-[1.25] break-words whitespace-pre-wrap" style={{ ...sticky, color: sticky.color ?? INK, justifyContent: st.align === "center" ? "center" : undefined }}>
+          <span className="flex flex-1 items-center overflow-hidden leading-[1.25]" style={{ ...sticky, color: sticky.color ?? INK, justifyContent: st.align === "center" ? "center" : undefined }}>
             <span className="w-full" style={{ textAlign: st.align ?? "left" }}>
-              {text}
+              {L.lines.map((l, i) => (
+                <span key={i} className="block whitespace-pre">
+                  {l || "\u00a0"}
+                </span>
+              ))}
             </span>
           </span>
         )}

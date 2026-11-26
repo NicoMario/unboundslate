@@ -157,6 +157,11 @@ export async function runScenario(host: BenchHost, scenario: string): Promise<Fr
     }
   };
   try {
+    if (scenario === "idle") {
+      // Calibration: the same frame loop with no input (timer and vsync jitter of the harness).
+      await cameraAt(host, "fit");
+      return stats(scenario, await frames(180, () => {}), host);
+    }
     if (scenario.startsWith("pan-")) {
       const at = scenario.slice(4);
       await cameraAt(host, at === "fit" ? "fit" : Number(at) / 100);
@@ -201,7 +206,7 @@ export async function runScenario(host: BenchHost, scenario: string): Promise<Fr
   }
 }
 
-export const SCENARIOS = ["pan-fit", "pan-10", "pan-40", "pan-100", "zoom", "drag200"];
+export const SCENARIOS = ["idle", "pan-fit", "pan-10", "pan-40", "pan-100", "zoom", "drag200"];
 
 /** All scenarios plus the time to the first frame of the board. */
 export async function runAll(host: BenchHost): Promise<Record<string, unknown>> {

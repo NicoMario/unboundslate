@@ -7,6 +7,7 @@
 //   measured with the app font (memoised), like paper notes written larger
 //   when there is little to say.
 import { create } from "zustand";
+import { onFontsChange, wrapLines } from "./engine/text";
 
 interface StageState {
   on: boolean;
@@ -53,44 +54,13 @@ export function paperOf(color?: string): string {
   return /^#[0-9a-f]{3,8}$/i.test(color) ? color : PAPER[""];
 }
 
-let ctx: CanvasRenderingContext2D | null = null;
 const fitCache = new Map<string, number>();
-
-function measure(): CanvasRenderingContext2D | null {
-  if (ctx) return ctx;
-  if (typeof document === "undefined") return null;
-  ctx = document.createElement("canvas").getContext("2d");
-  return ctx;
-}
+// --- engine --- one text layout (engine/text.ts) for fitting, the DOM and the canvas
+onFontsChange(() => fitCache.clear());
 
 /** Number of wrapped lines `text` needs at `size` px within `width`. */
 export function lineCount(text: string, size: number, width: number, weight = 400): number {
-  const c = measure();
-  const avg = size * 0.52;
-  let lines = 0;
-  for (const para of text.split("\n")) {
-    const words = para.split(/\s+/).filter(Boolean);
-    if (!words.length) {
-      lines++;
-      continue;
-    }
-    if (c) c.font = `${weight} ${size}px "Geist Variable", ui-sans-serif, system-ui`;
-    const w = (s: string) => (c ? c.measureText(s).width : s.length * avg);
-    let line = "";
-    lines++;
-    for (const word of words) {
-      const next = line ? `${line} ${word}` : word;
-      if (w(next) <= width || !line) {
-        line = next;
-        // A single word wider than the box breaks over several lines.
-        if (w(line) > width) lines += Math.floor(w(line) / width);
-      } else {
-        lines++;
-        line = word;
-      }
-    }
-  }
-  return lines;
+  return wrapLines(text, size, width, weight).length;
 }
 
 /**
@@ -113,4 +83,28 @@ export function fitText(text: string, width: number, height: number, max = 28, m
   if (fitCache.size > 4000) fitCache.clear();
   fitCache.set(key, size);
   return size;
+}
+
+export interface StickyLayout {
+  pad: number;
+  footer: boolean;
+  innerW: number;
+  /** Height of the text area (above the footer). */
+  areaH: number;
+  size: number;
+  weight: number;
+  /** The wrapped lines, drawn as they are by the DOM and the canvas. */
+  lines: string[];
+}
+
+/** --- engine --- Layout of a paper sticky (BoardNode and the canvas scene share it). */
+export function stickyLayout(n: { width: number; height: number; text?: string; author?: string; tags?: string[]; votes?: number; style?: { fontSize?: number; bold?: boolean } }, voting: boolean): StickyLayout {
+  const text = n.text ?? "";
+  const pad = Math.max(12, Math.round(Math.min(n.width, n.height) * 0.08));
+  const footer = !!(n.author || n.tags?.length || n.votes || voting);
+  const innerW = n.width - pad * 2;
+  const areaH = n.height - pad * 2 - (footer ? 20 : 0);
+  const size = n.style?.fontSize ?? fitText(text, innerW, areaH, Math.round(Math.min(n.width, n.height) / 7.5));
+  const weight = n.style?.bold ? 500 : 400;
+  return { pad, footer, innerW, areaH, size, weight, lines: text ? wrapLines(text, size, innerW, weight) : [] };
 }

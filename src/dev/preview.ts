@@ -12,6 +12,8 @@ import { plan } from "../lib/planner";
 import { workMock } from "./preview-work";
 // --- calendar ---
 import { calendarMock } from "./calendarMock";
+// --- onboarding ---
+import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
 
@@ -38,8 +40,10 @@ if (nowParam) {
   }
   (globalThis as Any).Date = FixedDate;
 }
-localStorage.setItem("us-screen", params.get("screen") ?? "today");
-// --- github sync --- ?settings=<tab> opens that Settings tab
+// --- onboarding --- ?screen=onboarding shows the first launch; ?tab= opens a Settings tab
+localStorage.setItem("us-screen", onboardingPreview ? "today" : params.get("screen") ?? "today");
+if (params.get("tab")) localStorage.setItem("us-settings-tab", params.get("tab")!);
+// --- github sync --- ?settings=<tab> also opens that Settings tab
 if (params.get("settings")) localStorage.setItem("us-settings-tab", params.get("settings")!);
 if (params.get("scope")) localStorage.setItem("us-scope", params.get("scope")!);
 else localStorage.removeItem("us-scope");
@@ -157,6 +161,9 @@ mockIPC((cmd, args) => {
   // --- calendar ---
   const cal = calendarMock(cmd, a, fx, blocksFor);
   if (cal !== undefined) return cal;
+  // --- onboarding ---
+  const ob = onboardingMock(cmd, a);
+  if (ob !== undefined) return ob;
   switch (cmd) {
     case "get_app_info":
       return {
@@ -169,6 +176,7 @@ mockIPC((cmd, args) => {
         api_token: "preview-token",
         stdio_command: 'unboundslate mcp --vault "~/Demo Vault"',
         recent_vaults: [],
+        ...onboardingInfo(), // --- onboarding ---
       };
     case "list_clients":
       return fx.clients;

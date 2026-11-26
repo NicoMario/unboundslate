@@ -73,6 +73,13 @@ interface SlateState {
   settingsTab: string;
   /** What a scan found when the vault has no confirmed conventions yet. */
   conventionsHint: { clients: number; checkboxes: number; text: string } | null;
+  // --- onboarding ---
+  /** The first refresh finished (the shell or the onboarding can render). */
+  booted: boolean;
+  /** Full-window onboarding: first launch, or "New vault…" / "Open another folder…". */
+  onboarding: OnboardingState | null;
+  startOnboarding: (step: OnboardingStep, opts?: { cancellable?: boolean }) => void;
+  finishOnboarding: (then?: () => void) => void;
 
   boot: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -119,6 +126,14 @@ function saveRecent(ids: string[]) {
   }
 }
 
+// --- onboarding ---
+export type OnboardingStep = "where" | "new" | "open" | "conventions" | "extras";
+export interface OnboardingState {
+  step: OnboardingStep;
+  /** A vault is open behind it (Settings → New vault…): Esc on the first step returns to it. */
+  cancellable: boolean;
+}
+
 let toastSeq = 0;
 /** Only the latest openDoc request may set the document (clicks can overtake loads). */
 let docSeq = 0;
@@ -155,10 +170,25 @@ export const useSlate = create<SlateState>((set, get) => ({
   switcherOpen: false,
   settingsTab: localStorage.getItem("us-settings-tab") ?? "conventions",
   conventionsHint: null,
+  // --- onboarding ---
+  booted: false,
+  onboarding: null,
+  startOnboarding: (step, opts) => set({ onboarding: { step, cancellable: opts?.cancellable ?? true }, commandOpen: false, switcherOpen: false }),
+  finishOnboarding: (then) => {
+    set({ onboarding: null });
+    if (then) then();
+    else get().go("today");
+  },
 
   boot: async () => {
-    void get().loadConventions();
     await get().refresh();
+    // --- onboarding --- no vault yet: the onboarding instead of an empty shell
+    if (get().info?.needs_onboarding) {
+      set({ onboarding: { step: "where", cancellable: false }, booted: true });
+      return;
+    }
+    set({ booted: true });
+    void get().loadConventions();
     const { clients, scope } = get();
     if (scope && !clients.some((c) => c.name === scope)) get().setScope(null);
   },

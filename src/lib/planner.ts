@@ -20,6 +20,7 @@ import { addDays, isoDate, parseLocal, shortDate, startOfDay, statusLabel } from
 export type Screen = "today" | "work" | "knowledge" | "canvas" | "calendar" | "agents" | "settings";
 export type AppAction =
   | "open_vault"
+  | "new_vault" // --- onboarding ---
   | "open_demo"
   | "import_obsidian"
   | "import_onenote"
@@ -115,8 +116,9 @@ const SETTINGS_TABS: [RegExp, string, string][] = [
 ];
 
 const APP_ACTIONS: [RegExp, AppAction, string][] = [
-  [/^open (?:a |another )?vault$/, "open_vault", "Open another vault folder"],
-  [/^(?:open )?demo(?: vault)?$/, "open_demo", "Open the demo vault"],
+  [/^open (?:a |another )?(?:vault|folder)$/, "open_vault", "Open another vault folder"],
+  [/^(?:new|create)(?: a)? vault$/, "new_vault", "Create a new empty vault"], // --- onboarding ---
+  [/^(?:open )?(?:demo|sample data)(?: vault)?$/, "open_demo", "Open the sample data (fictional)"],
   [/^import obsidian$/, "import_obsidian", "Import an Obsidian vault"],
   [/^import onenote$/, "import_onenote", "Import a OneNote export"],
   [/^(?:rescan|re-?index)(?: vault)?$/, "rescan", "Re-index the vault"],

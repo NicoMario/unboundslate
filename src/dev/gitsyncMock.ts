@@ -79,7 +79,7 @@ export function gitSyncMock(cmd: string, a: Any, params: URLSearchParams): unkno
         device_flow: true,
         gh_cli: !g.connected,
         pat_url: "https://github.com/settings/personal-access-tokens/new?name=UnboundSlate",
-        detect: { is_repo: false, branch: null, remote_url: null, github_repo: null, has_commits: false, git_available: true, suggested_name: "unboundslate-research-notes" },
+        detect: { is_repo: false, branch: null, remote_url: null, github_repo: null, has_commits: false, git_available: true, cloud: null, suggested_name: "unboundslate-research-notes" },
       };
     case "gitsync_status":
       return status();

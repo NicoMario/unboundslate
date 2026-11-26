@@ -55,6 +55,8 @@ export interface GitDetect {
   github_repo: string | null;
   has_commits: boolean;
   git_available: boolean;
+  /** The cloud service that syncs the vault folder ("iCloud Drive"), if any. */
+  cloud: string | null;
   suggested_name: string;
 }
 

@@ -6,6 +6,7 @@ import type { AppAction, Step } from "./planner";
 import { useSlate } from "./store";
 import type { ImportFormat } from "./api";
 import { requestImport } from "./importRequest";
+import { switchVault } from "./vaults"; // --- onboarding ---
 
 async function runStep(step: Step): Promise<string> {
   const store = useSlate.getState();
@@ -66,19 +67,16 @@ export async function runAppAction(action: AppAction): Promise<void> {
   try {
     switch (action) {
       case "open_vault": {
-        const dir = await open({ directory: true, title: "Open a vault folder" });
-        if (typeof dir !== "string") return;
-        await api.openVault(dir);
-        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [], history: [], historyIndex: -1, recent: [] });
-        void store.loadConventions(); // --- conventions/ux ---
-        store.notify(`Opened ${dir.split("/").pop()}`);
+        // --- onboarding --- the same flow as Settings → Vault: look at the folder, then open it
+        store.startOnboarding("open");
         break;
       }
+      case "new_vault":
+        store.startOnboarding("new");
+        break;
       case "open_demo":
-        await api.openDemoVault();
-        useSlate.setState({ doc: null, canvasId: null, taskId: null, undoStack: [], history: [], historyIndex: -1, recent: [] });
-        void store.loadConventions(); // --- conventions/ux ---
-        store.notify("Opened the demo vault");
+        await switchVault({ kind: "demo" });
+        store.notify("Opened the sample data (fictional)");
         break;
       case "import_obsidian":
       case "import_onenote": {

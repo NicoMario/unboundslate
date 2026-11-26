@@ -401,6 +401,15 @@ function Choose({ conn, onDone }: { conn: GitConnection; onDone: () => void }) {
             <span className="text-[12px] text-steel">SSH uses the keys in ~/.ssh and your SSH agent; nothing is stored by UnboundSlate.</span>
           </Row>
         )}
+        {d.cloud && (
+          <Row label={`In ${d.cloud}`}>
+            <span className="text-amber">This vault is also synced by {d.cloud}.</span>
+            <span className="text-[12px] text-steel">
+              {d.cloud} would copy the .git folder between Macs as well, which can break the repository. Use one of the two: GitHub sync for a vault in a
+              local folder (recommended here), or {d.cloud} alone.
+            </span>
+          </Row>
+        )}
         <Row label="What gets committed">
           <span className="text-soft">Every note, board, annotation and attachment, plus conventions, automations, folds and the agent log.</span>
           <span className="text-[12px] text-steel">

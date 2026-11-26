@@ -192,6 +192,9 @@ pub struct GitDetect {
     pub github_repo: Option<String>,
     pub has_commits: bool,
     pub git_available: bool,
+    /// The cloud service that syncs the vault folder ("iCloud Drive"), if any.
+    #[serde(default)]
+    pub cloud: Option<String>,
     /// Default name for a new repository (`unboundslate-<vault folder>`).
     pub suggested_name: String,
 }
@@ -272,8 +275,9 @@ pub fn write_gitignore(root: &Path) -> CoreResult<()> {
     let inner = meta.join(".gitignore");
     let old = std::fs::read_to_string(&inner).unwrap_or_default();
     let mut lines: Vec<String> = vec![
-        "# Derived and machine-local data stays out of Git (index, locks, sync state, trash);".into(),
-        "# the files allowed below are user data and are kept in Git sync.".into(),
+        "# Derived and machine-local data stays out of Git (index, locks, sync state, trash,".into(),
+        "# SYNC-NOTE.txt); in cloud-synced vaults the index and lock live in the cache anyway.".into(),
+        "# The files allowed below are user data and are kept in Git sync.".into(),
         "*".into(),
         "!.gitignore".into(),
     ];
@@ -311,8 +315,11 @@ pub fn commit_message(files: usize, host: &str, agent_lines: &[String]) -> Strin
 type Entry = (String, String);
 
 impl Vault {
+    /// Machine-local, next to the index: `.unboundslate/` for a local vault,
+    /// the cache folder for a vault in iCloud Drive, Google Drive & co.
+    /// (core/cloud.rs), so two Macs never share it through the cloud.
     fn git_state_path(&self) -> std::path::PathBuf {
-        self.root().join(META_DIR).join(STATE_FILE)
+        self.state_dir().join(STATE_FILE)
     }
 
     fn git_state_file(&self) -> StateFile {
@@ -350,7 +357,7 @@ impl Vault {
     pub fn git_detect(&self) -> GitDetect {
         let g = Git::new(self.root());
         let folder = self.root().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let mut d = GitDetect { suggested_name: github::default_repo_name(&folder), ..Default::default() };
+        let mut d = GitDetect { suggested_name: github::default_repo_name(&folder), cloud: self.sync_location().map(|l| l.name.clone()), ..Default::default() };
         d.git_available = g.raw(&["--version"], git::LOCAL_TIMEOUT).map(|o| o.ok).unwrap_or(false);
         d.is_repo = self.root().join(".git").exists() && g.raw(&["rev-parse", "--git-dir"], git::LOCAL_TIMEOUT).map(|o| o.ok).unwrap_or(false);
         if !d.is_repo {

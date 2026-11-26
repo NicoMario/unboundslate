@@ -81,7 +81,8 @@ flowchart TB
 - **Canvas:** the interactive infinite canvas on the board, with "What agents read" (areas, elements, flows, frames, votes and the Mermaid source) beside it. Details: [canvas.md](canvas.md).
 - **Calendar:** read-only day view of the time blocks with previous/next day.
 - **Agents** (⌘K → "agents", or "Connect an agent" on Today): MCP endpoints, token, tools and index counts.
-- **Settings** (last text item of the top bar, ⌘,): tabs Conventions · Agents · Sync · Import · Calendar · Vault health. When a vault has no confirmed conventions yet, one amber text token in the top bar says what a scan found ("1 client and 91 open checkboxes found · review"). Details: [conventions.md](conventions.md).
+- **Onboarding** (first launch, and Settings → Vault → New vault… / Open another folder…): full window, one bright action per step: where the files live (new empty vault with cloud-folder suggestions, existing folder, sample data), the conventions of an existing folder, then optional appearance, agent command and GitHub sync. Esc goes back while no vault was opened. Details: [onboarding.md](onboarding.md).
+- **Settings** (last text item of the top bar, ⌘,): tabs Vault · Conventions · Agents · Sync · Import · Calendar · Vault health · Appearance. Vault: the open folder (Show in Finder), where it syncs, Open another folder…, New vault…, recent vaults, sample data. Vault health also lists possible sync conflict copies and files not downloaded yet. While the sample data is open, the top bar says “Sample data · fictional”. When a vault has no confirmed conventions yet, one amber text token in the top bar says what a scan found ("1 client and 91 open checkboxes found · review"). Details: [conventions.md](conventions.md).
 - **Quick switcher** (⌘O / ⌘P) and **history** (⌘[ / ⌘]); the Knowledge page tree is a collapsible folder tree with rename and delete. Details: [conventions.md](conventions.md#navigation).
 
 ### Command: sentence → plan → Run → Undo
@@ -118,7 +119,7 @@ What the planner understands today:
 | `done webhook`, `erledigt webhook`, `start deploy eu`, `move #142 to review` | Status change on the best-matching open task (title words, issue number). Shows what it unblocks or that it is still blocked. |
 | `work`, `go to calendar`, `agents` | Navigation |
 | `open rfp review`, `find webhook`, `What is blocking the pilot?` | Hybrid search, ↑↓ and ⏎ to open |
-| `open vault`, `demo`, `import obsidian`, `import onenote`, `rescan` | Vault actions |
+| `open vault`, `new vault`, `demo` / `sample data`, `import obsidian`, `import onenote`, `rescan` | Vault actions (open and new go through the onboarding steps) |
 
 ### New Rust commands
 
@@ -136,7 +137,7 @@ npm test                                  # planner unit tests (Vitest)
 npm run dev                               # then open http://localhost:1420/preview.html?screen=work&now=2026-11-25T09:40
 ```
 
-`preview.html` runs the UI in any browser with the Tauri bridge mocked by `src/dev/preview.ts` and demo-vault fixtures (`src/dev/fixtures.json`, regenerated with `node scripts/gen-fixtures.mjs`). Query parameters: `screen`, `scope`, `now` (fixed clock). Writes only change the in-memory fixtures. It is not part of the production build. Headless screenshots work with Playwright WebKit, the same engine as the macOS webview.
+`preview.html` runs the UI in any browser with the Tauri bridge mocked by `src/dev/preview.ts` and demo-vault fixtures (`src/dev/fixtures.json`, regenerated with `node scripts/gen-fixtures.mjs`). Query parameters: `screen` (also `onboarding`, with `step=where|new|open|conventions|extras`), `tab` (Settings tab), `scope`, `now` (fixed clock). Writes only change the in-memory fixtures. It is not part of the production build. Headless screenshots work with Playwright WebKit, the same engine as the macOS webview.
 
 ## Watch out for
 

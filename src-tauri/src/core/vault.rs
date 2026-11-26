@@ -197,6 +197,12 @@ pub struct Vault {
     write_lock: super::writelock::WriteLock,
     /// Likely secrets per note path (filled on first use, kept up to date on indexing).
     secrets: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<super::secret_scan::SecretHit>>>>,
+    // --- onboarding ---
+    /// Where the index and the write lock live: `.unboundslate/` for a local
+    /// folder, a local cache directory for a synced one (core/cloud.rs).
+    state_dir: PathBuf,
+    /// The sync client or network volume the vault lives in, if any.
+    location: Option<super::cloud::SyncLocation>,
 }
 
 struct Journal {
@@ -254,21 +260,59 @@ pub fn slugify(title: &str) -> String {
 impl Vault {
     /// Open (or initialize) a vault at `root`.
     pub fn open(root: impl Into<PathBuf>) -> CoreResult<Arc<Self>> {
+        Self::open_in(root, &super::cloud::cache_base())
+    }
+
+    // --- onboarding ---
+    /// [`Vault::open`] with an explicit cache base for synced folders
+    /// (`$UNBOUNDSLATE_CACHE_DIR` or `~/Library/Caches/<app>` by default).
+    pub fn open_in(root: impl Into<PathBuf>, cache_base: &Path) -> CoreResult<Arc<Self>> {
         let root: PathBuf = root.into();
         std::fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
+        let location = super::cloud::detect(&root);
+        let state_dir = super::cloud::state_dir_for(&root, cache_base, location.as_ref());
+        Self::open_at(root, state_dir, location)
+    }
+
+    fn open_at(root: PathBuf, state_dir: PathBuf, location: Option<super::cloud::SyncLocation>) -> CoreResult<Arc<Self>> {
         let meta = root.join(META_DIR);
         std::fs::create_dir_all(&meta)?;
         let gitignore = meta.join(".gitignore");
         if !gitignore.exists() {
             std::fs::write(&gitignore, "# Derived data; rebuilt from the vault files.\n*\n")?;
         }
-        let index = Index::open(&meta.join("index.sqlite"))?;
+        // --- onboarding --- index and lock outside a synced folder
+        if state_dir != meta {
+            std::fs::create_dir_all(&state_dir)?;
+            super::cloud::migrate_index(&meta, &state_dir);
+            let note = meta.join("SYNC-NOTE.txt");
+            if !note.exists() {
+                let _ = super::writelock::atomic_write(&note, super::cloud::SYNC_NOTE.as_bytes());
+            }
+            // Lets anyone find the vault a cache folder belongs to.
+            let owner = state_dir.join("vault-path.txt");
+            if !owner.exists() {
+                let _ = std::fs::write(&owner, root.to_string_lossy().as_bytes());
+            }
+        }
+        let index = Index::open(&state_dir.join("index.sqlite"))?;
         let (events, _) = broadcast::channel(1024);
         // --- conventions/ux ---
         let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
-        let write_lock = super::writelock::WriteLock::new(&meta);
-        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default() }))
+        let write_lock = super::writelock::WriteLock::new(&state_dir);
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default(), state_dir, location }))
+    }
+
+    // --- onboarding ---
+    /// Where the index and the write lock live (see core/cloud.rs).
+    pub fn state_dir(&self) -> &Path {
+        &self.state_dir
+    }
+
+    /// The sync client or network volume the vault lives in, if any.
+    pub fn sync_location(&self) -> Option<&super::cloud::SyncLocation> {
+        self.location.as_ref()
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -279,8 +323,9 @@ impl Vault {
         let (events, _) = broadcast::channel(1024);
         // --- conventions/ux ---
         let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
-        let write_lock = super::writelock::WriteLock::new(&root.join(META_DIR));
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default() }))
+        let state_dir = root.join(META_DIR);
+        let write_lock = super::writelock::WriteLock::new(&state_dir);
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default(), state_dir, location: None }))
     }
 
     pub fn root(&self) -> &Path {
@@ -607,6 +652,12 @@ impl Vault {
         }
         if !abs.exists() {
             self.remove_file(abs)?;
+            return Ok(None);
+        }
+        // --- onboarding --- an online-only file (File Provider "dataless") is
+        // not read: that would start a download and can block the scan. It
+        // keeps its last index entry and is listed under Vault health.
+        if std::fs::metadata(abs).map(|m| super::cloud::is_dataless(&m)).unwrap_or(false) {
             return Ok(None);
         }
         // --- performance --- stored hash without a query during a scan

@@ -1,5 +1,5 @@
 // Settings: everything that configures the vault and the app, reachable from
-// the top bar (⌘,). Tabs: Conventions · Agents · Sync · Import · Calendar ·
+// the top bar (⌘,). Tabs: Vault · Conventions · Agents · Sync · Import · Calendar ·
 // Vault health · Appearance.
 // Conventions map a user's vocabulary (customer:, 20 Kunden/<name>/,
 // German statuses, - [ ] action items) onto the core model; the app
@@ -17,8 +17,11 @@ import { Sync } from "./Sync";
 import { GitSync } from "./GitSync";
 import { ImportSection } from "./Import";
 import { Settings as CalendarSettings } from "../calendar/Settings";
+// --- onboarding ---
+import { VaultTab, CloudHealthSection } from "./VaultSettings";
 
 const TABS = [
+  { id: "vault", label: "Vault" }, // --- onboarding ---
   { id: "conventions", label: "Conventions" },
   { id: "agents", label: "Agents" },
   { id: "sync", label: "Sync" },
@@ -43,6 +46,7 @@ export function SettingsScreen() {
         <Tabs label="Settings" value={tab} options={TABS} onChange={(t) => openSettings(t)} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {tab === "vault" && <VaultTab />}
         {tab === "conventions" && <ConventionsView />}
         {tab === "agents" && <Agents />}
         {tab === "sync" && (
@@ -136,6 +140,8 @@ function HealthTab() {
           ))}
         </div>
       )}
+      {/* --- onboarding --- conflict copies, online-only files, leftover temp files */}
+      <CloudHealthSection />
     </div>
   );
 }

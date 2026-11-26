@@ -149,6 +149,15 @@ export interface AppInfo {
   api_token: string;
   stdio_command: string;
   recent_vaults: string[];
+  // --- onboarding ---
+  /** No vault chosen yet: the app shows the onboarding. */
+  needs_onboarding?: boolean;
+  /** The configured vault folder was not found at launch. */
+  missing_vault?: string | null;
+  /** The sync client or network volume the vault lives in. */
+  location?: import("./vaults").SyncLocation | null;
+  /** Where index and write lock live (outside the vault for synced folders). */
+  state_dir?: string;
 }
 
 export interface ClientInfo {

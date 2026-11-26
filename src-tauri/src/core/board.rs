@@ -32,6 +32,11 @@ pub struct BoardDoc {
     pub topology: Topology,
     /// Vault path of the note this board mirrors (Doc ↔ Canvas), if any.
     pub doc: Option<String>,
+    // --- data safety ---
+    /// Set by a save that met a conflicting change on disk: the other
+    /// version of the board, kept as its own file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_copy: Option<String>,
 }
 
 fn frame(id: String, label: &str, x: f64, y: f64, w: f64, h: f64) -> CanvasNode {
@@ -179,7 +184,7 @@ impl Vault {
         let canvas = super::excalidraw::parse_board(&node.path, &text)?; // --- agent tooling ---
         let topology = self.index.canvas(&node.id)?.map(|(_, t)| t).ok_or_else(|| CoreError::NotFound(node.id.clone()))?;
         let doc = canvas.extra.get("doc").and_then(|v| v.as_str()).map(str::to_string);
-        Ok(BoardDoc { path: node.path, id: node.id, canvas, topology, doc })
+        Ok(BoardDoc { path: node.path, id: node.id, canvas, topology, doc, conflict_copy: None })
     }
 
     /// Validate and write a board, then return it re-read with a fresh topology.

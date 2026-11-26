@@ -91,6 +91,19 @@ export interface NodeContext {
   related?: NodeSummary[];
   open_blockers: string[];
   canvas_topology?: Topology;
+  /** --- data safety --- set when the note holds likely secrets (API keys, passwords). */
+  secrets_warning?: string;
+}
+
+/** --- data safety --- result of `save_node_raw`. */
+export interface SaveOutcome {
+  id: string;
+  /** The note as it is on disk now. */
+  raw: string;
+  /** A change made on disk meanwhile was merged in. */
+  merged: boolean;
+  /** The editor's version, saved next to the note because it overlapped a change on disk. */
+  conflict_copy?: string;
 }
 
 export interface NodeDocument {
@@ -374,6 +387,8 @@ export interface BoardDoc {
   topology: Topology;
   /** Note this board mirrors (Doc ↔ Canvas). */
   doc: string | null;
+  /** --- data safety --- the other version, kept as its own board after a conflicting save. */
+  conflict_copy?: string;
 }
 
 export interface Schedule {
@@ -589,7 +604,8 @@ export const api = {
   search: (query: string, filter?: NodeFilter, mode?: SearchMode) =>
     invoke<NodeSummary[]>("search_nodes", { query, filter, mode }),
   getNode: (reference: string) => invoke<NodeDocument>("get_node", { reference }),
-  saveNodeRaw: (path: string, raw: string) => invoke<string>("save_node_raw", { path, raw }),
+  // --- data safety --- `base`: the text the editor started from; a change on disk meanwhile is merged or kept as a conflict copy.
+  saveNodeRaw: (path: string, raw: string, base?: string) => invoke<SaveOutcome>("save_node_raw", { path, raw, base: base ?? null }),
   createNote: (title: string, folder?: string, nodeType?: string) =>
     invoke<NodeSummary>("create_note", { title, folder, nodeType }),
   listClients: () => invoke<ClientInfo[]>("list_clients"),
@@ -599,7 +615,7 @@ export const api = {
   trashNode: (path: string) => invoke<string>("trash_node", { path }),
   restoreNode: (trashPath: string, path: string) => invoke<string | null>("restore_node", { trashPath, path }),
   getBoard: (reference: string) => invoke<BoardDoc>("get_board", { reference }),
-  saveBoard: (path: string, canvas: CanvasDoc) => invoke<BoardDoc>("save_board", { path, canvas }),
+  saveBoard: (path: string, canvas: CanvasDoc, base?: CanvasDoc) => invoke<BoardDoc>("save_board", { path, canvas, base: base ?? null }),
   createBoard: (title: string, client?: string | null) => invoke<BoardDoc>("create_board", { title, client: client ?? null }),
   docBoard: (note: string) => invoke<BoardDoc>("doc_board", { note }),
   cardToDoc: (path: string, nodeId: string) => invoke<BoardDoc>("card_to_doc", { path, nodeId }),
@@ -615,7 +631,7 @@ export const api = {
   resolveEmbed: (inner: string) => invoke<Transclusion>("resolve_embed", { inner }),
   knowledgeGraph: (client?: string | null) => invoke<KnowledgeGraph>("knowledge_graph", { client: client ?? null }),
   getAnnotations: (asset: string) => invoke<AnnotationLayer>("get_annotations", { asset }),
-  saveAnnotations: (layer: AnnotationLayer) => invoke<SavedAnnotations>("save_annotations", { layer }),
+  saveAnnotations: (layer: AnnotationLayer, base?: AnnotationLayer | null) => invoke<SavedAnnotations>("save_annotations", { layer, base: base ?? null }),
   importVault: (source: string, format: "obsidian" | "onenote", dest?: string) =>
     invoke<ImportReport>("import_vault", { source, format, dest }),
   agentActivity: (limit?: number) => invoke<AgentAction[]>("agent_activity", { limit: limit ?? null }),

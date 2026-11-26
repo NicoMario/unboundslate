@@ -223,9 +223,15 @@ mod tests {
     fn mcp_import_preview_is_read_only() {
         let dir = tempfile::tempdir().unwrap();
         let vault = crate::core::Vault::open_ephemeral(dir.path()).unwrap();
-        let src = fixtures::path("jira/issues.csv").display().to_string();
-        // Available in read-only mode; the format is detected.
-        let v = crate::mcp::tools::call(&vault, "import_preview", &serde_json::json!({ "source": src, "limit": 2 }), true, None).unwrap();
+        let outside = fixtures::path("jira/issues.csv").display().to_string();
+        // --- data safety --- off in read-only mode, and only inside the vault.
+        assert!(crate::mcp::tools::call(&vault, "import_preview", &serde_json::json!({ "source": outside }), true, None).is_err());
+        let err = crate::mcp::tools::call(&vault, "import_preview", &serde_json::json!({ "source": outside }), false, None).unwrap_err();
+        assert!(format!("{err:?}").contains("outside the vault"), "{err:?}");
+        std::fs::create_dir_all(dir.path().join("exports")).unwrap();
+        std::fs::copy(fixtures::path("jira/issues.csv"), dir.path().join("exports/issues.csv")).unwrap();
+        // The format is detected; a vault-relative source works.
+        let v = crate::mcp::tools::call(&vault, "import_preview", &serde_json::json!({ "source": "exports/issues.csv", "limit": 2 }), false, None).unwrap();
         assert_eq!(v["format"], "jira");
         assert_eq!(v["total_files"], 5);
         assert_eq!(v["files"].as_array().unwrap().len(), 2);

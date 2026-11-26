@@ -379,13 +379,17 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
     return () => onWide(false);
   }, [mode, onWide]);
   const [draft, setDraft] = useState(doc?.raw ?? "");
+  /** --- data safety --- the text the source draft started from. */
+  const [draftBase, setDraftBase] = useState(doc?.raw ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [allNodes, setAllNodes] = useState<NodeSummary[]>(nodes);
 
   useEffect(() => {
-    if (!dirty) setDraft(doc?.raw ?? "");
+    if (dirty) return;
+    setDraft(doc?.raw ?? "");
+    setDraftBase(doc?.raw ?? "");
   }, [doc?.raw, dirty]);
 
   // Link autocomplete spans the whole vault, not only the current client scope.
@@ -408,9 +412,12 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   async function saveSource() {
     setSaving(true);
     try {
-      await api.saveNodeRaw(node.path, draft);
+      const r = await api.saveNodeRaw(node.path, draft, draftBase);
+      setDraft(r.raw);
+      setDraftBase(r.raw);
       setDirty(false);
-      notify(`Saved ${node.path}`);
+      if (r.conflict_copy) conflictNotice(r.conflict_copy);
+      else notify(r.merged ? `Saved ${node.path} (merged with a change made meanwhile)` : `Saved ${node.path}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -429,9 +436,17 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
     }
   }
 
-  async function saveFromEditor(raw: string) {
+  // --- data safety ---
+  function conflictNotice(copy: string) {
+    setError(`${cleanTitle(node.title)} was changed elsewhere at the same place you edited. The version on disk is shown; yours is saved as ${copy}.`);
+    void refresh();
+  }
+
+  async function saveFromEditor(raw: string, base: string) {
     try {
-      await api.saveNodeRaw(node.path, raw);
+      const r = await api.saveNodeRaw(node.path, raw, base);
+      if (r.conflict_copy) conflictNotice(r.conflict_copy);
+      return r;
     } catch (e) {
       setError(errorMessage(e));
       throw e;
@@ -447,6 +462,12 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
         <div className="flex items-start justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{meta.join(" · ")}</span>
+            {/* --- data safety --- */}
+            {context.secrets_warning && (
+              <span role="note" className="text-amber text-[13px]" data-testid="secrets-warning">
+                {context.secrets_warning}
+              </span>
+            )}
             {!titleInBody && <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>}
           </div>
           {mode === "source" ? (

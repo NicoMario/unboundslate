@@ -326,6 +326,9 @@ impl Index {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        // --- data safety --- a second process (app + headless MCP) on the same
+        // index waits for the other's write instead of failing with "database is locked".
+        conn.busy_timeout(std::time::Duration::from_secs(60))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         Self::init(conn)
@@ -600,7 +603,7 @@ impl Index {
     /// Returns the id under which it was stored.
     pub fn upsert_markdown(&self, path: &str, node: &Node, hash: &str) -> CoreResult<String> {
         let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?; // --- data safety --- (waits for another process instead of SQLITE_BUSY)
         Self::remove_path_rows(&tx, path)?;
         let fm = &node.frontmatter;
         let id = Self::claim_id(&tx, &fm.id, path)?;
@@ -683,7 +686,7 @@ impl Index {
     /// Index a `.canvas.json` board together with its computed topology.
     pub fn upsert_canvas(&self, path: &str, canvas: &Canvas, topo: &Topology, hash: &str) -> CoreResult<String> {
         let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?; // --- data safety --- (waits for another process instead of SQLITE_BUSY)
         Self::remove_path_rows(&tx, path)?;
         let wanted = canvas.id.clone().unwrap_or_else(|| markdown::derive_id(path));
         let id = Self::claim_id(&tx, &wanted, path)?;
@@ -733,7 +736,7 @@ impl Index {
     /// Index a binary asset (PDF, image, audio) with its extracted text.
     pub fn upsert_asset(&self, path: &str, node_type: &str, text: &str, hash: &str) -> CoreResult<String> {
         let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?; // --- data safety --- (waits for another process instead of SQLITE_BUSY)
         Self::remove_path_rows(&tx, path)?;
         let id = Self::claim_id(&tx, &markdown::derive_id(&format!("asset:{path}")), path)?;
         let title = file_stem(path);
@@ -782,7 +785,7 @@ impl Index {
     /// Remove whatever is indexed for `path` (file deleted or renamed).
     pub fn remove_path(&self, path: &str) -> CoreResult<()> {
         let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?; // --- data safety --- (waits for another process instead of SQLITE_BUSY)
         // --- fidelity --- a move shows up as remove + create: keep the id for the new path
         tx.execute(
             "INSERT INTO recent_removals (content_hash, id, path, removed_at) \

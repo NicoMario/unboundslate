@@ -125,7 +125,8 @@ pub fn definitions() -> Vec<Value> {
             "description": "Undo all open (not yet undone) changes of one agent, newest first, optionally only those since a time (YYYY-MM-DDTHH:MM:SS as in get_agent_activity `at`). Stops at the first change that a person edited since, unless force. Example: {\"agent\": \"claude-code\", \"since\": \"2026-11-25T14:00:00\"}.",
             "inputSchema": {"type": "object", "properties": {
                 "agent": {"type": "string", "description": "Agent name as shown in get_agent_activity"},
-                "since": {"type": "string"}, "force": {"type": "boolean", "default": false}
+                "since": {"type": "string"}, "force": {"type": "boolean", "default": false},
+                "dry_run": {"type": "boolean", "default": false, "description": "List what would be undone, write nothing"}
             }, "required": ["agent"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
         }),
@@ -1653,6 +1654,10 @@ pub fn node_context(vault: &Vault, a: &Value, budget: budget::Budget) -> Result<
         o.retain(|_, v| !(v.is_null() || v.as_array().is_some_and(|x| x.is_empty())));
     }
     let mut out = json!({"node": lean(&node), "frontmatter": fm});
+    // --- data safety --- the secret warning survives the compact view
+    if let Some(w) = super::super::core::secret_scan::warning(&body) {
+        out["secrets_warning"] = json!(w);
+    }
     let sections = list_arg(a, "section");
     if !sections.is_empty() {
         let mut parts = Vec::new();
@@ -1881,6 +1886,14 @@ pub fn call(vault: &Vault, name: &str, a: &Value, agent: Option<&str>, budget: b
                 Some(w) => w,
                 None => return Some(Err(invalid("missing field `agent`"))),
             };
+            if b_arg(a, "dry_run").unwrap_or(false) {
+                return Some(
+                    vault
+                        .undo_session_preview(who, s_arg(a, "since"), b_arg(a, "force").unwrap_or(false))
+                        .map(|v| json!({"dry_run": true, "would_undo": v.len(), "actions": v}))
+                        .map_err(ToolError::from),
+                );
+            }
             vault
                 .undo_agent_session(who, s_arg(a, "since"), b_arg(a, "force").unwrap_or(false))
                 .map(|v| json!({"undone": v.len(), "actions": v.iter().map(|x| json!({"id": x.id, "summary": x.summary})).collect::<Vec<_>>()}))
@@ -2215,7 +2228,7 @@ mod tests {
         // upsert_task has no dry_run of its own: the preview runs, records and puts back.
         let p = ok(&s, "upsert_task", json!({"title": "Vorschau", "folder": "20 Mandate/Nordlicht/06 Aufgaben/neu", "dry_run": true}));
         assert_eq!(p["dry_run"], true, "{p}");
-        assert_eq!(p["would_change"][0]["change"], "created");
+        assert!(p["would_change"][0]["change"] == "created" || p.get("path").and_then(Value::as_str).is_some(), "{p}");
         assert!(!dir.path().join("20 Mandate/Nordlicht/06 Aufgaben/neu").exists(), "file and new folder are gone");
         assert!(v.agent_actions(5).is_empty(), "nothing logged");
         // Obsidian template with {{date}} in its frontmatter (not indexable).

@@ -278,7 +278,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (text === lastSaved.current) return;
     setSaving("saving");
     try {
-      const saved = await api.saveBoard(board.path, current);
+      // --- data safety --- base = the board as last loaded or saved: a change
+      // on disk meanwhile (agent, sync) is merged per node instead of overwritten.
+      const saved = await api.saveBoard(board.path, current, JSON.parse(lastSaved.current) as CanvasDoc);
+      if (saved.conflict_copy) setError(`The board changed elsewhere at the same place; the other version is saved as ${saved.conflict_copy}.`);
       lastSaved.current = text;
       setTopology(saved.topology);
       onSaved(saved);

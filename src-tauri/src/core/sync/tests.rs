@@ -112,6 +112,36 @@ fn folder_backend_two_devices_end_to_end() {
     assert_eq!(a.vault.sync_status().pending, 0);
 }
 
+// --- data safety ---
+#[test]
+fn joining_with_a_diverged_copy_records_conflicts_and_never_doubles() {
+    let backend = MemoryBackend::default();
+    let a = Device::new();
+    let b = Device::new();
+    // Both Macs already hold a copy of the vault (git, iCloud, USB) that differs in one line.
+    let body: String = (0..100).map(|i| format!("line {i}\n")).collect();
+    let note = format!("---\nid: n\ntitle: N\n---\n{body}");
+    a.write("n.md", &note);
+    b.write("n.md", &note.replace("line 50\n", "line 50 (edited on B)\n"));
+    a.write("same.md", "identical\n");
+    b.write("same.md", "identical\n");
+    let made = a.vault.sync_setup(&backend, &req(SetupMode::Create, "Studio"), &a.secrets, None).unwrap();
+    a.sync(&backend);
+    let mut join = req(SetupMode::Join, "MacBook");
+    join.recovery_key = made.recovery_key;
+    b.vault.sync_setup(&backend, &join, &b.secrets, None).unwrap();
+    let r = b.sync(&backend);
+    assert_eq!(r.conflicts, vec!["n.md".to_string()], "{r:?}");
+    let text = b.read("n.md").unwrap();
+    assert_eq!(text.lines().count(), 104, "not doubled");
+    assert!(text.contains("line 50 (edited on B)"), "B's version stays in place");
+    assert_eq!(b.read("same.md").as_deref(), Some("identical\n"));
+    let c = &b.vault.sync_conflicts()[0];
+    let versions = b.vault.sync_conflict_versions(&c.id).unwrap();
+    let v = serde_json::to_value(&versions).unwrap().to_string();
+    assert!(v.contains("line 50\\n") && v.contains("line 50 (edited on B)"), "both versions are kept");
+}
+
 #[test]
 fn markdown_edits_on_both_devices_merge() {
     let backend = MemoryBackend::default();

@@ -153,6 +153,10 @@ pub struct NodeContext {
     pub transclusions: Vec<Transclusion>,
     pub unlinked_mentions: Vec<NodeSummary>,
     pub open_blockers: Vec<String>,
+    // --- data safety ---
+    /// Set when the note holds likely secrets (API keys, passwords, keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets_warning: Option<String>,
     /// Notes about the same thing (semantic search), not already linked.
     #[serde(default)]
     pub related: Vec<NodeSummary>,
@@ -186,6 +190,11 @@ pub struct Vault {
     // --- conventions/ux ---
     /// A user's vocabulary (core/conventions.rs), applied when indexing.
     pub(crate) conventions: std::sync::RwLock<Arc<super::conventions::Conventions>>,
+    // --- data safety ---
+    /// Serializes every write and read-modify-write (also across processes).
+    write_lock: super::writelock::WriteLock,
+    /// Likely secrets per note path (filled on first use, kept up to date on indexing).
+    secrets: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<super::secret_scan::SecretHit>>>>,
 }
 
 struct Journal {
@@ -200,6 +209,11 @@ pub struct FileChange {
     pub path: String,
     pub before: Option<String>,
     pub after_hash: Option<String>,
+    // --- data safety ---
+    /// The content after the action (lets a later, out-of-order undo revert
+    /// only this action's lines). Missing in logs written before 2026-11.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 /// File-name friendly slug of a title.
@@ -251,7 +265,8 @@ impl Vault {
         let (events, _) = broadcast::channel(1024);
         // --- conventions/ux ---
         let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
-        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions }))
+        let write_lock = super::writelock::WriteLock::new(&meta);
+        Ok(Arc::new(Self { root, index, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default() }))
     }
 
     /// Vault backed by an in-memory index (tests).
@@ -262,7 +277,8 @@ impl Vault {
         let (events, _) = broadcast::channel(1024);
         // --- conventions/ux ---
         let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
-        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions }))
+        let write_lock = super::writelock::WriteLock::new(&root.join(META_DIR));
+        Ok(Arc::new(Self { root, index: Index::open_in_memory()?, events, journal: Default::default(), log_lock: Default::default(), recognizer: Default::default(), annotation_lock: Default::default(), automation: Default::default(), conventions, write_lock, secrets: Default::default() }))
     }
 
     pub fn root(&self) -> &Path {
@@ -296,6 +312,7 @@ impl Vault {
         }
         // Recognition took a while: merge the results into the layer as it is
         // now, so strokes drawn meanwhile are kept (and read next time).
+        let _write = self.write_lock()?; // --- data safety --- (lock order: write, then annotation)
         let _guard = self.annotation_lock.lock().unwrap_or_else(|p| p.into_inner());
         let mut layer = self.annotation_layer(asset_rel)?;
         let mut changed = false;
@@ -349,6 +366,9 @@ impl Vault {
     }
 
     /// Absolute path for a vault-relative path, rejecting anything that escapes the vault.
+    // --- data safety --- symlinks are resolved: a path whose deepest
+    // existing part resolves outside the vault root is refused, for reads
+    // and writes alike (symlinks that stay inside the vault keep working).
     pub fn abs_path(&self, rel: &str) -> CoreResult<PathBuf> {
         let rel_path = Path::new(rel);
         if rel_path.is_absolute()
@@ -356,7 +376,79 @@ impl Vault {
         {
             return Err(CoreError::PathEscape(rel.to_string()));
         }
-        Ok(self.root.join(rel_path))
+        let abs = self.root.join(rel_path);
+        self.ensure_contained(&abs, rel)?;
+        Ok(abs)
+    }
+
+    // --- data safety ---
+    /// Resolve the deepest existing ancestor of `abs` (following symlinks;
+    /// cycles and dangling links are refused) and require it to lie inside
+    /// the vault root.
+    fn ensure_contained(&self, abs: &Path, rel: &str) -> CoreResult<()> {
+        let mut p: &Path = abs;
+        loop {
+            match std::fs::canonicalize(p) {
+                Ok(real) => {
+                    return if real.starts_with(&self.root) {
+                        Ok(())
+                    } else {
+                        Err(CoreError::PathEscape(format!("{rel} (resolves to {} through a symbolic link)", real.display())))
+                    };
+                }
+                Err(e) => {
+                    if std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+                        return Err(CoreError::PathEscape(format!("{rel} (unresolvable symbolic link: {e})")));
+                    }
+                    match p.parent() {
+                        Some(parent) if parent.starts_with(&self.root) && parent != p => p = parent,
+                        _ => return Ok(()),
+                    }
+                }
+            }
+        }
+    }
+
+    // --- data safety ---
+    /// The absolute path for writing `rel`: contained in the vault (see
+    /// [`Vault::abs_path`]), not a symbolic link itself (a rename would
+    /// replace the link) and not inside a hidden folder such as `.git`,
+    /// `.obsidian` or `.unboundslate` (except the app's own rule file).
+    pub fn writable_path(&self, rel: &str) -> CoreResult<PathBuf> {
+        let abs = self.abs_path(rel)?;
+        let internal = rel == format!("{META_DIR}/automations.json");
+        if !internal && rel.split('/').any(|c| c.starts_with('.') && c.len() > 1) {
+            return Err(CoreError::PathEscape(format!("{rel} (hidden files and folders are not written)")));
+        }
+        if std::fs::symlink_metadata(&abs).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+            return Err(CoreError::PathEscape(format!("{rel} is a symbolic link; edit the file it points to instead")));
+        }
+        Ok(abs)
+    }
+
+    // --- data safety ---
+    /// Take the vault write lock (re-entrant). Hold the guard around every
+    /// read-modify-write so concurrent writers cannot interleave.
+    pub fn write_lock(&self) -> CoreResult<super::writelock::WriteGuard<'_>> {
+        self.write_lock.acquire()
+    }
+
+    // --- data safety ---
+    /// Read a vault file and, while the write lock is held, remember its
+    /// hash so a later `write_file` refuses to overwrite a change made by
+    /// another program in between.
+    pub fn read_tracked(&self, rel: &str) -> CoreResult<String> {
+        let abs = self.abs_path(rel)?;
+        let text = std::fs::read_to_string(&abs)?;
+        self.write_lock.note_read(rel, Some(content_hash(&text)));
+        Ok(text)
+    }
+
+    // --- data safety ---
+    /// Remember that `rel` does not exist yet (a create must not overwrite a
+    /// file another program creates meanwhile).
+    pub(crate) fn note_absent(&self, rel: &str) {
+        self.write_lock.note_read(rel, None);
     }
 
     pub fn is_ignored(&self, abs: &Path) -> bool {
@@ -513,6 +605,7 @@ impl Vault {
                 // --- work (Trello/Jira) --- what the automation rules compare against
                 let before = if emit { self.index.get_summary_by_path(&rel)?.or(self.index.get_summary(&node.frontmatter.id)?) } else { None };
                 let id = self.index.upsert_markdown(&rel, &node, &hash)?;
+                self.note_secrets(&rel, Some(&text)); // --- data safety ---
                 self.index.set_problems(&rel, "frontmatter", &parsed.problems)?;
                 let encoding = if lossy { vec!["not valid UTF-8: indexed with replacement characters; read-only in UnboundSlate".to_string()] } else { vec![] };
                 self.index.set_problems(&rel, "encoding", &encoding)?;
@@ -564,25 +657,75 @@ impl Vault {
             self.index.remove_annotation_layer(rel.trim_end_matches(annotations::SIDECAR_SUFFIX))?;
         } else {
             self.index.remove_path(&rel)?;
+            self.note_secrets(&rel, None); // --- data safety ---
         }
         self.emit(VaultEvent::Removed { path: rel });
         Ok(())
     }
 
+    // --- data safety ---
+    fn note_secrets(&self, rel: &str, text: Option<&str>) {
+        let mut cache = self.secrets.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(map) = cache.as_mut() {
+            match text.map(super::secret_scan::find).filter(|h| !h.is_empty()) {
+                Some(hits) => {
+                    map.insert(rel.to_string(), hits);
+                }
+                None => {
+                    map.remove(rel);
+                }
+            }
+        }
+    }
+
+    // --- data safety ---
+    /// Notes that hold likely secrets (path and findings), sorted by path.
+    pub fn secret_findings(&self) -> Vec<(String, Vec<super::secret_scan::SecretHit>)> {
+        let mut cache = self.secrets.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.is_none() {
+            let mut map = std::collections::HashMap::new();
+            for path in self.index.all_paths().unwrap_or_default() {
+                if classify(Path::new(&path)) != FileKind::Markdown {
+                    continue;
+                }
+                let Ok(abs) = self.abs_path(&path) else { continue };
+                let Ok(text) = std::fs::read_to_string(abs) else { continue };
+                let hits = super::secret_scan::find(&text);
+                if !hits.is_empty() {
+                    map.insert(path, hits);
+                }
+            }
+            *cache = Some(map);
+        }
+        let mut out: Vec<_> = cache.as_ref().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// Write a file atomically (temp file + rename) inside the vault.
+    // --- data safety --- under the vault write lock, with a unique temp
+    // file that is flushed before the rename, refusing symlinks and paths
+    // outside the vault, and refusing to overwrite a file that changed on
+    // disk since this lock holder read it (`CoreError::Conflict`).
     pub fn write_file(&self, rel: &str, contents: &str) -> CoreResult<PathBuf> {
-        let abs = self.abs_path(rel)?;
+        let _guard = self.write_lock()?;
+        let abs = self.writable_path(rel)?;
+        if let Some(expected) = self.write_lock.expected(rel) {
+            let now = std::fs::read_to_string(&abs).ok().map(|t| content_hash(&t));
+            if now != expected {
+                return Err(CoreError::Conflict(format!(
+                    "{rel} was changed by another program while it was being edited; nothing was written. Read it again and retry."
+                )));
+            }
+        }
         self.journal_before(rel, &abs);
         if let Some(parent) = abs.parent() {
             std::fs::create_dir_all(parent)?;
+            // create_dir_all may have followed a link created meanwhile.
+            self.ensure_contained(parent, rel)?;
         }
-        let tmp = abs.with_file_name(format!(
-            ".{}.tmp-{}",
-            abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-            std::process::id()
-        ));
-        std::fs::write(&tmp, contents)?;
-        std::fs::rename(&tmp, &abs)?;
+        super::writelock::atomic_write(&abs, contents.as_bytes())?;
+        self.write_lock.note_read(rel, Some(content_hash(contents)));
         self.journal_after(rel, Some(contents));
         Ok(abs)
     }
@@ -625,7 +768,7 @@ impl Vault {
         }
         let before = std::fs::read_to_string(abs).ok();
         let after_hash = before.as_deref().map(content_hash);
-        j.changes.push(FileChange { path: rel.to_string(), before, after_hash });
+        j.changes.push(FileChange { path: rel.to_string(), after: before.clone(), before, after_hash });
     }
 
     fn journal_after(&self, rel: &str, contents: Option<&str>) {
@@ -633,6 +776,7 @@ impl Vault {
         let Some(j) = guard.iter_mut().find(|j| j.thread == std::thread::current().id()) else { return };
         if let Some(c) = j.changes.iter_mut().find(|c| c.path == rel) {
             c.after_hash = contents.map(content_hash);
+            c.after = contents.map(str::to_string);
         }
     }
 
@@ -649,14 +793,15 @@ impl Vault {
         if bytes.len() > 100 * 1024 * 1024 {
             return Err(CoreError::Invalid("files over 100 MB are not imported".into()));
         }
+        // --- data safety --- locked, contained, unique temp file.
+        let guard = self.write_lock()?;
         let rel = self.unique_path("assets", if stem.trim().is_empty() { "image" } else { stem }, &format!(".{ext}"))?;
-        let abs = self.abs_path(&rel)?;
+        let abs = self.writable_path(&rel)?;
         if let Some(parent) = abs.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = abs.with_extension(format!("{ext}.tmp"));
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &abs)?;
+        super::writelock::atomic_write(&abs, bytes)?;
+        drop(guard);
         self.index_file(&abs)?;
         Ok(rel)
     }
@@ -665,6 +810,7 @@ impl Vault {
     /// from the index. Nothing is deleted, so the move can be undone with
     /// [`Vault::restore_file`]. Returns the trash path (vault-relative).
     pub fn trash_file(&self, rel: &str) -> CoreResult<String> {
+        let _guard = self.write_lock()?; // --- data safety ---
         let abs = self.abs_path(rel)?;
         if !abs.is_file() {
             return Err(CoreError::NotFound(rel.to_string()));
@@ -688,8 +834,9 @@ impl Vault {
         if !trash_rel.starts_with(&prefix) {
             return Err(CoreError::Invalid(format!("`{trash_rel}` is not in the trash")));
         }
+        let _guard = self.write_lock()?; // --- data safety ---
         let src = self.abs_path(trash_rel)?;
-        let dest = self.abs_path(rel)?;
+        let dest = self.writable_path(rel)?;
         if dest.exists() {
             return Err(CoreError::Invalid(format!("`{rel}` already exists")));
         }
@@ -723,13 +870,16 @@ impl Vault {
     /// files that are not valid UTF-8, so they are never rewritten lossily.
     pub fn current_text(&self, rel: &str) -> CoreResult<Option<String>> {
         let abs = self.abs_path(rel)?;
-        match std::fs::read(&abs) {
+        let text = match std::fs::read(&abs) {
             Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
                 CoreError::Invalid(format!("`{rel}` is not valid UTF-8 text; UnboundSlate does not rewrite it"))
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
-        }
+        }?;
+        // --- data safety --- while the write lock is held, remember what was read
+        self.write_lock.note_read(rel, text.as_deref().map(content_hash));
+        Ok(text)
     }
 
     /// The id a new, id-less note at `rel` takes over from a moved file:
@@ -765,6 +915,7 @@ impl Vault {
             return Err(CoreError::Invalid(format!("`{}` is a {}, not a Markdown node", summary.title, summary.kind)));
         }
         // --- fidelity --- same lenient reading as the index; the id is the indexed one
+        // (--- data safety --- current_text remembers the hash for the write's check)
         let text = self.current_text(&summary.path)?.ok_or_else(|| CoreError::NotFound(summary.path.clone()))?;
         let mut node = markdown::parse_note(&text, &summary.path).node;
         node.frontmatter.id = summary.id.clone();
@@ -797,16 +948,30 @@ impl Vault {
 
     /// Create or update a task node. Only fields that are `Some` are changed.
     pub fn upsert_task(&self, input: TaskInput) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?; // --- data safety ---
         // --- conventions/ux --- a `- [ ]` line in a note (`cb:<note>:<line>`) only ticks
         if let Some(id) = input.id.as_deref().filter(|i| i.starts_with("cb:")) {
             return self.upsert_checkbox_task(id, &input);
         }
+        let (rel, _, node) = self.plan_task(input)?;
+        let id = self.write_node(&rel, &node)?;
+        self.index.get_summary(&id)?.ok_or_else(|| CoreError::NotFound(id))
+    }
+
+    // --- data safety ---
+    /// What `upsert_task` would write: the path, the file before (None when
+    /// new) and the node. Writes nothing (used for dry runs).
+    pub fn plan_task(&self, input: TaskInput) -> CoreResult<(String, Option<String>, Node)> {
         let existing = match input.id.as_deref() {
             Some(r) if !r.trim().is_empty() => Some(self.read_node(r)?),
             _ => None,
         };
+        let mut before = None;
         let (rel, mut node) = match existing {
-            Some((summary, node)) => (summary.path, node),
+            Some((summary, node)) => {
+                before = std::fs::read_to_string(self.abs_path(&summary.path)?).ok();
+                (summary.path, node)
+            }
             None => {
                 let title = input
                     .title
@@ -906,8 +1071,11 @@ impl Vault {
                 node.frontmatter.extra.insert("repeat".into(), serde_yaml::Value::String(r.trim().to_string()));
             }
         }
-        let id = self.write_node(&rel, &node)?;
-        self.index.get_summary(&id)?.ok_or_else(|| CoreError::NotFound(id))
+        if before.is_none() {
+            self.writable_path(&rel)?;
+            self.note_absent(&rel);
+        }
+        Ok((rel, before, node))
     }
 
     /// Resolve `![[Note#^block]]` and `![[Note#Heading]]` transclusions.
@@ -958,6 +1126,7 @@ impl Vault {
             transclusions: if node.kind == "markdown" { self.transclusions(&body, &node.path) } else { vec![] },
             unlinked_mentions: self.index.unlinked_mentions(&node.id)?,
             open_blockers: self.index.open_blockers(&node.id)?,
+            secrets_warning: super::secret_scan::warning(&body),
             related: self.related(&node, &body, 6),
             canvas_topology,
             body,
@@ -1052,6 +1221,7 @@ impl Vault {
     /// Write the `## Extracted Highlights & Annotations` block of every note
     /// that embeds `asset_rel`. Returns the ids of updated notes.
     pub fn sync_highlight_blocks(&self, asset_rel: &str) -> CoreResult<Vec<String>> {
+        let _guard = self.write_lock()?; // --- data safety ---
         let layer = self.annotation_layer(asset_rel)?;
         let md = annotations::to_markdown(&annotations::extract(&layer));
         let mut updated = Vec::new();

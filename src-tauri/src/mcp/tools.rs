@@ -48,6 +48,56 @@ pub const WRITE_TOOLS: &[&str] = &[
     "undo_agent_session",
 ];
 
+// --- data safety ---
+/// Tools that are not writes but are off in read-only mode too
+/// (`import_preview` reads files the agent names).
+pub const READ_ONLY_HIDDEN: &[&str] = &["import_preview"];
+
+// --- data safety ---
+/// Accepted spellings that are not in the schemas.
+const ALIASES: &[(&str, &[&str])] = &[
+    ("get_node_context", &["id", "path"]),
+    ("get_canvas_topology", &["id", "path"]),
+    ("get_page_state", &["id", "path"]),
+    ("move_note", &["id", "path"]),
+    ("write_note", &["id"]),
+    ("upsert_task", &["node_type", "gcal_event_id"]),
+];
+
+static ALLOWED: once_cell::sync::Lazy<std::collections::HashMap<String, Vec<String>>> = once_cell::sync::Lazy::new(|| {
+    let mut map = std::collections::HashMap::new();
+    for d in definitions().as_array().cloned().unwrap_or_default() {
+        let name = d["name"].as_str().unwrap_or_default().to_string();
+        let Some(props) = d["inputSchema"]["properties"].as_object() else { continue };
+        let mut keys: Vec<String> = props.keys().cloned().collect();
+        if let Some((_, extra)) = ALIASES.iter().find(|(n, _)| *n == name) {
+            keys.extend(extra.iter().map(|s| s.to_string()));
+        }
+        map.insert(name, keys);
+    }
+    map
+});
+
+// --- data safety ---
+/// Reject arguments a tool does not know (a misspelt `dry_run` used to be
+/// ignored, and the write happened).
+pub fn check_arguments(name: &str, arguments: &Value) -> Result<(), ToolError> {
+    let Some(obj) = arguments.as_object() else { return Ok(()) };
+    let Some(allowed) = ALLOWED.get(name) else { return Ok(()) };
+    let unknown: Vec<&str> = obj.keys().map(String::as_str).filter(|k| !allowed.iter().any(|a| a == k)).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let mut known = allowed.clone();
+    known.sort();
+    Err(ToolError::InvalidArguments(format!(
+        "unknown argument{} {} for `{name}`; nothing was done. Allowed: {}",
+        if unknown.len() == 1 { "" } else { "s" },
+        unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "),
+        known.join(", ")
+    )))
+}
+
 /// Tool catalogue (`tools/list`).
 pub fn definitions() -> Value {
     let filters = json!({
@@ -127,7 +177,8 @@ pub fn definitions() -> Value {
                 "folder": {"type": "string", "description": "Vault folder for new tasks"},
                 // --- work (Trello/Jira) ---
                 "story_points": {"type": "number", "minimum": -1, "maximum": 1000, "description": "Story points; -1 clears them"},
-                "repeat": {"type": "string", "description": "Recurrence: every 2 weeks, every monday, every mon, thu, monthly on 1, yearly, after completion 3 days (empty string clears). When the task is set to done the next occurrence is created."}
+                "repeat": {"type": "string", "description": "Recurrence: every 2 weeks, every monday, every mon, thu, monthly on 1, yearly, after completion 3 days (empty string clears). When the task is set to done the next occurrence is created."},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -276,7 +327,8 @@ pub fn definitions() -> Value {
                 "database": {"type": "string"},
                 "row": {"type": "string", "description": "Existing row to update; omit to add one"},
                 "title": {"type": "string", "description": "Title of a new row (or a new title)"},
-                "values": {"type": "object"}
+                "values": {"type": "object"},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }, "required": ["database"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -288,7 +340,8 @@ pub fn definitions() -> Value {
                 "template": {"type": "string"},
                 "title": {"type": "string"},
                 "client": {"type": "string"},
-                "assignee": {"type": "string"}
+                "assignee": {"type": "string"},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -304,10 +357,11 @@ pub fn definitions() -> Value {
         {
             "name": "undo_agent_change",
             "title": "Undo an agent change",
-            "description": "Revert one logged agent change: files are put back as they were, created files move to the vault trash. Refused when a file was edited since, unless force is true (which discards those later edits).",
+            "description": "Revert one logged agent change: files are put back as they were, created files move to the vault trash. Refused when a file was edited since, unless force is true: then only this action's own lines are reverted and later edits are kept; when they overlap, the file goes back to before the action and later actions on it become superseded (no longer undoable).",
             "inputSchema": {"type": "object", "properties": {
                 "id": {"type": "string", "description": "Action id from get_agent_activity or a write tool's `logged` field"},
-                "force": {"type": "boolean", "default": false}
+                "force": {"type": "boolean", "default": false},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }, "required": ["id"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
         },
@@ -368,7 +422,8 @@ pub fn definitions() -> Value {
                     "kind": {"type": "string", "enum": ["set_status", "set_field", "add_tag", "move_to_folder", "create_from_template", "append_checklist"]},
                     "value": {}, "field": {"type": "string"}, "folder": {"type": "string"}, "template": {"type": "string"}, "title": {"type": "string"}, "text": {"type": "string"}
                 }, "required": ["kind"]}},
-                "remove": {"type": "boolean", "default": false, "description": "Delete the rule with this id"}
+                "remove": {"type": "boolean", "default": false, "description": "Delete the rule with this id"},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -395,7 +450,8 @@ pub fn definitions() -> Value {
             "description": "Resolve one sync conflict: `mine` keeps this device's version, `theirs` the other device's, `both` keeps the file and writes the other version next to it as `<name> (conflict <device> <date>)`. Later edits of the file are kept (the chosen version is merged onto them); removed files go to the vault trash. Logged and undoable like every agent write; other devices see the resolution on their next sync.",
             "inputSchema": {"type": "object", "properties": {
                 "id": {"type": "string", "description": "Conflict id from list_conflicts"},
-                "choice": {"type": "string", "enum": ["mine", "theirs", "both"]}
+                "choice": {"type": "string", "enum": ["mine", "theirs", "both"]},
+                "dry_run": {"type": "boolean", "default": false, "description": "Return what would change without writing"}
             }, "required": ["id", "choice"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
@@ -403,10 +459,10 @@ pub fn definitions() -> Value {
         {
             "name": "import_preview",
             "title": "Preview an import",
-            "description": "Dry run of importing an export file from another tool into the vault: Trello board JSON, Jira CSV or Jira Cloud search JSON, Miro REST items JSON, Mural widgets JSON or sticky CSV, an .ics calendar, or a Notion Markdown & CSV export (.zip or folder). Returns the files that would be created (notes, database notes and rows, task notes, event notes with time blocks, .canvas.json boards, assets) with conflicts, warnings about what cannot be mapped, and a sample of the first file. Writes nothing: running an import is a user action in the app or the `unboundslate import` CLI.",
+            "description": "Dry run of importing an export file from another tool into the vault: Trello board JSON, Jira CSV or Jira Cloud search JSON, Miro REST items JSON, Mural widgets JSON or sticky CSV, an .ics calendar, or a Notion Markdown & CSV export (.zip or folder). Returns the files that would be created (notes, database notes and rows, task notes, event notes with time blocks, .canvas.json boards, assets) with conflicts, warnings about what cannot be mapped, and a sample of the first file. Writes nothing: running an import is a user action in the app or the `unboundslate import` CLI. Not available in read-only mode.",
             "inputSchema": {"type": "object", "properties": {
                 "format": {"type": "string", "enum": ["trello", "jira", "miro", "mural", "ics", "notion"], "description": "Omit to detect from the file"},
-                "source": {"type": "string", "description": "Absolute path of the export file or folder on this computer"},
+                "source": {"type": "string", "description": "Path of the export file or folder inside the vault (vault-relative or absolute). Files outside the vault are only read by the desktop app's import dialog."},
                 "dest": {"type": "string", "description": "Vault folder for the notes (default imported/<format>)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Maximum number of files listed"}
             }, "required": ["source"]},
@@ -496,6 +552,7 @@ struct TemplateArgs {
     client: Option<String>,
     assignee: Option<String>,
 }
+// --- data safety --- `dry_run` is read in `call`; serde ignores it here.
 
 #[derive(Deserialize)]
 struct DbArgs {
@@ -642,9 +699,11 @@ pub fn call_ctx(vault: &Vault, name: &str, arguments: &Value, ctx: &CallContext<
 }
 
 fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, agent: Option<&str>) -> Result<Value, ToolError> {
-    if read_only && WRITE_TOOLS.contains(&name) {
+    if read_only && (WRITE_TOOLS.contains(&name) || READ_ONLY_HIDDEN.contains(&name)) {
         return Err(ToolError::Failed(format!("`{name}` is disabled: the server runs in read-only mode")));
     }
+    check_arguments(name, arguments)?; // --- data safety ---
+    let dry = arguments.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
     match name {
         "search_nodes" => {
             let a: SearchArgs = args(arguments)?;
@@ -706,6 +765,12 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
                 a.input.node_type = a.kind;
             }
             let created = a.input.id.is_none();
+            if dry {
+                // --- data safety ---
+                let (path, before, node) = vault.plan_task(a.input)?;
+                let after = crate::core::markdown::serialize_node(&node)?;
+                return Ok(json!({ "dry_run": true, "created": before.is_none(), "path": path, "diff": crate::core::agent::line_diff(before.as_deref().unwrap_or(""), &after) }));
+            }
             let (task, action) = vault.agent_write("upsert_task", agent, || {
                 let t = vault.upsert_task(a.input)?;
                 let s = format!("{} task “{}”", if created { "Created" } else { "Updated" }, t.title);
@@ -766,6 +831,10 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
                 return Ok(json!({ "templates": vault.list_templates()? }));
             };
             let now = chrono::Local::now().naive_local();
+            if dry {
+                // --- data safety ---
+                return Ok(vault.template_preview(&t, a.title.as_deref().unwrap_or(""), a.client.as_deref(), a.assignee.as_deref(), now)?);
+            }
             let (page, action) = vault.agent_write("create_from_template", agent, || {
                 let n = vault.create_from_template(&t, a.title.as_deref().unwrap_or(""), a.client.as_deref(), a.assignee.as_deref(), now)?;
                 let s = format!("Created “{}” from template {t}", n.title);
@@ -784,6 +853,21 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
         "upsert_row" => {
             let a: RowArgs = args(arguments)?;
             let values = a.values.unwrap_or_default();
+            if dry {
+                // --- data safety --- (inverse relations of other rows are not previewed)
+                let input = match a.row.as_deref().filter(|r| !r.trim().is_empty()) {
+                    Some(r) => {
+                        let mut vals = values.clone();
+                        if let Some(t) = &a.title {
+                            vals.insert("title".into(), json!(t));
+                        }
+                        vault.row_values_input(&a.database, r, &vals)?
+                    }
+                    None => vault.add_row_input(&a.database, a.title.as_deref().unwrap_or("Untitled"), &values)?,
+                };
+                let (r, _) = vault.write_note(&crate::core::agent::NoteInput { dry_run: true, ..input })?;
+                return to_value(&r);
+            }
             let (row, action) = vault.agent_write("upsert_row", agent, || match a.row.as_deref().filter(|r| !r.trim().is_empty()) {
                 Some(r) => {
                     let mut vals = values.clone();
@@ -831,6 +915,9 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
         }
         "undo_agent_change" => {
             let a: UndoArgs = args(arguments)?;
+            if dry {
+                return Ok(json!({ "dry_run": true, "id": a.id, "files": vault.undo_preview(&a.id, a.force)? })); // --- data safety ---
+            }
             Ok(json!({ "undone": vault.undo_agent_action(&a.id, a.force)? }))
         }
         // --- pages (Notion/OneNote) ---
@@ -851,11 +938,11 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
                 return Err(ToolError::Failed("`move_note` is disabled: the server runs in read-only mode".into()));
             }
             let a: MoveArgs = args(arguments)?;
+            if a.folder.trim_start().starts_with('/') || a.folder.contains('\\') {
+                return Err(ToolError::InvalidArguments(format!("`folder` must be a vault-relative folder, got `{}`", a.folder)));
+            }
             if a.dry_run {
-                let n = vault.index.resolve(&a.r#ref)?.ok_or_else(|| ToolError::Failed(format!("not found: {}", a.r#ref)))?;
-                let file = n.path.rsplit('/').next().unwrap_or(&n.path).to_string();
-                let folder = a.folder.trim_matches('/');
-                return Ok(json!({ "dry_run": true, "from": n.path, "to": if folder.is_empty() { file } else { format!("{folder}/{file}") } }));
+                return Ok(vault.move_note_preview(&a.r#ref, &a.folder)?); // --- data safety ---
             }
             let (r, action) = vault.agent_write("move_note", agent, || {
                 let r = vault.move_note(&a.r#ref, &a.folder)?;
@@ -873,6 +960,9 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             let remove = arguments.get("remove").and_then(|v| v.as_bool()).unwrap_or(false);
             if remove {
                 let id = arguments.get("id").and_then(|v| v.as_str()).ok_or_else(|| ToolError::InvalidArguments("`remove` needs `id`".into()))?.to_string();
+                if dry {
+                    return Ok(vault.automation_preview(None, Some(&id))?); // --- data safety ---
+                }
                 let (rule, action) = vault.agent_write("upsert_automation", agent, || {
                     let r = vault.delete_automation(&id)?;
                     let s = format!("Deleted automation “{}”", r.name);
@@ -883,8 +973,12 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             let mut v = arguments.clone();
             if let Some(o) = v.as_object_mut() {
                 o.remove("remove");
+                o.remove("dry_run");
             }
             let rule: crate::core::automation::Rule = args(&v)?;
+            if dry {
+                return Ok(vault.automation_preview(Some(rule), None)?); // --- data safety ---
+            }
             let created = rule.id.trim().is_empty();
             let (rule, action) = vault.agent_write("upsert_automation", agent, || {
                 let r = vault.upsert_automation(rule)?;
@@ -915,15 +1009,27 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             struct ResolveArgs {
                 id: String,
                 choice: crate::core::sync::Choice,
+                #[serde(default)]
+                dry_run: bool,
             }
             let a: ResolveArgs = args(arguments)?;
+            if a.dry_run {
+                // --- data safety ---
+                let c = vault.sync_conflicts().into_iter().find(|c| c.id == a.id).ok_or_else(|| ToolError::Failed(format!("not found: conflict `{}`", a.id)))?;
+                let what = match a.choice {
+                    crate::core::sync::Choice::Both => format!("keep {} and write the other version next to it as a conflict copy", c.path),
+                    _ => format!("put the chosen version of {} in place (later edits are merged onto it)", c.path),
+                };
+                return Ok(json!({ "dry_run": true, "conflict": c, "would": what }));
+            }
             let (c, action) = vault.agent_write("resolve_conflict", agent, || vault.resolve_sync_conflict(&a.id, a.choice))?;
             logged(json!({ "resolved": c }), action)
         }
         // --- import ---
         "import_preview" => {
             let a: ImportPreviewArgs = args(arguments)?;
-            let source = std::path::PathBuf::from(&a.source);
+            // --- data safety --- agents may only preview exports that are in the vault.
+            let source = contained_source(vault, &a.source)?;
             let format = match a.format.as_deref() {
                 Some(f) => f.to_string(),
                 None => crate::core::import::detect(&source).ok_or_else(|| ToolError::InvalidArguments("cannot detect the format; pass `format`".into()))?.to_string(),
@@ -946,6 +1052,21 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
         }
         other => Err(ToolError::UnknownTool(other.to_string())),
     }
+}
+
+// --- data safety ---
+/// The import source as an absolute path, refused unless it resolves
+/// (symlinks included) inside the vault.
+fn contained_source(vault: &Vault, source: &str) -> Result<std::path::PathBuf, ToolError> {
+    let p = std::path::Path::new(source);
+    let abs = if p.is_absolute() { p.to_path_buf() } else { vault.root().join(p) };
+    let real = abs.canonicalize().map_err(|e| ToolError::Failed(format!("`{source}`: {e}")))?;
+    if !real.starts_with(vault.root()) {
+        return Err(ToolError::Failed(format!(
+            "`{source}` is outside the vault. Agents can only preview exports inside the vault; copy the export into the vault or use the app's import dialog."
+        )));
+    }
+    Ok(real)
 }
 
 // --- import ---

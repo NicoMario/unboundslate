@@ -159,6 +159,7 @@ impl Vault {
     /// Validate and write an annotation layer from the PDF viewer, then
     /// rewrite the highlight block of every note that embeds the asset.
     pub fn save_annotations(&self, mut layer: AnnotationLayer) -> CoreResult<SavedAnnotations> {
+        let _write = self.write_lock()?; // --- data safety --- (lock order: write, then annotation)
         let abs = self.abs_path(&layer.asset)?;
         if !abs.is_file() || classify(&abs) != FileKind::Asset {
             return Err(CoreError::Invalid(format!("`{}` is not a PDF or image in this vault", layer.asset)));

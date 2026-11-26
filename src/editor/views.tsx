@@ -7,7 +7,8 @@ import katex from "katex";
 import { Selection } from "@tiptap/pm/state";
 import { api, assetUrl, errorMessage, type Transclusion } from "../lib/api";
 import { MarkdownView } from "../components/MarkdownView";
-import { CALLOUT_KINDS, formatLink, type LinkParts } from "./schema";
+import { formatLink, type LinkParts } from "./schema";
+import { CALLOUT_TYPES, calloutType } from "./callouts"; // --- editor ---
 import { hostOf } from "./host";
 import { FileCard, IMAGE_FILE, ImageEmbed, PDF_FILE, PdfCard, VIDEO_FILE, VideoEmbed } from "./media";
 
@@ -406,14 +407,13 @@ export function CalloutView({ node, updateAttributes, editor, getPos }: ReactNod
     editor.chain().focus().setTextSelection(Selection.near(editor.state.doc.resolve(pos + 1)).from).run();
   };
   const kind = String(node.attrs.kind ?? "note");
-  const next = () => {
-    const i = CALLOUT_KINDS.indexOf(kind as (typeof CALLOUT_KINDS)[number]);
-    updateAttributes({ kind: CALLOUT_KINDS[(i + 1) % CALLOUT_KINDS.length] });
-  };
+  // --- editor --- all Obsidian types: the kind opens a list instead of cycling through 13.
+  const type = calloutType(kind);
+  const [picking, setPicking] = useState(false);
   const label = kind.charAt(0).toUpperCase() + kind.slice(1);
   const fold = String(node.attrs.fold ?? "");
   return (
-    <NodeViewWrapper className="callout" data-kind={kind} data-fold={fold}>
+    <NodeViewWrapper className="callout" data-kind={kind} data-tone={type.tone} data-fold={fold}>
       <div className="callout-head" contentEditable={false}>
         <button
           type="button"
@@ -425,9 +425,41 @@ export function CalloutView({ node, updateAttributes, editor, getPos }: ReactNod
         >
           {fold === "-" ? "▸" : fold === "+" ? "▾" : "·"}
         </button>
-        <button type="button" onClick={next} title="Change callout type" className="callout-kind">
-          {label}
-        </button>
+        <span className="relative">
+          <button type="button" onClick={() => setPicking(!picking)} title="Change callout type" aria-haspopup="listbox" aria-expanded={picking} className="callout-kind">
+            {label}
+          </button>
+          {picking && (
+            <span
+              role="listbox"
+              aria-label="Callout type"
+              className="callout-menu"
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") setPicking(false);
+              }}
+            >
+              {CALLOUT_TYPES.map((t) => (
+                <button
+                  key={t.kind}
+                  type="button"
+                  role="option"
+                  aria-selected={t.kind === type.kind}
+                  data-tone={t.tone}
+                  autoFocus={t.kind === type.kind}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPicking(false);
+                    if (t.kind !== type.kind) updateAttributes({ kind: t.kind });
+                  }}
+                >
+                  <span>{t.label}</span>
+                  {t.aliases.length > 0 && <span className="font-mono text-[11px] text-dim">{t.aliases.join(" ")}</span>}
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
         <input
           value={String(node.attrs.title ?? "")}
           onChange={(e) => updateAttributes({ title: e.target.value })}

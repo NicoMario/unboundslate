@@ -18,6 +18,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Link } from "@tiptap/extension-link";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
+import { HIGHLIGHT_RE, Highlight } from "./highlight"; // --- editor ---
 import { common, createLowlight } from "lowlight";
 
 /** Syntax highlighting: lowlight's `common` set (37 languages), bundled locally. */
@@ -658,6 +659,10 @@ export function encodeText(text: string, atParagraphStart: boolean): string {
       case "!":
         out += next === "[" ? "\\!" : c;
         break;
+      case "=":
+        // --- editor --- only where `==` would open a highlight
+        out += next === "=" && prev !== "=" && HIGHLIGHT_RE.test(rest) ? "\\=" : c;
+        break;
       default:
         out += c;
     }
@@ -886,6 +891,7 @@ export function baseExtensions(): AnyExtension[] {
     TaskItem.configure({ nested: true }),
     WikiLink,
     Embed,
+    Highlight, // --- editor ---
     Callout,
     Columns,
     Column,

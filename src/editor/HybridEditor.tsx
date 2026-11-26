@@ -10,6 +10,7 @@ import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
 import { api, type NodeSummary, type SaveOutcome } from "../lib/api";
 import { listFoldKey } from "./outline";
+import { HEADING_KEY_PREFIX, headingFoldKey } from "./headingFold";
 import { HoverPreview, useHoverPreview } from "./HoverPreview";
 import { activeHeading, collectOutline, outlineStore, scrollerOf } from "./outlineStore";
 import { attachFiles, boundaryAt, setDropLine } from "./attachments";
@@ -51,10 +52,13 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
   host.onError = onError ?? (() => {});
   /** Fold keys as last loaded or saved, re-applied after an external reload. */
   const folds = useRef<string[]>([]);
-  host.onFolds = (keys) => {
-    folds.current = keys;
-    if (noteId) void api.setFolds(noteId, keys).catch(() => {});
+  // --- editor --- list folds and heading folds share the note's fold list.
+  const persistFolds = (list: string[], headings: string[]) => {
+    folds.current = [...list, ...headings];
+    if (noteId) void api.setFolds(noteId, folds.current).catch(() => {});
   };
+  host.onFolds = (keys) => persistFolds(keys, folds.current.filter((k) => k.startsWith(HEADING_KEY_PREFIX)));
+  host.onHeadingFolds = (keys) => persistFolds(folds.current.filter((k) => !k.startsWith(HEADING_KEY_PREFIX)), keys);
 
   const parts = useRef(splitFrontmatter(raw));
   /** The last raw text that is on disk (loaded or saved by us). */
@@ -126,7 +130,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
     latest.current = text;
     host.embeds.clear();
     editor.commands.setContent(parts.current.body, { contentType: "markdown", emitUpdate: false });
-    if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }));
+    if (folds.current.length) editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: folds.current }).setMeta(headingFoldKey, { set: folds.current }));
     force((n) => n + 1);
   }
 
@@ -148,7 +152,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
       .then((keys) => {
         if (!live || editor.isDestroyed || !keys.length) return;
         folds.current = keys;
-        editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: keys }));
+        editor.view.dispatch(editor.state.tr.setMeta(listFoldKey, { set: keys }).setMeta(headingFoldKey, { set: keys }));
       })
       .catch(() => {});
     return () => {

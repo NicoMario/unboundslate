@@ -241,3 +241,115 @@ body.is-resizing-image {
 .hover-preview-body.prose-slate p {
   margin: 0 0 8px;
 }
+
+/* --- editor --- Callout families (all Obsidian types and aliases). */
+.editor .callout[data-tone="verified"] {
+  border-left-color: var(--color-verified);
+}
+.editor .callout[data-tone="amber"] {
+  border-left-color: var(--color-amber);
+}
+.editor .callout[data-tone="quiet"] {
+  border-left-color: var(--color-edge);
+}
+.editor .callout[data-tone="signal"] {
+  border-left-color: var(--color-signal);
+}
+.callout-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: -8px;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 4px 0;
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  font-size: 14px;
+}
+.callout-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 12px 4px 11px;
+  color: var(--color-soft);
+  text-align: left;
+  border-left: 1px solid transparent;
+}
+.callout-menu button[data-tone="verified"] { border-left-color: var(--color-verified); }
+.callout-menu button[data-tone="amber"] { border-left-color: var(--color-amber); }
+.callout-menu button[data-tone="signal"] { border-left-color: var(--color-signal); }
+.callout-menu button[data-tone="quiet"] { border-left-color: var(--color-edge); }
+.callout-menu button:hover,
+.callout-menu button:focus-visible,
+.callout-menu button[aria-selected="true"] {
+  color: var(--color-bone);
+  background: var(--color-graphite);
+  outline: none;
+}
+
+/* --- editor --- ==Highlights== with Obsidian's six colours. */
+:root {
+  --hl-default: color-mix(in srgb, var(--color-amber) 30%, transparent);
+  --hl-red: rgb(248 113 113 / 0.32);
+  --hl-orange: rgb(251 146 60 / 0.32);
+  --hl-yellow: rgb(250 204 21 / 0.3);
+  --hl-green: rgb(52 211 153 / 0.28);
+  --hl-blue: rgb(56 189 248 / 0.3);
+  --hl-purple: rgb(192 132 252 / 0.32);
+}
+:root[data-theme="light"] {
+  --hl-default: rgb(250 204 21 / 0.45);
+  --hl-red: rgb(239 68 68 / 0.22);
+  --hl-orange: rgb(249 115 22 / 0.24);
+  --hl-yellow: rgb(250 204 21 / 0.42);
+  --hl-green: rgb(16 185 129 / 0.22);
+  --hl-blue: rgb(14 165 233 / 0.22);
+  --hl-purple: rgb(168 85 247 / 0.22);
+}
+.editor mark.hl {
+  color: inherit;
+  background: var(--hl-default);
+  padding: 0 1px;
+}
+.editor mark.hl[data-color="red"] { background: var(--hl-red); }
+.editor mark.hl[data-color="orange"] { background: var(--hl-orange); }
+.editor mark.hl[data-color="yellow"] { background: var(--hl-yellow); }
+.editor mark.hl[data-color="green"] { background: var(--hl-green); }
+.editor mark.hl[data-color="blue"] { background: var(--hl-blue); }
+.editor mark.hl[data-color="purple"] { background: var(--hl-purple); }
+
+/* --- editor --- Toggle headings: a chevron in the margin, folded sections hidden. */
+.editor > :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+}
+.heading-fold {
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--color-dim);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.editor > :is(h1, h2, h3, h4, h5, h6):hover .heading-fold,
+.heading-fold.is-folded,
+.heading-fold:focus-visible {
+  opacity: 1;
+}
+.heading-fold:hover {
+  color: var(--color-bone);
+}
+.editor .is-fold-hidden {
+  display: none;
+}
+.editor .is-section-folded::after {
+  content: " …";
+  color: var(--color-dim);
+}

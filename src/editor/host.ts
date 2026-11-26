@@ -20,6 +20,8 @@ export interface EditorHost {
   client: string | null;
   /** Fold keys of collapsed list items changed (persisted per note). */
   onFolds: (keys: string[]) => void;
+  /** Fold keys of collapsed heading sections changed (`§ Heading`). */
+  onHeadingFolds?: (keys: string[]) => void;
   /** Show an error to the user (recording, templates). */
   onError: (message: string) => void;
   /** Templates for `/template`, loaded on first use. */

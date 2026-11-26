@@ -82,6 +82,13 @@ export const FIXTURES: Record<string, string> = {
   hardBreaks: "line one  \nline two\\\nline three\n",
   wikilinks: "[[Note]], [[Note#Heading|alias]], [[Note#^block]] and [[folder/Ümlaut Note]]\n",
   highlight: "Some ==highlighted== text.\n",
+  // --- editor --- syntax added by the C3a editor work
+  highlightColors: "A ==🔴red== and ==🟢green **bold**== and ==plain== mark; a == b and x==y stay text.\n",
+  highlightEdge: "Not ==  spaced== and not ===three=== but ==a\\=\\=b==.\n",
+  embedSizes: "![[shot.png|400]]\n\n![[photo.jpg|640x480]]\n\n![[assets/offer.docx]] and ![[rfp.pdf]]\n",
+  calloutTypes:
+    "> [!abstract] Sum\n> a\n\n> [!tldr]\n> b\n\n> [!success]+ Done\n> c\n\n> [!FAQ]- Folded question\n> d\n\n> [!bug]\n> e\n\n> [!cite]\n> f\n\n> [!caution]\n> g\n",
+  headingSections: "# A\n\nText\n\n## B\n\n- item\n\n# C\n\nEnd\n",
   columns: ':::: {.columns}\n::: {.column width="40%"}\nLeft\n:::\n::: {.column width="60%"}\nRight\n:::\n::::\n',
   frontmatterLike: "Text\n\n---\n\nAfter a rule\n",
   mixedEndings: "One\r\nTwo\nThree\r\n\r\nFour\n",

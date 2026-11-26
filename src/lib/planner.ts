@@ -25,6 +25,8 @@ export type AppAction =
   | "import_onenote"
   | "rescan"
   | "github_sync"
+  // --- github sync ---
+  | "git_sync"
   | "quick_capture"
   // --- conventions/ux ---
   | "quick_switcher"
@@ -119,6 +121,8 @@ const APP_ACTIONS: [RegExp, AppAction, string][] = [
   [/^import onenote$/, "import_onenote", "Import a OneNote export"],
   [/^(?:rescan|re-?index)(?: vault)?$/, "rescan", "Re-index the vault"],
   [/^(?:sync github|github sync|sync issues|github)$/, "github_sync", "Sync GitHub issues now"],
+  // --- github sync ---
+  [/^(?:sync now|sync vault|sync the vault|git sync|sync git|push|pull|jetzt synchronisieren|sync jetzt)$/, "git_sync", "Sync the vault now (GitHub and encrypted sync)"],
   [/^(?:quick capture|capture window)$/, "quick_capture", "Open quick capture (⌥Space)"],
   // --- conventions/ux ---
   [/^(?:undo|rückgängig|rueckgaengig)$/, "undo", "Undo the last change (⌘Z)"],

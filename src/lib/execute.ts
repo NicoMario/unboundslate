@@ -111,6 +111,27 @@ export async function runAppAction(action: AppAction): Promise<void> {
         );
         break;
       }
+      // --- github sync --- the vault repository, then the encrypted store (whichever is set up)
+      case "git_sync": {
+        const { gitSyncApi, gitReportSummary, conflictToast } = await import("./gitsync");
+        const { syncApi, reportSummary } = await import("./sync");
+        const [g, e] = await Promise.all([gitSyncApi.status(), syncApi.status()]);
+        const parts: string[] = [];
+        if (g.configured && g.enabled) {
+          const r = await gitSyncApi.now();
+          const warn = conflictToast(r);
+          if (warn) parts.push(warn);
+          else parts.push(`GitHub: ${gitReportSummary(r)}`);
+        }
+        if (e.configured && e.enabled) parts.push(`Encrypted sync: ${reportSummary(await syncApi.now())}`);
+        if (!parts.length) {
+          store.openSettings("sync");
+          store.notify("No sync is set up yet: connect GitHub or an encrypted store here.");
+          return;
+        }
+        store.notify(parts.join(" · "));
+        break;
+      }
       case "quick_capture":
         await api.openCapture();
         return;

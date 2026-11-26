@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { api, inTauri, onMcpStatus, onVaultEvent, type VaultEvent } from "./lib/api";
+// --- github sync ---
+import { conflictToast, onGitSyncStatus } from "./lib/gitsync";
 import { useSlate } from "./lib/store";
 import { Mark, TopBar } from "./components/TopBar";
 import { CommandLine, CommandOverlay } from "./components/Command";
@@ -44,7 +46,12 @@ export default function App() {
         useSlate.getState().pushUndo({ label: ev.summary, undo: async () => void (await api.undoAgentAction(ev.id)) }, `Agent: ${ev.summary}`);
       }
     };
-    const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule)]);
+    // --- github sync --- background runs that kept conflict copies say so
+    const onGitSync = (r: Parameters<typeof conflictToast>[0]) => {
+      const warn = conflictToast(r);
+      if (warn) useSlate.getState().notify(warn, "error");
+    };
+    const unlisten = Promise.all([onVaultEvent(onEvent), onMcpStatus(schedule), onGitSyncStatus(onGitSync)]);
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
       const mod = e.metaKey || e.ctrlKey;

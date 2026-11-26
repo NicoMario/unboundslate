@@ -369,7 +369,7 @@ pub fn definitions() -> Value {
         {
             "name": "get_vault_overview",
             "title": "Vault overview",
-            "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, the vault location, and index_problems: files that could not be read as they are (unreadable frontmatter, non-UTF-8 text, skipped symlinks). Such files are still indexed where possible and are never rewritten to fix them. A good first call.",
+            "description": "Counts of notes, tasks, canvases and links, the list of clients with open task counts, the vault location, and index_problems: files that could not be read as they are (unreadable frontmatter, non-UTF-8 text, skipped symlinks). Such files are still indexed where possible and are never rewritten to fix them. git_sync: whether the vault folder is a Git repository synced with GitHub by the app (remote, last sync, ahead/behind, uncommitted files, open conflict copies); read-only, agents never need to commit. A good first call.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -831,6 +831,8 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             "semantic_index": vault.index.embedding_status()?,
             // --- fidelity --- what could not be read as-is (capped; the count is in stats)
             "index_problems": vault.index.problems()?.into_iter().take(200).collect::<Vec<_>>(),
+            // --- github sync --- read-only: is the vault a Git repository synced with GitHub?
+            "git_sync": vault.git_sync_overview(),
         })),
         "get_schema" => Ok(vault.schema()?),
         "create_from_template" => {

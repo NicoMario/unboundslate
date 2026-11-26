@@ -136,6 +136,9 @@ describe("intent", () => {
     expect(plan("einstellungen", c)).toMatchObject({ kind: "navigate", screen: "settings" });
     expect(plan("undo", c)).toMatchObject({ kind: "app", action: "undo" });
     expect(plan("help", c)).toMatchObject({ kind: "app", action: "quick_switcher" });
+    // --- github sync ---
+    expect(plan("sync now", c)).toMatchObject({ kind: "app", action: "git_sync" });
+    expect(plan("git sync", c)).toMatchObject({ kind: "app", action: "git_sync" });
   });
   it("understands German status changes", () => {
     expect(plan("erledigt webhook", c)).toMatchObject({ kind: "plan", steps: [{ op: "set_status", id: "task-gh-142", to: "done" }] });

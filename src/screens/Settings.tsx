@@ -13,6 +13,8 @@ import { setThemeChoice, themeChoice, type ThemeChoice } from "../lib/theme";
 import { PrimaryButton, Tabs, TextAction } from "../components/ui";
 import { Agents } from "./Agents";
 import { Sync } from "./Sync";
+// --- github sync ---
+import { GitSync } from "./GitSync";
 import { ImportSection } from "./Import";
 import { Settings as CalendarSettings } from "../calendar/Settings";
 
@@ -44,7 +46,9 @@ export function SettingsScreen() {
         {tab === "conventions" && <ConventionsView />}
         {tab === "agents" && <Agents />}
         {tab === "sync" && (
-          <div className="max-w-[1100px] px-12 py-10">
+          <div className="flex max-w-[1100px] flex-col gap-16 px-12 py-10">
+            {/* --- github sync --- */}
+            <GitSync />
             <Sync />
           </div>
         )}

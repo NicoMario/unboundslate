@@ -84,6 +84,7 @@ Worse: **your AI agents cannot see what you sketched on a whiteboard or highligh
 
 ### 🔄 Encrypted Multi-Device Sync & Importers
 - ✅ End-to-end encrypted sync (XChaCha20-Poly1305, key in the Keychain) through a folder (iCloud, Dropbox, Syncthing), WebDAV, S3 or Git, with three-way merges and kept conflicts ([docs/sync.md](docs/sync.md)).
+- ✅ GitHub sync of the vault as plain Markdown: Settings → Sync → GitHub connects in 2–3 clicks (device flow, `gh` CLI or a token, all in the Keychain), creates or picks a private repository, then commits, merges and pushes by itself; same-line edits keep a `(conflict github <date>)` copy, nothing is force-pushed ([docs/sync.md](docs/sync.md#github-the-vault-as-a-git-repository)).
 - ✅ Importers for Trello, Jira, Miro, Mural, ICS calendars and Notion, with dry run and Undo ([docs/import.md](docs/import.md)).
 - 🛠️ Live co-editing, iPad app, signed and notarised builds.
 

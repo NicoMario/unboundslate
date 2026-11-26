@@ -12,6 +12,8 @@ import { plan } from "../lib/planner";
 import { workMock } from "./preview-work";
 // --- calendar ---
 import { calendarMock } from "./calendarMock";
+// --- github sync ---
+import { gitSyncMock } from "./gitsyncMock";
 
 type Any = Record<string, any>;
 // ?fixtures=<url> loads other fixtures (e.g. generated from a real vault copy).
@@ -37,6 +39,8 @@ if (nowParam) {
   (globalThis as Any).Date = FixedDate;
 }
 localStorage.setItem("us-screen", params.get("screen") ?? "today");
+// --- github sync --- ?settings=<tab> opens that Settings tab
+if (params.get("settings")) localStorage.setItem("us-settings-tab", params.get("settings")!);
 if (params.get("scope")) localStorage.setItem("us-scope", params.get("scope")!);
 else localStorage.removeItem("us-scope");
 
@@ -598,6 +602,8 @@ mockIPC((cmd, args) => {
     }
     // --- work (Trello/Jira) ---
     default:
+      // --- github sync ---
+      if (cmd.startsWith("gitsync_")) return gitSyncMock(cmd, a, params);
       return workMock(cmd, a, fx) ?? null;
   }
 });

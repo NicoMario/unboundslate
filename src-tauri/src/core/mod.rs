@@ -54,6 +54,8 @@ pub mod lifecycle;
 pub mod recurrence;
 // --- sync ---
 pub mod sync;
+// --- github sync --- the vault as a plain Git repository (GitHub)
+pub mod gitsync;
 // --- calendar ---
 pub mod gcal;
 // --- agent tooling ---

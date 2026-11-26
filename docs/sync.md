@@ -1,6 +1,6 @@
 # Multi-device sync (Phase 8)
 
-End-to-end encrypted sync of a vault between Macs, with conflict-free merging where possible and visible, lossless conflicts where not. Code: `src-tauri/src/core/sync/` (engine, merge, crypto, backends), `src-tauri/src/app.rs` (commands and background loop, block `--- sync ---`), `src-tauri/src/mcp/tools.rs` (MCP tools), `src/screens/Sync.tsx` and `src/lib/sync.ts` (UI).
+End-to-end encrypted sync of a vault between Macs, with conflict-free merging where possible and visible, lossless conflicts where not. For plain, readable Markdown in a GitHub repository with history, see [GitHub: the vault as a Git repository](#github-the-vault-as-a-git-repository) at the end. Code: `src-tauri/src/core/sync/` (engine, merge, crypto, backends), `src-tauri/src/app.rs` (commands and background loop, block `--- sync ---`), `src-tauri/src/mcp/tools.rs` (MCP tools), `src/screens/Sync.tsx` and `src/lib/sync.ts` (UI).
 
 ## Before
 
@@ -226,4 +226,158 @@ Real-time collaboration is out of scope, but the engine is shaped for it. The un
 - Nextcloud WebDAV client API: https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html
 - AWS Signature Version 4 for Amazon S3 (header authentication, incl. the GET Object and List Objects examples used as test vectors): https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
 - Amazon S3 ListObjectsV2: https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html
+- No YouTube videos were used.
+
+---
+
+## GitHub: the vault as a Git repository
+
+*November 2026.* A second, separate way to sync: the vault folder itself becomes a Git repository on GitHub, with readable Markdown and full history. Code: `src-tauri/src/core/gitsync/` (engine, `git.rs` runner, `github.rs` REST and device flow, `tests.rs`), `src-tauri/src/app_gitsync.rs` (commands, background loop, quit hook), `src/screens/GitSync.tsx` and `src/lib/gitsync.ts` (Settings → Sync → GitHub), `scripts/gitsync-e2e.sh` (acceptance run). Shared files carry the marker `// --- github sync ---`.
+
+### Before
+
+The encrypted engine above syncs between Macs, but its store only holds sealed blobs: on GitHub it is a pile of random names, useless for reading a note on github.com, for Claude Code working in a clone of the vault, or for `git log` on a note. People who wanted "my notes in a private GitHub repo" set up Git by hand in a terminal (init, a `.gitignore` that knows which files in `.unboundslate/` are derived, a credential helper, commit and pull habits) and resolved merge conflicts with conflict markers inside their notes. Nothing in the app knew the vault was a repository, so a `git pull` during an editor session or an agent run could overwrite or be overwritten. The GitHub token of the issue sync (`core/github.rs`, Keychain service `dev.unboundslate.github`) existed, but only for the REST API.
+
+### Now
+
+**Setup, 2–3 clicks** (Settings → Sync → GitHub):
+
+1. **Connect.** If the Keychain already has the GitHub token (issue sync), it is reused and checked (`GET /user`). Otherwise:
+   - **Sign in with GitHub** (OAuth device flow): the app shows a code such as `B7Q4-K2XM`, opens `github.com/login/device`, and polls until you approve. No password and no client secret pass through the app. Needs a GitHub OAuth app client id (see Watch out for).
+   - **Use the GitHub CLI login**: shown when `gh` is installed and logged in; `gh auth token` is checked and copied into the Keychain.
+   - **Paste a token**: "Create a token on github.com" opens the fine-grained token form with the permissions filled in through URL parameters (`contents=write&administration=write&issues=write&metadata=read`, name, one-year expiry).
+
+   The token is stored only in the macOS Keychain (service `dev.unboundslate.github`, account `token`).
+2. **Choose the repository**: *Create a private repository* (`unboundslate-<vault folder>`, e.g. `unboundslate-research-notes`), *Use an existing repository* (your repositories, most recently pushed first; public ones are flagged), *This folder's repository* (shown when the vault already is a repository with an `origin`; it is adopted as it is), or *Another Git URL* (SSH with your own keys, other hosts).
+3. **Start syncing.** `git init` if needed, the `.gitignore` rules below, the first commit, pull and merge when the remote has content (never a force push, never rewriting remote history), push.
+
+```mermaid
+flowchart TD
+    S["Settings → Sync → GitHub"] --> T{"token in the Keychain?"}
+    T -- yes --> C["checked: GET /user"]
+    T -- no --> M{"how?"}
+    M -- "Sign in with GitHub" --> D["device flow: code on github.com/login/device,<br/>poll /login/oauth/access_token"]
+    M -- "gh is logged in" --> G["gh auth token"]
+    M -- "paste" --> P["fine-grained token<br/>(pre-filled form)"]
+    D & G & P --> K[("macOS Keychain<br/>dev.unboundslate.github")]
+    K --> C
+    C --> R{"repository"}
+    R -- "create" --> CR["POST /user/repos (private)"]
+    R -- "existing" --> EX["GET /repos/owner/name"]
+    R -- "adopt" --> AD["the folder's own origin"]
+    R -- "URL" --> URL["SSH or other host"]
+    CR & EX & AD & URL --> F["git init · .gitignore · commit<br/>fetch · merge (never force) · push"]
+```
+
+**What is committed.** Every note, board, annotation layer, attachment and any other file, plus the user data in `.unboundslate/`: `conventions.json`, `agent-log.jsonl`, `automations.json`, `folds.json`. Not committed: the index (`.unboundslate/index.sqlite*`), lock files, temp files of atomic writes (`.*.tmp`, `.*.tmp-*`), `.DS_Store`, the cache, the encrypted engine's state (`.unboundslate/sync/`), the vault trash, and machine-local state (`automation-state.json`, `calendar.json`, `github.json`, `git-sync.json`). The root `.gitignore` gets a managed block between `# --- UnboundSlate (managed block …) ---` and `# --- end UnboundSlate ---`; your own rules outside it are kept. `.unboundslate/.gitignore` is an allow-list (`*`, then `!conventions.json` …), so derived files added in later versions stay out by default.
+
+**Ongoing sync, quiet and automatic.** 2 minutes after the last change, every 10 minutes, when you quit the app (commit plus a fast-forward push, at most 20 s), and on **Sync now** (also ⌘K `sync now`, which runs the encrypted sync too when that is set up). Failures retry after 2, 4, then 8 minutes. Commit messages read `UnboundSlate: 3 files from Studio`; when the agent log knows that an agent made a change, the body lists it:
+
+```text
+UnboundSlate: 2 files from Studio
+
+Changed by agents:
+- claude-code: Created “From an agent” (notes/agent.md)
+```
+
+```mermaid
+sequenceDiagram
+    participant V as Vault files
+    participant E as gitsync
+    participant L as Vault write lock
+    participant R as origin (GitHub)
+    E->>V: git add -A, commit "UnboundSlate: n files from <Mac>"
+    E->>R: fetch branch (token per command, never stored)
+    E->>L: take the lock (editor saves and agent writes wait)
+    E->>V: commit anything written meanwhile
+    alt remote is ahead only
+        E->>V: merge --ff-only
+    else both changed
+        E->>V: merge --no-commit
+        Note over E,V: unmerged paths: stages 1/2/3 → core/sync/merge.rs<br/>clean → merged file · same lines → ours in place,<br/>theirs as "name (conflict github date).md"<br/>binary → both kept · delete vs edit → edit kept
+        E->>V: commit the merge (or merge --abort on any error)
+    end
+    E->>V: removed files → copy into the vault trash, re-index changed files
+    E->>L: release
+    E->>R: push HEAD:branch (rejected → fetch, merge, retry; never --force)
+```
+
+**Conflicts.** Git does the merge; every path git cannot merge is resolved from the index stages (1 base, 2 ours, 3 theirs) with the same three-way merge the encrypted engine uses (`core/sync/merge.rs`: Markdown per frontmatter key and line, boards and annotation layers per element and field, other text per line). Boards that git merged line by line but that no longer parse as JSON are merged structurally too.
+
+| Case | Result |
+| --- | --- |
+| Different lines, keys or board elements | merged, no conflict |
+| Same lines on both sides | this Mac's version in place (with every clean change from both sides); the other one, also with all clean changes, as `<name> (conflict github <date>).md` next to it |
+| Binary file changed on both sides | this Mac's file in place, the other as `<name> (conflict github <date>).<ext>` |
+| Deleted on one side, changed on the other | the changed file is kept (or restored) |
+| Removed on the other Mac, unchanged here | removed, with a copy in `.unboundslate/trash/<time>/` |
+| Anything unexpected during the merge | `git merge --abort`: back to this Mac's last commit; the error is shown, nothing changed |
+
+Conflicts appear in Settings → Sync → GitHub (open yours, open the GitHub version, dismiss) and as a toast, also after background runs. A conflict closes when you delete the copy. The copies are ordinary files, so the other Mac receives them too.
+
+**Data safety** (the bar in [audit-2026-11.md](audit-2026-11.md)):
+
+- Local changes are committed *before* any network access, so being offline, a failed or interrupted push, a crash or a killed app lose nothing: the queue is simply "commits not pushed yet" (`ahead`), and the next run continues.
+- Merge results are written under the vault write lock (`core/writelock.rs`), atomically, inside the vault; editor saves and agent writes wait, and an open editor merges a pulled change on its next save (`core/safe_save.rs`). Pulled files are re-indexed right away and through the file watcher.
+- The repository is never left half-merged. A merge the app started and a crash interrupted is detected by a marker file (`.git/UNBOUNDSLATE_MERGE`) and rolled back on the next run; a merge, rebase, cherry-pick or bisect *you* started in a terminal is never touched (the sync pauses with a message until you finish it).
+- Never `--force`. A rejected push fetches, merges and retries (three times per run).
+- Files over 95 MB are listed in `.git/info/exclude` (local, not committed) and stay on this Mac, because GitHub refuses files over 100 MB and the push would fail forever.
+
+**Token handling.** `git` gets the token per command through git's environment configuration (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader`, value `Authorization: Basic base64(x-access-token:<token>)`), and the credential helpers for github.com are switched off for that command. So the token is never on a command line (`ps`), never in `.git/config`, never in a remote URL, never handed to git's macOS keychain helper and never in logs (`the_token_is_never_persisted` checks this). SSH remotes use your own keys and agent; `ssh` runs in batch mode so it can never hang on a prompt. `GIT_TERMINAL_PROMPT=0` everywhere, and `GIT_CEILING_DIRECTORIES` keeps git from walking up into a repository that contains the vault folder.
+
+**Status** (Settings → Sync → GitHub): repository with a link to GitHub, branch, login, last sync, changed-not-committed / to push / to pull, the last run in one line (or the last error in plain language, e.g. "GitHub is not reachable (offline?). Your changes are committed on this Mac and go out with the next sync."), open conflicts, Pause / Resume, and **Disconnect**, which stops syncing and keeps the files and `.git` as they are.
+
+**For agents.** `get_vault_overview` has a read-only `git_sync` field: configured, remote, web URL, branch, last sync, last error, ahead, behind, uncommitted files, open conflicts. There is no write tool; agents never need to commit (the app does), and their changes are named in the commit messages.
+
+```mermaid
+flowchart LR
+    subgraph mac["Mac"]
+        ui["Settings → Sync → GitHub<br/>⌘K sync now · toasts"]
+        app["app_gitsync.rs<br/>loop: 2 min idle · 10 min · quit"]
+        core["core/gitsync<br/>commit · fetch · merge · push"]
+        merge["core/sync/merge.rs<br/>three-way merge"]
+        lock["core/writelock.rs"]
+        kc[("Keychain<br/>dev.unboundslate.github")]
+        git["system git<br/>(/usr/bin/git)"]
+        mcp["MCP get_vault_overview<br/>git_sync (read-only)"]
+    end
+    gh[("GitHub<br/>private repository<br/>plain Markdown + history")]
+    ui --> app --> core
+    core --> merge
+    core --> lock
+    kc -- "token per command (env)" --> git
+    core --> git --> gh
+    mcp --> core
+```
+
+**Tests** (no network, no GitHub account, no real token; the remote is a local bare repository, the REST API a fake behind the `RepoApi` trait): first push and ignore rules; a second Mac joins and diverging edits merge cleanly; same-line edits → conflict copy; binary conflict; delete vs edit; boards merged per element; offline → no loss and a plain error; interrupted push (a rejecting `pre-receive` hook) → retried; a push race; an existing remote with content (unrelated histories) → merged, never overwritten; agent attribution in commit messages; adopting and refusing a different remote; a user's own merge left alone, our interrupted merge rolled back; the write lock; the token never persisted; creating and picking repositories through the fake API. The acceptance run `scripts/gitsync-e2e.sh` (`e2e_two_vaults_converge_with_no_lost_changes`) uses two vault folders and one bare remote, 12 rounds of edits on both sides in alternating sync order (same notes on different lines, new notes, deletions, same-line collisions every fourth round). Result on 26 Nov 2026: `e2e: 12 rounds, 42 edits kept, 6 deletions, 3 conflicts kept as copies, 28 files on each side, lost changes: 0`; both vaults byte-identical, nothing ahead, behind or uncommitted.
+
+### Watch out for
+
+- **GitHub can read these files.** This mode is not end-to-end encrypted; use a private repository (the default) and keep secrets out of notes. Use the encrypted sync above when the host must not see content. Do not run both on the same vault towards the same other Macs: each would pick up the other's writes as local changes. It works, but doubles the work and the conflict notices.
+- **The OAuth device flow needs a client id, once.** The user registers a GitHub OAuth app (github.com → Settings → Developer settings → OAuth Apps → New; any homepage and callback URL), ticks **Enable Device Flow**, and provides its client id as `UNBOUNDSLATE_GITHUB_CLIENT_ID` (environment at run time, or at build time through `option_env!`). No client secret is needed or stored. Without a client id the section offers the `gh` login and the pasted token only.
+- **Token permissions.** A fine-grained token needs Contents: read and write and Metadata: read on the vault's repository; Administration: write only to *create* the repository from the app; Issues for the issue sync. Choose "All repositories" to create new ones. The device-flow token has the `repo` scope (all private repositories of the account); revoke it under GitHub → Settings → Applications.
+- **History per note inside the app is not built yet.** Every sync is a commit, so a note's history is on github.com (History) and in `git log -- <file>`. A history view with restore is the next item.
+- **Commits skip hooks and signing** (`--no-verify`, `commit.gpgsign=false`): the sync runs unattended and must never wait for a pinentry or an interactive hook. Your identity (`user.name`, `user.email`) is used when configured, else `<login>@users.noreply.github.com`.
+- **Only one branch** is synced (the remote's default, usually `main`). If the vault's repository is switched to another branch in a terminal, the sync pauses with a message.
+- **Conflict copies of Markdown notes** keep the original's frontmatter `id`; the index lists the copy as `<id>~<hash>` until you merge and delete it (same as the editor's and the encrypted engine's copies).
+- **Removed files** are deleted from the working tree by git; a copy goes to the vault trash first, and every version stays in the Git history.
+- **`agent-log.jsonl` is committed** (as requested): it holds the before/after text of agent changes for undo and review, so the repository contains those texts too. Appends from two Macs merge without conflict.
+- **Not built yet:** Git LFS for large media (files over 95 MB stay local), choosing the intervals in the UI (10 min / 2 min are the defaults in `git-sync.json`), several branches, a history and restore view per note.
+
+### Sources
+
+- Git documentation, `git-config` (environment configuration `GIT_CONFIG_COUNT`, `http.<url>.extraHeader`, `credential.helper` reset by an empty value): https://git-scm.com/docs/git-config
+- Git documentation, `git` environment variables (`GIT_TERMINAL_PROMPT`, `GIT_CEILING_DIRECTORIES`, `GIT_SSH_COMMAND`): https://git-scm.com/docs/git
+- Git documentation, `git-merge` (`--no-commit`, `--ff-only`, `--allow-unrelated-histories`, `--abort`) and `git-ls-files` (`-u`, index stages 1–3): https://git-scm.com/docs/git-merge and https://git-scm.com/docs/git-ls-files
+- Git documentation, `gitignore` (precedence of nested `.gitignore` files, negation, `.git/info/exclude`): https://git-scm.com/docs/gitignore
+- Git documentation, `githooks` (`pre-receive`, used in the interrupted-push test): https://git-scm.com/docs/githooks
+- GitHub Docs, Authorizing OAuth apps, device flow (`/login/device/code`, `/login/oauth/access_token`, `authorization_pending`, `slow_down`, no client secret): https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow
+- GitHub Docs, Managing your personal access tokens (pre-filling fine-grained token details with URL parameters): https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
+- GitHub Changelog, Template URLs for fine-grained PATs (26 Aug 2025): https://github.blog/changelog/2025-08-26-template-urls-for-fine-grained-pats-and-updated-permissions-ui
+- GitHub REST API, repositories (`GET /user/repos`, `POST /user/repos`, `GET /repos/{owner}/{repo}`): https://docs.github.com/en/rest/repos/repos
+- GitHub Docs, About large files on GitHub (100 MB limit): https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github
+- GitHub CLI manual, `gh auth token`: https://cli.github.com/manual/gh_auth_token
+- RFC 8628, OAuth 2.0 Device Authorization Grant: https://www.rfc-editor.org/rfc/rfc8628
+- Sanjeev Khanna, Keshav Kunal, Benjamin C. Pierce (2007), *A Formal Investigation of Diff3* (the merge reused from `core/sync/merge.rs`): https://www.cis.upenn.edu/~bcpierce/papers/diff3-short.pdf
 - No YouTube videos were used.

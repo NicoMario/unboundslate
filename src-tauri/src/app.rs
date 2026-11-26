@@ -38,6 +38,9 @@ mod calendar;
 // --- conventions/ux ---
 #[path = "app_conventions.rs"]
 mod conventions;
+// --- github sync ---
+#[path = "app_gitsync.rs"]
+mod gitsync;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1012,6 +1015,8 @@ pub fn run() {
             start_sync_loop(app.handle());
             // --- calendar ---
             calendar::start(app.handle());
+            // --- github sync ---
+            gitsync::start(app.handle());
             // --- light mode --- the main window starts hidden and the page shows it
             // after its first frame in the chosen theme (src/lib/theme.ts); this is
             // the fallback should the page never get that far.
@@ -1142,9 +1147,28 @@ pub fn run() {
             conventions::save_conventions,
             conventions::set_checkbox,
             conventions::rename_note,
+            // --- github sync ---
+            gitsync::gitsync_connection,
+            gitsync::gitsync_use_gh,
+            gitsync::gitsync_device_start,
+            gitsync::gitsync_device_poll,
+            gitsync::gitsync_repos,
+            gitsync::gitsync_setup,
+            gitsync::gitsync_status,
+            gitsync::gitsync_now,
+            gitsync::gitsync_disconnect,
+            gitsync::gitsync_set_enabled,
+            gitsync::gitsync_dismiss,
+            gitsync::gitsync_open,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running UnboundSlate");
+        .build(tauri::generate_context!())
+        .expect("error while running UnboundSlate")
+        // --- github sync --- commit and push on quit
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                gitsync::on_exit(app);
+            }
+        });
 }
 
 // --- import ---

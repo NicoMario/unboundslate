@@ -95,7 +95,7 @@ impl Vault {
             let name = v.get("name").and_then(|n| n.as_str()).unwrap_or(&slug).to_string();
             out.push(SavedView { name, slug, view: v.get("view").cloned().unwrap_or(serde_json::Value::Null) });
         }
-        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out.sort_by_key(|a| a.name.to_lowercase());
         Ok(out)
     }
 
@@ -182,7 +182,7 @@ mod tests {
         let diff = changed_lines(&before, &after);
         assert_eq!(diff.len(), 1, "{diff:?}");
         assert_eq!((diff[0].1.as_str(), diff[0].2.as_str()), ("rank: Un", "rank: UV"));
-        assert_eq!(before.len() + 0, after.len(), "same length key, same byte count");
+        assert_eq!(before.len(), after.len(), "same length key, same byte count");
 
         // No other file was touched, and the work model reads the rank.
         assert_eq!(std::fs::read(&pb).unwrap(), other_before);

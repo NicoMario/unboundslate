@@ -142,6 +142,66 @@ flowchart LR
 
 The user also named Notion and AFFiNE. Databases with typed properties, relations, rollups, formulas and table / board / gallery / list views are built ([databases.md](databases.md)). Replacing Notion still needs inline database blocks in pages, calendar and timeline views, page templates and sharing (rows E1.1 queries, E1.4, E3.2 table). AFFiNE's Doc ↔ Canvas toggle is built (Canvas tab); replacing it still needs real-time collaboration (row E2.x).
 
+### Gaps found in the November 2026 research
+
+The teardowns in [research/](research/) compared each area with the tool people actually use, not only with the specification. Rows here are open until a workstream closes them; the synthesis and roadmap are in [research/strategy.md](research/strategy.md).
+
+**Whiteboard (Mural, Miro, FigJam, Freeform)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 first pass (26 Nov 2026); shapes and connectors not yet restyled |
+| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✗ | Workstream C1-engine |
+| Presentation outline with custom order, notes, hidden steps | ✗ | Present walks frames in reading order only |
+| Timer pause, +1/+5 min, end chime, focus sound | ✗ | |
+| Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | Dot voting and ranking only |
+| Laser pointer, celebration, floating reactions | ✗ | |
+| Summon / Follow / presenter view on a second screen | ✗ | Needs a session layer; single-user presenter view first |
+| Private mode reveal with or without authors | ◐ | |
+| Templates with facilitation guidance (duration, group size, steps), save own templates | ◐ | 14 layout-only templates |
+| Tidy up / grid / mind-map auto-layout | ✗ | Align and distribute only |
+| In-app clustering, summary, board to spec/backlog | ◐ | Clusters exist in the topology for agents only |
+| Ghost layer: agent proposals shown in place to accept/reject | ✗ | |
+| Mermaid paste becomes editable shapes | ✗ | Mermaid export only |
+| GIFs, link previews, PDF/PowerPoint import, embeds | ✗ | |
+| Visitor links, cursors, real-time co-editing | ✗ | Foundation planned (CRDT-ready model) |
+
+**Work (Linear, Trello, Jira, GitHub Projects)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Card tiles with clear hierarchy, fixed comfortable column width | ✗ | Rows with hairlines, columns shrink to 176 px |
+| Drag & drop with physics, reorder within a column (stored rank) | ✗ | Native HTML5 drag, no order field |
+| Optimistic updates (no full refresh after a drop) | ✗ | |
+| "+ Add card" per column, multi-line paste | ✗ | |
+| Keyboard grammar (j/k, x multi-select, s/a/p/l/d pickers, G-then-X) | ✗ | |
+| Filter bar on the board, saved views as vault files | ◐ | Filters in the Table only, views per machine |
+| Checkbox lines from notes as first-class tasks | ◐ | Extracted from meeting notes only |
+| Triage inbox and AI triage suggestions | ✗ | |
+| Cycles / sprints with rollover and capacity | ✗ | |
+| Query language over frontmatter (JQL-like) | ✗ | |
+| Time-in-status history, insights, project health updates | ✗ | |
+
+**Knowledge (Obsidian, OneNote, Notion and the challengers)**
+
+| Gap | Status | Notes |
+| --- | --- | --- |
+| Obsidian Bases (`.base`) and Dataview/Tasks blocks run or convert | ✗ | Shown as raw text |
+| Tabs, split view, saved layouts | ✗ | |
+| Daily / periodic notes | ✗ | |
+| Hover preview, outline and outgoing-links panel | ✗ | |
+| Search operators and embeddable saved searches | ✗ | |
+| Version history with diff | ✗ | Workstream C3b |
+| Inline comments | ✗ | Workstream C3b |
+| Extension architecture with enforced permissions | ✗ | Workstream C3b (plan + first slice) |
+| Pen: pressure, lasso, ink to shape/text, replay, iPad | ✗ | |
+| Transcription of recordings, meeting notes | ✗ | |
+| Formulas with lists, `map`/`filter`, `let`; chart/form/dashboard views | ◐ | |
+| Toggle headings, tabs block, web embeds, page icon and cover | ✗ | |
+| In-app AI chat and approval screen for agent dry runs | ✗ | Agents work through MCP only |
+| Publish to the web, share links, permissions | ✗ | |
+| Mobile capture (share sheet) | ✗ | |
+
 ## Watch out for
 
 - This file is updated with every phase. A row turns ✅ only when it is built, tested and documented.
@@ -152,4 +212,4 @@ The user also named Notion and AFFiNE. Databases with typed properties, relation
 
 - The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
 - The code in this repository as of commit `32d98d3`.
-- No external studies, videos or web pages were used for this review.
+- No external studies, videos or web pages were used for the specification review. The section "Gaps found in the November 2026 research" is based on the teardowns in [research/](research/), which link every source.

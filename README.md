@@ -31,7 +31,7 @@ UnboundSlate is a native desktop app (Rust and Tauri) that brings these together
 
 ## Project status
 
-UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md).
+UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md); an honest per-tool comparison (better / equal / worse) is in [docs/audit-2026-11-26.md](docs/audit-2026-11-26.md).
 
 ## Screenshots
 

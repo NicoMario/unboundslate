@@ -63,3 +63,23 @@ export function sizeOf(alias: string | null | undefined): { width: number; heigh
   return m ? { width: Number(m[1]), height: m[2] ? Number(m[2]) : null } : null;
 }
 
+
+/** The common Moment tokens for the settings preview (the Rust side formats the real name). */
+export function formatExample(format: string, d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const map: Record<string, string> = {
+    YYYY: String(d.getFullYear()),
+    YY: String(d.getFullYear()).slice(2),
+    MMMM: months[d.getMonth()],
+    MMM: months[d.getMonth()].slice(0, 3),
+    MM: p(d.getMonth() + 1),
+    M: String(d.getMonth() + 1),
+    DD: p(d.getDate()),
+    D: String(d.getDate()),
+    dddd: days[d.getDay()],
+    ddd: days[d.getDay()].slice(0, 3),
+  };
+  return format.replace(/\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd/g, (t, lit?: string) => (lit !== undefined ? lit : map[t] ?? t));
+}

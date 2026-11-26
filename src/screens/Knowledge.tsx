@@ -13,6 +13,7 @@ import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
 import { OutlinePanel } from "../editor/OutlinePanel"; // --- editor ---
+import { DailyNav } from "../editor/daily"; // --- editor ---
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -470,6 +471,7 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
               </span>
             )}
             {!titleInBody && <h1 className="m-0 text-[40px] leading-tight font-light tracking-[-0.035em]">{cleanTitle(node.title)}</h1>}
+            {isMarkdown && <DailyNav path={node.path} /> /* --- editor --- */}
           </div>
           {mode === "source" ? (
             <PrimaryButton onClick={() => void saveSource()} disabled={!dirty || saving} className="mt-6 h-10 shrink-0 px-5 text-[14px]">

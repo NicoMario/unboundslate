@@ -77,6 +77,10 @@ export default function App() {
         e.preventDefault();
         if (e.key === "[") s.back();
         else s.forward();
+      } else if (mod && e.shiftKey && !e.altKey && e.code === "KeyD") {
+        // --- editor --- today's daily note
+        e.preventDefault();
+        void import("./editor/daily").then((m) => m.openDailyNote());
       } else if (mod && e.key === ",") {
         e.preventDefault();
         s.openSettings();

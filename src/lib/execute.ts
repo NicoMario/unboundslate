@@ -146,6 +146,10 @@ export async function runAppAction(action: AppAction): Promise<void> {
       case "forward":
         store.forward();
         return;
+      // --- editor ---
+      case "daily_note":
+        await (await import("../editor/daily")).openDailyNote();
+        return;
       // --- import ---
       case "import":
       case "import_trello":

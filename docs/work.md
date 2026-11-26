@@ -227,6 +227,10 @@ sequenceDiagram
 
 **Settings in the vault.** Density, collapsed columns and lanes, column colours, WIP limits, lanes and the capture target are in `.unboundslate/work-board.json`, saved views in `.unboundslate/views/`. Both are kept out of `.unboundslate/.gitignore` (which ignores derived data), so they travel with the vault.
 
+### Full-width board (lead review)
+
+**Before:** at 1440 px the client tree (232 px) and the Inspector (360 px) left the board two and a half columns, with about 340 px of header above the first card. **Now:** Board and Gantt use the full width: no object tree (scope and the Client filter or lanes replace it), a compact header, and the task details open as a right column with **i** or **Details** (remembered on this Mac). At 1440 px four 300 px columns are visible. Code: `src/screens/Work.tsx`, marked `// --- lead/work-layout ---`.
+
 ### Every board action and its shortcut
 
 Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plus words filters, ⏎ runs the first.

@@ -17,6 +17,7 @@ import { QuickSwitcher } from "./components/QuickSwitcher";
 import { useTabFocus } from "./components/useTabFocus";
 // --- onboarding ---
 import { Onboarding } from "./screens/Onboarding";
+import { useStage } from "./board/stage"; // --- stage v4 ---
 
 // The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
 const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
@@ -28,6 +29,7 @@ function isEditable(target: EventTarget | null): boolean {
 
 export default function App() {
   const { boot, refresh, screen, commandOpen, switcherOpen, booted, onboarding } = useSlate();
+  const stage = useStage((s) => s.on); // --- stage v4 --- the board stage hides the app chrome
   useTabFocus();
 
   useEffect(() => {
@@ -119,7 +121,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar />
+      {!(stage && screen === "canvas") && <TopBar />}
       <div className="flex min-h-0 flex-1 flex-col">
         {screen === "today" && <Today />}
         {screen === "work" && <Work />}
@@ -133,7 +135,7 @@ export default function App() {
         {screen === "agents" && <Agents />}
         {screen === "settings" && <SettingsScreen />}
       </div>
-      <CommandLine />
+      {!(stage && screen === "canvas") && <CommandLine />}
       {commandOpen && <CommandOverlay />}
       {switcherOpen && <QuickSwitcher />}
       <Toast />

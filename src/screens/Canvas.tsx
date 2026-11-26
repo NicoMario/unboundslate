@@ -6,6 +6,7 @@ import { api, errorMessage, type BoardDoc, type NodeSummary } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { BoardEditor } from "../board/BoardEditor";
 import { Empty, PrimaryButton, TextAction } from "../components/ui";
+import { useStage } from "../board/stage"; // --- stage v4 ---
 
 export function Canvas() {
   const { nodes, canvasId, openCanvas, openDoc, scope, setError } = useSlate();
@@ -14,6 +15,9 @@ export function Canvas() {
   const [board, setBoard] = useState<BoardDoc | null>(null);
   const [live, setLive] = useState<Map<string, NodeSummary>>(new Map());
   const [naming, setNaming] = useState(false);
+  const stage = useStage((s) => s.on);
+  // Leaving the Canvas screen leaves the stage too.
+  useEffect(() => () => useStage.getState().set(false), []);
 
   // Reload on every vault change (nodes refresh), so agent edits show up.
   useEffect(() => {
@@ -112,7 +116,7 @@ export function Canvas() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {header}
+      {!stage && header}
       {board && board.id === current.id ? (
         <BoardEditor key={board.path} board={board} live={live} onSaved={onSaved} onOpen={(r) => void openDoc(r)} />
       ) : (

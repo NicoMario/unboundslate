@@ -170,6 +170,27 @@ button {
   background-position: 20px 20px;
 }
 
+/* --- stage v4 --- the board stage: a warm surface of its own inside the v3
+ * system (docs/canvas-stage.md). Charcoal with a hint of warmth in dark,
+ * paper in light; the dot grid is quieter than the app grid. Stickies are
+ * paper with a short contact shadow (depth, not glow). */
+:root {
+  --stage: #121211;
+  --stage-dot: #2a2926;
+  --stage-chrome: rgb(22 22 21 / 0.94);
+  --sticky-shadow: 0 1px 1px rgb(0 0 0 / 0.28), 0 8px 18px -10px rgb(0 0 0 / 0.6);
+}
+:root[data-theme="light"] {
+  --stage: #f5f3ee;
+  --stage-dot: #d6d2c8;
+  --stage-chrome: rgb(255 255 255 / 0.94);
+  --sticky-shadow: 0 1px 1px rgb(60 50 30 / 0.12), 0 8px 18px -10px rgb(60 50 30 / 0.35);
+}
+.stage-field {
+  background-color: var(--stage);
+  background-image: radial-gradient(var(--stage-dot) 1.1px, transparent 1.3px);
+}
+
 /* Reading mode (Newsreader). */
 .prose-slate {
   font-family: var(--font-serif);

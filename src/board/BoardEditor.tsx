@@ -16,6 +16,8 @@
 // mural.ts, Comments.tsx, Minimap.tsx and exporter.ts.
 // Every change is saved (debounced) through `save_board`, which recomputes
 // what agents read; the right column shows it live.
+import { Dock } from "./Dock"; // --- stage v4 ---
+import { useStage } from "./stage"; // --- stage v4 ---
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, inTauri, type BoardDoc, type CanvasDoc, type CanvasEdge, type CanvasNode, type Dash, type NodeSummary, type Side } from "../lib/api";
@@ -100,7 +102,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: "comment", label: "Comment", key: "C" },
 ];
 type Placeable = "sticky" | "text" | "frame" | "shape" | "table" | "icon";
-const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [208, 144], text: [280, 72], frame: [560, 360], table: [480, 160], icon: [96, 112] };
+const SIZES: Record<Exclude<Placeable, "shape">, [number, number]> = { sticky: [200, 200], text: [280, 72], frame: [560, 360], table: [480, 160], icon: [96, 112] };
 type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | null;
 
 type Gesture =
@@ -205,6 +207,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const [tool, setTool] = useState<Tool>("select");
   const [shapeKind, setShapeKind] = useState("rect");
   const [iconName, setIconName] = useState("database");
+  // --- stage v4 --- colour of new stickies and the full-screen stage
+  const [stickyColor, setStickyColor] = useState("3");
+  const stage = useStage((s) => s.on);
+  const toggleStage = useStage((s) => s.toggle);
   const [pen, setPen] = useState<{ color: string; width: number; dash: Dash }>({ color: "", width: 2, dash: "solid" });
   const [panel, setPanel] = useState<Panel>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -227,9 +233,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const [agentsOpen, setAgentsOpen] = useState(() => {
     try {
       const v = localStorage.getItem("us-board-agents");
-      return v === null ? window.innerWidth >= 1440 : v === "1";
+      // --- stage v4 --- the board comes first: the column opens on request
+      return v === "1";
     } catch {
-      return window.innerWidth >= 1440;
+      return false;
     }
   });
   const toggleAgents = () =>
@@ -395,7 +402,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         ["", "", ""],
       ];
     if (type === "sticky") {
-      base.color = "3";
+      base.color = stickyColor;
       if (me && me !== "Me") base.author = me;
       if (privateMode) base.hidden = true;
     }
@@ -903,7 +910,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     const paras = text.trim().split(/\n\s*\n/).slice(0, 40);
-    const created = paras.map((t, i) => createNode("sticky", { x: c.x + (i % 5) * 224, y: c.y + Math.floor(i / 5) * 160 }, { text: t.trim() }));
+    const created = paras.map((t, i) => createNode("sticky", { x: c.x + (i % 5) * 224, y: c.y + Math.floor(i / 5) * 224 }, { text: t.trim() }));
     addNodes(created);
   };
 
@@ -1102,7 +1109,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       else if (sel.size === 1) mindmap("sibling");
       return;
     }
+    // --- stage v4 --- ⌃⌘F toggles the stage; Esc with nothing selected leaves it
+    if (e.ctrlKey && e.metaKey && k === "f") {
+      e.preventDefault();
+      toggleStage();
+      return;
+    }
     if (e.key === "Escape") {
+      if (stage && !sel.size && !edgeSel && tool === "select" && !panel) useStage.getState().set(false);
       setSel(new Set());
       setEdgeSel(null);
       setTool("select");
@@ -1317,74 +1331,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const patchSelected = (patch: (n: CanvasNode) => CanvasNode) => commit({ ...doc, nodes: doc.nodes.map((n) => (sel.has(n.id) ? patch(n) : n)) });
   const patchEdge = (patch: (e: CanvasEdge) => CanvasEdge) => commit({ ...doc, edges: doc.edges.map((e) => (e.id === edgeSel ? patch(e) : e)) });
 
-  const toolBtn = (id: Tool, label: string, key: string) => (
-    <button key={id} aria-pressed={tool === id} title={`${label} (${key})`} onClick={() => setTool(id)} className={tool === id ? "text-bone" : "hover:text-bone"}>
-      {label}
-    </button>
-  );
+
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative shrink-0">
-        <div className="flex h-12 shrink-0 items-center gap-4 overflow-x-auto overflow-y-visible border-b border-line px-6 whitespace-nowrap text-steel [scrollbar-width:none]">
-          <div role="toolbar" aria-label="Canvas tools" className="flex items-center gap-4">
-            {TOOLS.slice(0, 4).map((t) => toolBtn(t.id, t.label, t.key))}
-            <button
-              aria-pressed={tool === "shape"}
-              aria-expanded={panel === "shapes"}
-              title="Shapes (R)"
-              onClick={() => {
-                setTool("shape");
-                setPanel(panel === "shapes" ? null : "shapes");
-              }}
-              className={tool === "shape" ? "text-bone" : "hover:text-bone"}
-            >
-              Shapes ▾
-            </button>
-            {TOOLS.slice(4)
-              .filter((t) => t.id !== "comment")
-              .map((t) => toolBtn(t.id, t.label, t.key))}
-            <button
-              aria-pressed={tool === "icon"}
-              aria-expanded={panel === "icons"}
-              title="Icons (I)"
-              onClick={() => {
-                setTool("icon");
-                setPanel(panel === "icons" ? null : "icons");
-              }}
-              className={tool === "icon" ? "text-bone" : "hover:text-bone"}
-            >
-              Icons ▾
-            </button>
-            <button onClick={() => void pickImage()} title="Image (or paste / drop one)" className="hover:text-bone">
-              Image
-            </button>
-            <button aria-expanded={panel === "templates"} onClick={() => setPanel(panel === "templates" ? null : "templates")} className={panel === "templates" ? "text-bone" : "hover:text-bone"}>
-              Templates ▾
-            </button>
-            <button onClick={() => setCardQuery("")} title="Live card for a task or note (K)" className="hover:text-bone">
-              Card
-            </button>
-          </div>
-          {tool === "pen" && (
-            <span className="flex items-center gap-2" aria-label="Pen">
-              {["", ...Object.keys(PRESETS)].map((k) => (
-                <button key={k || "default"} aria-label={k ? `Pen colour ${k}` : "Pen colour white"} onClick={() => setPen({ ...pen, color: k })} className={`size-3.5 border ${pen.color === k ? "border-bone" : "border-transparent"}`} style={{ background: k ? PRESETS[k] : "var(--color-bone)" }} />
-              ))}
-              {[1, 2, 4, 8].map((w) => (
-                <button key={w} aria-label={`Pen width ${w}`} onClick={() => setPen({ ...pen, width: w })} className={`flex h-6 w-7 items-center justify-center ${pen.width === w ? "bg-graphite" : ""}`}>
-                  <span className="rounded-full bg-bone" style={{ width: Math.max(2, w), height: Math.max(2, w) }} />
-                </button>
-              ))}
-              {(["solid", "dashed"] as const).map((d) => (
-                <button key={d} aria-label={`Pen ${d}`} onClick={() => setPen({ ...pen, dash: d })} className={`px-1 text-[12px] ${pen.dash === d ? "text-bone" : "hover:text-bone"}`}>
-                  {d === "solid" ? "Solid" : "Dashed"}
-                </button>
-              ))}
-            </span>
-          )}
-          <span className="flex-1" />
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="contents">
+        {/* --- stage v4 --- tools live in the Dock at the bottom; the board actions float top right */}
+        <div data-overlay="" className="absolute top-3 right-3 z-20 flex h-10 items-center gap-5 border border-rule px-4 whitespace-nowrap text-steel" style={{ background: "var(--stage-chrome)" }} onPointerDown={(e) => e.stopPropagation()}>
           <button aria-pressed={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)} title="Comments (C to add one)" className={commentsOpen ? "text-bone" : "hover:text-bone"}>
             Comments{threads.filter((t) => !t.resolved).length ? <span className="ml-1.5 font-mono text-[12px] text-bone">{threads.filter((t) => !t.resolved).length}</span> : null}
           </button>
@@ -1415,12 +1369,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               Agents view
             </button>
           )}
+          <button aria-pressed={stage} onClick={toggleStage} title="Stage: the board full screen without the app around it (⌃⌘F, Esc leaves)" className={stage ? "text-bone" : "hover:text-bone"}>
+            {stage ? "Leave stage" : "Stage"}
+          </button>
         </div>
           {panel === "export" && (
             <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
           )}
           {panel === "facilitate" && (
-            <div role="menu" aria-label="Facilitate" className="absolute top-12 right-6 z-30 w-80 border border-rule bg-carbon text-[14px]" onPointerDown={(e) => e.stopPropagation()}>
+            <div role="menu" aria-label="Facilitate" className="absolute top-14 right-3 z-30 w-80 border border-rule bg-carbon text-[14px]" onPointerDown={(e) => e.stopPropagation()}>
               <button
                 role="menuitem"
                 disabled={!frames.length}
@@ -1463,7 +1420,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             </div>
           )}
           {panel && panel !== "export" && panel !== "facilitate" && (
-            <div className="absolute top-12 left-6 z-30">
+            <div data-overlay="" className="absolute bottom-20 left-1/2 z-30 -translate-x-1/2">
               {panel === "shapes" && (
                 <ShapePalette
                   active={tool === "shape" ? shapeKind : null}
@@ -1488,6 +1445,28 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               )}
               {panel === "templates" && <TemplatePalette onPick={insertTemplate} />}
             </div>
+          )}
+          {present === null && (
+            <Dock
+              tool={tool}
+              panel={panel}
+              stickyColor={stickyColor}
+              pen={pen}
+              onTool={(t) => {
+                setTool(t);
+                if (t !== "shape" && t !== "icon") setPanel(null);
+                refocus();
+              }}
+              onPanel={(p) => setPanel(p)}
+              onStickyColor={(c) => {
+                setStickyColor(c);
+                setTool("sticky");
+                refocus();
+              }}
+              onPen={setPen}
+              onImage={() => void pickImage()}
+              onCard={() => setCardQuery("")}
+            />
           )}
         </div>
 
@@ -1517,7 +1496,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               setPanel(null);
             } else if (e.dataTransfer.files.length) void importFiles([...e.dataTransfer.files], p);
           }}
-          className="field focus-line relative min-h-0 flex-1 touch-none overflow-hidden outline-none select-none"
+          className="stage-field focus-line relative min-h-0 flex-1 touch-none overflow-hidden outline-none select-none"
           style={{
             cursor: g?.kind === "pan" ? "grabbing" : g?.kind === "rotate" ? "grabbing" : g?.kind === "move" && g.moved ? (g.dup ? "copy" : "move") : space.current || tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "comment" ? "cell" : "crosshair",
             backgroundPosition: `${view.x}px ${view.y}px`,
@@ -1875,7 +1854,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         </div>
       </div>
 
-      {aside && agentsOpen && <aside aria-label="What agents read" className="flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-8 pl-8 min-[1600px]:w-[380px]">
+      {aside && agentsOpen && !stage && <aside aria-label="What agents read" className="flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-8 pl-8 min-[1600px]:w-[380px]">
         {single && board.doc && ["sticky", "text", "shape"].includes(single.type) && (single.text ?? "").trim() && (
           <div className="flex flex-col gap-2 border-b border-line pb-6">
             <span className="text-steel">Selected card</span>
@@ -1962,7 +1941,7 @@ const EXPORTS: { f: ExportFormat; label: string; note: string }[] = [
 function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
   const [selection, setSelection] = useState(hasSelection);
   return (
-    <div role="menu" aria-label="Export" className="absolute top-12 right-6 z-30 w-72 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
+    <div role="menu" aria-label="Export" className="absolute top-14 right-3 z-30 w-72 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
       {hasSelection && (
         <div role="radiogroup" aria-label="What to export" className="flex gap-5 border-b border-line px-4 py-2.5 text-[13px]">
           {[false, true].map((v) => (

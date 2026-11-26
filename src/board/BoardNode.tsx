@@ -12,6 +12,7 @@ import { colorOf } from "./model";
 import { rotationOf } from "./mural";
 import { shapeDef } from "./shapes";
 import { ICONS } from "./icons";
+import { fitText, INK, INK_SOFT, paperOf } from "./stage"; // --- stage v4 ---
 
 interface Props {
   node: CanvasNode;
@@ -80,26 +81,45 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
   }
 
   if (n.type === "sticky") {
+    // --- stage v4 --- paper stickies: solid paper colour, dark ink, text fitted to the note
     const hidden = n.hidden === true;
+    const pad = Math.max(12, Math.round(Math.min(n.width, n.height) * 0.08));
+    const footer = n.author || n.tags?.length || n.votes || voting;
+    const innerW = n.width - pad * 2;
+    const innerH = n.height - pad * 2 - (footer ? 20 : 0);
+    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 7.5));
+    const sticky = textStyle(n, fitted);
     return (
       <div
         data-id={n.id}
-        className={`${base} flex flex-col border-t-2 px-4 pt-3 pb-2.5 ${ring}`}
-        style={{ ...style, borderTopColor: color ?? "var(--color-wire-dim)", background: `color-mix(in srgb, ${color ?? "var(--color-steel)"} 9%, var(--color-carbon))` }}
+        data-sticky=""
+        className={`${base} flex flex-col ${selected ? "outline outline-2 outline-offset-[3px] outline-signal" : ""}`}
+        style={{ ...style, padding: pad, background: paperOf(n.color), color: INK, boxShadow: "var(--sticky-shadow)" }}
       >
         {editing ? (
-          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-snug text-bone" style={textStyle(n, 15)} />
+          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-[1.25] caret-current" style={{ ...sticky, color: INK }} />
         ) : hidden ? (
-          <span className="flex flex-1 items-center justify-center text-[13px] text-dim">Private until revealed</span>
+          <span className="flex flex-1 items-center justify-center text-[14px]" style={{ color: INK_SOFT }}>
+            Private until revealed
+          </span>
         ) : (
-          <span className="flex-1 overflow-hidden leading-snug whitespace-pre-wrap text-bone" style={textStyle(n, 15)}>
-            {text}
+          <span className="flex flex-1 items-center overflow-hidden leading-[1.25] break-words whitespace-pre-wrap" style={{ ...sticky, color: sticky.color ?? INK, justifyContent: st.align === "center" ? "center" : undefined }}>
+            <span className="w-full" style={{ textAlign: st.align ?? "left" }}>
+              {text}
+            </span>
           </span>
         )}
-        <span className="flex items-center justify-between font-mono text-[11px] text-steel">
-          <span className="truncate">{n.author ?? (n.tags?.length ? `#${n.tags.join(" #")}` : "")}</span>
-          {(n.votes || voting) && <span className={n.votes ? "text-bone" : "text-dim"}>{"●".repeat(Math.min(n.votes ?? 0, 9)) || "vote"}{(n.votes ?? 0) > 9 ? ` ${n.votes}` : ""}</span>}
-        </span>
+        {footer ? (
+          <span className="flex h-5 shrink-0 items-end justify-between text-[11px] leading-none" style={{ color: INK_SOFT }}>
+            <span className="truncate">{n.author ?? ""}{n.tags?.length ? `${n.author ? " · " : ""}#${n.tags.join(" #")}` : ""}</span>
+            {(n.votes || voting) && (
+              <span className="flex shrink-0 items-center gap-[3px]" aria-label={`${n.votes ?? 0} votes`}>
+                {n.votes ? Array.from({ length: Math.min(n.votes, 9) }, (_, i) => <span key={i} className="size-[7px] rounded-full" style={{ background: INK }} />) : <span>vote</span>}
+                {(n.votes ?? 0) > 9 && <span className="ml-1 font-mono">{n.votes}</span>}
+              </span>
+            )}
+          </span>
+        ) : null}
       </div>
     );
   }

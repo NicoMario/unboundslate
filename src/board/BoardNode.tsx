@@ -87,14 +87,15 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     const footer = n.author || n.tags?.length || n.votes || voting;
     const innerW = n.width - pad * 2;
     const innerH = n.height - pad * 2 - (footer ? 20 : 0);
-    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 7.5));
+    const fitted = st.fontSize ?? fitText(text, innerW, innerH, Math.round(Math.min(n.width, n.height) / 9));
     const sticky = textStyle(n, fitted);
     return (
       <div
         data-id={n.id}
         data-sticky=""
         className={`${base} flex flex-col ${selected ? "outline outline-2 outline-offset-[3px] outline-signal" : ""}`}
-        style={{ ...style, padding: pad, background: paperOf(n.color), color: INK, boxShadow: "var(--sticky-shadow)" }}
+        // --- content --- a template's example sticky reads as a prompt: faded paper, softer ink, no lift
+        style={{ ...style, padding: pad, background: n.prompt ? `color-mix(in srgb, ${paperOf(n.color)} 72%, var(--stage))` : paperOf(n.color), color: INK, boxShadow: n.prompt ? "none" : "var(--sticky-shadow)" }}
       >
         {editing ? (
           <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-[1.25] caret-current" style={{ ...sticky, color: INK }} />
@@ -103,7 +104,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
             Private until revealed
           </span>
         ) : (
-          <span className="flex flex-1 items-center overflow-hidden leading-[1.25] break-words whitespace-pre-wrap" style={{ ...sticky, color: sticky.color ?? INK, justifyContent: st.align === "center" ? "center" : undefined }}>
+          <span className="flex flex-1 items-center overflow-hidden leading-[1.25] break-words whitespace-pre-wrap" style={{ ...sticky, color: sticky.color ?? (n.prompt ? INK_SOFT : INK), justifyContent: st.align === "center" ? "center" : undefined }}>
             <span className="w-full" style={{ textAlign: st.align ?? "left" }}>
               {text}
             </span>

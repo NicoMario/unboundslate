@@ -33,6 +33,27 @@ export function Work() {
     return VIEWS.some((x) => x.id === v) ? (v as View) : v === "timeline" ? "gantt" : "outline";
   });
   const [showDone, setShowDone] = useState(() => localStorage.getItem("us-show-done") === "1");
+  // --- lead/work-layout --- Board and Gantt get the full width: no object tree,
+  // a compact header, and the task details as a column you open with `i`.
+  const wide = view === "board" || view === "gantt";
+  const [details, setDetails] = useState(() => localStorage.getItem("us-work-details") === "1");
+  const toggleDetails = () =>
+    setDetails((d) => {
+      localStorage.setItem("us-work-details", d ? "0" : "1");
+      return !d;
+    });
+  useEffect(() => {
+    if (!wide) return;
+    const onKey = (e: KeyboardEvent) => {
+      const s = useSlate.getState();
+      if (e.key !== "i" || e.metaKey || e.ctrlKey || e.altKey || s.commandOpen || s.switcherOpen || s.screen !== "work") return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault();
+      toggleDetails();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [wide]);
 
   const items = useMemo(() => (project ? work.filter((t) => (t.task.project ?? "") === project) : work), [work, project]);
   const open = items.filter((i) => !i.done);
@@ -54,20 +75,26 @@ export function Work() {
 
   return (
     // --- conventions/ux --- narrower side columns below 1440 px, no object tree below 1280 px
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[208px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[232px_minmax(0,1fr)_360px]">
-      <ObjectTree
+    <div
+      className={
+        wide
+          ? `grid min-h-0 flex-1 ${details ? "grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-cols-[minmax(0,1fr)_360px]" : "grid-cols-[minmax(0,1fr)]"}`
+          : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[208px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[232px_minmax(0,1fr)_360px]"
+      }
+    >
+      {!wide && <ObjectTree
         project={project}
         onProject={(c, p) => {
           if (c !== scope) setScope(c === NO_CLIENT ? null : c);
           setProject(p);
         }}
-      />
+      />}
 
-      <main className="flex min-w-0 flex-col gap-7 overflow-y-auto px-8 py-8 min-[1440px]:px-10">
+      <main className={`flex min-w-0 flex-col overflow-y-auto px-8 min-[1440px]:px-10 ${wide ? "gap-5 py-6" : "gap-7 py-8"}`}>
         <div className="flex items-end justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{crumbs}</span>
-            <h1 className="m-0 truncate text-[40px] font-light tracking-[-0.035em]">{heading}</h1>
+            <h1 className={`m-0 truncate font-light tracking-[-0.035em] ${wide ? "text-[28px]" : "text-[40px]"}`}>{heading}</h1>
           </div>
           <div className="flex shrink-0 gap-9">
             <Telemetry size="md" value={open.length} label="open" />
@@ -94,6 +121,11 @@ export function Work() {
               options={VIEWS}
             />
           </div>
+          {wide && (
+            <button aria-pressed={details} onClick={toggleDetails} title="Task details (i)" className={`pb-2.5 ${details ? "text-bone" : "text-steel hover:text-bone"}`}>
+              Details
+            </button>
+          )}
           {view !== "matrix" && view !== "automations" && done > 0 && (
             <button
               aria-pressed={showDone}
@@ -125,7 +157,7 @@ export function Work() {
         )}
       </main>
 
-      <Inspector item={selected} all={work} />
+      {(!wide || details) && <Inspector item={selected} all={work} />}
     </div>
   );
 }

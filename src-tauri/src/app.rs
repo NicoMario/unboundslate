@@ -47,6 +47,12 @@ mod gitsync;
 // --- history ---
 #[path = "app_history.rs"]
 mod history;
+// --- C2-work --- Board v4 settings and saved views
+#[path = "app_work.rs"]
+mod work_board;
+// --- content --- templates, layout and AI board actions
+#[path = "app_board_ai.rs"]
+mod board_ai;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1203,6 +1209,12 @@ pub fn run() {
             gitsync::gitsync_status,
             gitsync::gitsync_now,
             gitsync::gitsync_disconnect,
+            // --- content ---
+            board_ai::board_cluster_plan,
+            board_ai::board_notes,
+            board_ai::board_summary,
+            board_ai::board_templates,
+            board_ai::save_board_template,
             gitsync::gitsync_set_enabled,
             gitsync::gitsync_dismiss,
             gitsync::gitsync_open,
@@ -1223,6 +1235,12 @@ pub fn run() {
             history::extension_approve,
             history::extension_set_enabled,
             history::extension_apply_edit,
+            // --- C2-work ---
+            work_board::work_board_prefs,
+            work_board::save_work_board_prefs,
+            work_board::work_views,
+            work_board::save_work_view,
+            work_board::delete_work_view,
         ])
         .build(tauri::generate_context!())
         .expect("error while running UnboundSlate")

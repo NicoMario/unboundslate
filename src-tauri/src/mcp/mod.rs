@@ -13,6 +13,8 @@ pub mod tools;
 pub mod agent_tools;
 pub mod budget;
 pub mod scopes;
+// --- content ---
+pub mod board_tools;
 
 pub use http::{serve_http, HttpConfig};
 pub use protocol::McpServer;

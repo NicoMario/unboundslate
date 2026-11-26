@@ -12,6 +12,8 @@ import { disambiguate, rank } from "../lib/fuzzy";
 import { titleOf } from "./QuickSwitcher";
 import { rankedTasks, useSlate } from "../lib/store";
 import { Dot, PrimaryButton, TextAction } from "./ui";
+// --- C2-work --- board actions with their shortcuts
+import { runFirstWorkAction, WorkActionList } from "../work/WorkActionList";
 
 export function CommandLine() {
   const { openCommand, commandOpen } = useSlate();
@@ -130,6 +132,8 @@ export function CommandOverlay() {
 
   async function submit() {
     if (running) return;
+    // --- C2-work --- `> action` runs a board action
+    if (runFirstWorkAction(commandText)) return closeCommand();
     switch (intent.kind) {
       case "navigate":
         if (intent.screen === "settings") openSettings(intent.tab);
@@ -205,6 +209,10 @@ export function CommandOverlay() {
           />
         </label>
 
+        {/* --- C2-work --- */}
+        {(intent.kind === "empty" || commandText.trim().startsWith(">") || intent.kind === "open" || intent.kind === "search") && (
+          <WorkActionList query={commandText} onRun={closeCommand} />
+        )}
         {intent.kind === "empty" && recentPages.length > 0 && (
           <div className="flex flex-col px-7 pt-5">
             <span className="pb-2 text-steel">Recent</span>

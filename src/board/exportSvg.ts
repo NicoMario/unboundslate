@@ -7,6 +7,7 @@ import type { CanvasDoc, CanvasEdge, CanvasNode } from "../lib/api";
 import { bounds, colorOf, edgePath, frameOrder, intersects, nodeBox, type Box } from "./model";
 import { getComments, reactionsOf, REACTIONS, rotationOf } from "./mural";
 import { shapeDef } from "./shapes";
+import { INK, INK_SOFT, paperOf } from "./stage"; // --- stage v4 ---
 
 export type Measure = (text: string, fontSize: number, weight?: number) => number;
 
@@ -176,14 +177,19 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       break;
     }
     case "sticky": {
-      const c = color ?? P.wireDim;
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${mix(color ?? P.steel, P.carbon, 0.09)}"/><rect x="${x}" y="${y}" width="${w}" height="2" fill="${c}"/>`;
-      const size = st.fontSize ?? 15;
+      // --- stage v4 --- paper sticky with ink, text fitted like on the board
+      const pad = Math.max(12, Math.round(Math.min(w, h) * 0.08));
+      const foot = [n.author, n.tags?.length ? `#${n.tags.join(" #")}` : ""].filter(Boolean).join(" · ");
+      const footer = !!(foot || n.votes);
       const body = n.hidden ? "Private until revealed" : text;
-      s += textBlock(fitLines(body, w - 32, h - 40, size, o.measure, weight), ax(x + 16, w - 32), y + 12, size, n.hidden ? P.wireDim : tColor, { anchor: anchorOf(align), weight });
-      const foot = n.author ?? (n.tags?.length ? `#${n.tags.join(" #")}` : "");
-      if (foot) s += textBlock([foot], x + 16, y + h - 24, 11, P.steel, { family: MONO, weight: 400 });
-      if (n.votes) s += textBlock(["●".repeat(Math.min(n.votes, 9))], x + w - 16, y + h - 24, 11, P.bone, { anchor: "end", family: MONO });
+      const maxSize = Math.round(Math.min(w, h) / 9);
+      let size = st.fontSize ?? maxSize;
+      if (!st.fontSize) while (size > 12 && wrapText(body, w - pad * 2, size, o.measure, 400).length * size * 1.25 > h - pad * 2 - (footer ? 20 : 0)) size -= 1;
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${paperOf(n.color)}"/>`;
+      const ink = st.textColor ? tColor : INK;
+      s += textBlock(fitLines(body, w - pad * 2, h - pad * 2 - (footer ? 20 : 0), size, o.measure, 400), ax(x + pad, w - pad * 2), y + pad, size, n.hidden ? INK_SOFT : ink, { anchor: anchorOf(align), weight: 400 });
+      if (foot) s += textBlock([foot], x + pad, y + h - pad - 12, 11, INK_SOFT, { weight: 400 });
+      if (n.votes) s += textBlock(["●".repeat(Math.min(n.votes, 9))], x + w - pad, y + h - pad - 12, 11, INK, { anchor: "end", family: MONO });
       break;
     }
     case "text": {

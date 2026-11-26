@@ -1615,7 +1615,9 @@ impl Vault {
                 "colors": {"1": "red", "2": "orange", "3": "amber", "4": "green", "5": "blue", "6": "purple"},
                 "meaning": "a node belongs to the innermost frame containing its centre; edges are directed from → to with an optional label",
                 // --- canvas (Mural) ---
-                "mural": super::canvas_mural::schema()
+                "mural": super::canvas_mural::schema(),
+                // --- C1-facilitation ---
+                "facilitation": super::canvas_facilitation::schema()
             },
             "vault": {
                 "node_types_in_use": types,

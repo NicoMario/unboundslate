@@ -1,10 +1,9 @@
 // Insert palettes for the canvas toolbar: shapes (basic, process, systems),
-// icons with search, and templates. Click arms the tool (click on the board
+// icons with search (templates: templates/Picker.tsx). Click arms the tool (click on the board
 // to place); shapes and icons can also be dragged onto the board.
 import { useMemo, useState } from "react";
 import { ICONS, ICON_NAMES } from "./icons";
 import { SHAPES, SHAPE_GROUPS } from "./shapes";
-import { TEMPLATES } from "./templates";
 
 export const DRAG_MIME = "application/x-unboundslate-item";
 
@@ -85,15 +84,4 @@ export function IconPalette({ active, onPick }: { active: string | null; onPick:
   );
 }
 
-export function TemplatePalette({ onPick }: { onPick: (id: string) => void }) {
-  return (
-    <div className="grid w-[560px] grid-cols-2 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
-      {TEMPLATES.map((t, i) => (
-        <button key={t.id} onClick={() => onPick(t.id)} className={`flex flex-col gap-0.5 border-line px-4 py-3 text-left hover:bg-graphite ${i % 2 ? "border-l" : ""} ${i > 1 ? "border-t" : ""}`}>
-          <span className="text-bone">{t.name}</span>
-          <span className="text-[12px] text-steel">{t.description}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
+// --- content --- templates moved to the full-width picker (templates/Picker.tsx).

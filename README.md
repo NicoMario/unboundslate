@@ -197,7 +197,8 @@ UI without the desktop shell: `npm run dev`, then open `http://localhost:1420/pr
 - [x] **Phase 6 – Closing the Epic 1–3 gaps:** Mural toolkit and boards in words, databases (Notion/Trello), Notion/AFFiNE pages, Mural extras, Trello/Jira work and automations, Notion/OneNote extras, importers ([docs/parity.md](docs/parity.md))
 - [x] **Phase 7 – Two-Way Google Calendar & Smart Time-Blocking** ([docs/calendar.md](docs/calendar.md))
 - [x] **Phase 8 – Multi-device sync:** end-to-end encrypted, folder / WebDAV / S3 / Git ([docs/sync.md](docs/sync.md))
-- [ ] **Next:** real-time co-editing (relay), team spaces and permissions, version history, iPad companion, signed builds, GitHub App
+- [x] **Hardening on real data:** audit of real-world vaults, then data safety, performance at 25k/50k notes, Obsidian fidelity, a source-preserving editor, vault conventions and agent tooling; all quality gates pass ([docs/audit-2026-11.md](docs/audit-2026-11.md), [docs/performance.md](docs/performance.md))
+- [ ] **Next:** dogfooding on a real-world vault, then real-time co-editing (relay), team spaces and permissions, version history, iPad companion, signed builds, GitHub App
 
 ---
 

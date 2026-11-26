@@ -101,7 +101,8 @@ export function HoverPreview({ shown, onOpen, keep, leave, close }: { shown: Sho
   const style: React.CSSProperties = below ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 };
   const current = data && data.ref === shown.reference ? data : null;
   const [target, sub] = shown.reference.split("#");
-  const content = current?.t?.content;
+  // The note's own `# Title` repeats the header line.
+  const content = current?.t?.content?.replace(/^\s*#\s+(.+)\n+/, (m, h: string) => (h.trim().toLowerCase() === target.trim().toLowerCase() ? "" : m));
   return createPortal(
     <div role="dialog" aria-label={`Preview of ${target}`} className="hover-preview" style={style} onMouseEnter={keep} onMouseLeave={leave}>
       <div className="flex items-baseline justify-between gap-4 border-b border-line px-4 py-2">

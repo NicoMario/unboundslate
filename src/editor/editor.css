@@ -226,3 +226,18 @@ body.is-resizing-image {
 .hover-preview-body > div > :first-child {
   margin-top: 0;
 }
+
+/* --- editor --- Outline column: the section in view. */
+.outline-row.is-active {
+  box-shadow: inset 1px 0 0 var(--color-signal);
+}
+.outline-row:not(.is-active) {
+  box-shadow: inset 1px 0 0 var(--color-line);
+}
+.hover-preview-body.prose-slate :is(p, li, blockquote, td, th) {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.hover-preview-body.prose-slate p {
+  margin: 0 0 8px;
+}

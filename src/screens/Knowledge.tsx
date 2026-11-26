@@ -12,6 +12,7 @@ import { DatabaseView } from "../database/DatabaseView";
 import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
+import { OutlinePanel } from "../editor/OutlinePanel"; // --- editor ---
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -564,8 +565,27 @@ function Document({ onWide }: { onWide: (wide: boolean) => void }) {
   );
 }
 
+// --- editor --- the right column shows the page's links or its outline.
+type Side = "links" | "outline";
+const SIDE_KEY = "us-knowledge-side";
+
 function Links() {
   const { doc, openDoc, setError, pushUndo } = useSlate();
+  const [side, setSideState] = useState<Side>(() => {
+    try {
+      return localStorage.getItem(SIDE_KEY) === "outline" ? "outline" : "links";
+    } catch {
+      return "links";
+    }
+  });
+  const setSide = (v: Side) => {
+    setSideState(v);
+    try {
+      localStorage.setItem(SIDE_KEY, v);
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
   // --- performance --- "Related by meaning" is a semantic search: loaded after the note opens.
   const docId = doc?.context.node.id;
   const [related, setRelated] = useState<{ id: string; nodes: NodeSummary[] } | null>(null);
@@ -608,7 +628,16 @@ function Links() {
   ];
   return (
     <aside aria-label="Links" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-line py-10 pr-12 pl-8">
-      {sections.map((s) => (
+      {/* --- editor --- */}
+      <div role="tablist" aria-label="Right column" className="-mb-2 flex gap-5 text-[13px]">
+        {(["links", "outline"] as const).map((v) => (
+          <button key={v} role="tab" aria-selected={side === v} onClick={() => setSide(v)} className={`transition-colors duration-150 ${side === v ? "text-bone" : "text-steel hover:text-bone"}`}>
+            {v === "links" ? "Links" : "Outline"}
+          </button>
+        ))}
+      </div>
+      {side === "outline" && <OutlinePanel noteId={c.node.id} onOpen={(r) => void openDoc(r)} />}
+      {side === "links" && sections.map((s) => (
         <div key={s.title} className="flex flex-col">
           <span className="flex justify-between pb-2 text-steel">
             {s.title} <span className="font-mono text-[12px]">{s.rows.length}</span>
@@ -656,7 +685,7 @@ function Links() {
           )}
         </div>
       ))}
-      {c.open_blockers.length > 0 && (
+      {side === "links" && c.open_blockers.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-steel">Blocked by</span>
           {c.open_blockers.map((b) => (

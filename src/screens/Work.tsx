@@ -4,7 +4,7 @@
 // critical-path schedule.
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useSlate } from "../lib/store";
-import { Empty, Tabs, Telemetry } from "../components/ui";
+import { Empty, Tabs, Telemetry, TextAction } from "../components/ui";
 import { Outline } from "../work/Outline";
 import { Board } from "../work/Board";
 import { Table } from "../work/Table";
@@ -53,7 +53,8 @@ export function Work() {
   const heading = project ?? scope ?? "All work";
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[232px_minmax(0,1fr)_360px]">
+    // --- conventions/ux --- narrower side columns below 1440 px, no object tree below 1280 px
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[208px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[232px_minmax(0,1fr)_360px]">
       <ObjectTree
         project={project}
         onProject={(c, p) => {
@@ -62,7 +63,7 @@ export function Work() {
         }}
       />
 
-      <main className="flex min-w-0 flex-col gap-7 overflow-y-auto px-10 py-8">
+      <main className="flex min-w-0 flex-col gap-7 overflow-y-auto px-8 py-8 min-[1440px]:px-10">
         <div className="flex items-end justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
             <span className="text-steel">{crumbs}</span>
@@ -82,7 +83,7 @@ export function Work() {
         </div>
 
         <div className="flex items-end gap-8">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1 overflow-x-auto">
             <Tabs
               label="View"
               value={view}
@@ -112,7 +113,7 @@ export function Work() {
             <Automations />
           </Suspense>
         ) : !items.length ? (
-          <Empty>No work here yet. Capture a task in the line below or with ⌥Space.</Empty>
+          <WorkEmpty />
         ) : (
           <Suspense fallback={null}>
             {view === "outline" && <Outline items={items} showDone={showDone} />}
@@ -146,14 +147,14 @@ function ObjectTree({ project, onProject }: { project: string | null; onProject:
   }, [work, clients, scope]);
 
   return (
-    <nav aria-label="Objects" className="flex flex-col gap-0.5 overflow-y-auto border-r border-line py-8 pr-6 pl-12 text-steel">
+    <nav aria-label="Objects" className="hidden flex-col gap-0.5 overflow-y-auto border-r border-line py-8 pr-5 pl-10 text-steel min-[1280px]:flex min-[1440px]:pl-12">
       {groups.map((g, i) => (
         <div key={g.client} className={`flex flex-col ${i ? "pt-4" : ""}`}>
           <button
             onClick={() => onProject(g.client, null)}
             className={`flex justify-between py-1 text-left hover:text-bone ${g.client === scope && !project ? "text-bone" : ""}`}
           >
-            {g.client === NO_CLIENT ? "Internal" : g.client}
+            <span className="truncate" title={g.client}>{g.client === NO_CLIENT ? "Internal" : g.client}</span>
             <span className="font-mono text-[12px] text-steel">{g.open || ""}</span>
           </button>
           {g.projects
@@ -165,7 +166,7 @@ function ObjectTree({ project, onProject }: { project: string | null; onProject:
                 aria-current={project === p ? "true" : undefined}
                 className={`flex justify-between py-1 pl-3.5 text-left hover:text-bone ${project === p ? "text-bone" : ""}`}
               >
-                <span className="truncate">{p}</span>
+                <span className="truncate" title={p}>{p}</span>
                 <span className="font-mono text-[12px] text-steel">{n}</span>
               </button>
             ))}
@@ -173,4 +174,25 @@ function ObjectTree({ project, onProject }: { project: string | null; onProject:
       ))}
     </nav>
   );
+}
+
+// --- conventions/ux ---
+/** Why Work is empty, and the one thing to do about it. */
+function WorkEmpty() {
+  const { conventions, conventionsHint, openSettings, scope } = useSlate();
+  if (conventionsHint)
+    return (
+      <Empty>
+        {conventionsHint.text.replace(/ found$/, "")} in this vault are not tasks yet.{" "}
+        <TextAction onClick={() => openSettings("conventions")}>Review the conventions</TextAction> to show them here. No note is changed.
+      </Empty>
+    );
+  if (conventions?.exists && !conventions.conventions.checkbox_tasks)
+    return (
+      <Empty>
+        No task notes{scope ? ` for ${scope}` : ""}. Open checkboxes do not count in this vault; <TextAction onClick={() => openSettings("conventions")}>turn them on</TextAction> or capture
+        a task in the line below.
+      </Empty>
+    );
+  return <Empty>No work here yet{scope ? ` for ${scope}` : ""}. Type “+ ” and a task in the line below, or press ⌥Space anywhere.</Empty>;
 }

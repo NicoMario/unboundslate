@@ -315,6 +315,14 @@ export function MathBlockView({ node, editor, updateAttributes, getPos, selected
 
 // ---------------------------------------------------------------------------
 
+const RAW_LABEL: Record<string, string> = {
+  table: "Table · Markdown",
+  html: "HTML",
+  def: "Link definition",
+  footnote: "Footnote",
+  templater: "Templater",
+};
+
 export function RawBlockView({ node, editor, updateAttributes, getPos, selected }: ReactNodeViewProps) {
   const source = String(node.attrs.source ?? "");
   const [editing, setEditing] = useState(false);
@@ -327,7 +335,7 @@ export function RawBlockView({ node, editor, updateAttributes, getPos, selected 
   };
   return (
     <NodeViewWrapper className={`raw-block ${selected ? "is-selected" : ""}`} contentEditable={false}>
-      <span className="raw-kind">{node.attrs.kind === "table" ? "Table · Markdown" : node.attrs.kind === "html" ? "HTML" : "Markdown"}</span>
+      <span className="raw-kind">{RAW_LABEL[String(node.attrs.kind)] ?? "Markdown"}</span>
       {editing ? (
         <textarea
           autoFocus
@@ -352,7 +360,13 @@ export function RawBlockView({ node, editor, updateAttributes, getPos, selected 
 
 // ---------------------------------------------------------------------------
 
-export function CalloutView({ node, updateAttributes }: ReactNodeViewProps) {
+export function CalloutView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
+  // Tab or Enter in the title moves into the callout body (never out of the editor).
+  const intoBody = () => {
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (typeof pos !== "number") return;
+    editor.chain().focus().setTextSelection(Selection.near(editor.state.doc.resolve(pos + 1)).from).run();
+  };
   const kind = String(node.attrs.kind ?? "note");
   const next = () => {
     const i = CALLOUT_KINDS.indexOf(kind as (typeof CALLOUT_KINDS)[number]);
@@ -379,7 +393,13 @@ export function CalloutView({ node, updateAttributes }: ReactNodeViewProps) {
         <input
           value={String(node.attrs.title ?? "")}
           onChange={(e) => updateAttributes({ title: e.target.value })}
-          onKeyDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if ((e.key === "Tab" && !e.shiftKey) || e.key === "Enter" || e.key === "ArrowDown") {
+              e.preventDefault();
+              intoBody();
+            }
+          }}
           placeholder="Title"
           aria-label="Callout title"
           className="callout-title"

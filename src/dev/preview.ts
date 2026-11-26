@@ -182,6 +182,20 @@ mockIPC((cmd, args) => {
       const input = a.input as Any;
       const all = fx.priorities.flatMap((g: Any) => g.tasks);
       const hit = input.id && all.find((t: Any) => t.task.id === input.id);
+      // --- conventions/ux --- work items follow (checkbox ticks show on Work too)
+      for (const w of (fx.work as Any[]).filter((w) => w.task.id === input.id)) {
+        Object.assign(w.task, Object.fromEntries(Object.entries(input).filter(([k, v]) => k !== "id" && v !== undefined)));
+        if (input.status) w.done = ["done", "closed", "cancelled"].includes(input.status);
+      }
+      if (input.id && String(input.id).startsWith("cb:")) {
+        for (const g of fx.priorities as Any[]) g.tasks = g.tasks.filter((t: Any) => !(t.task.id === input.id && input.status === "done"));
+        const w = (fx.work as Any[]).find((x) => x.task.id === input.id);
+        if (w && input.status !== "done" && !fx.priorities.some((g: Any) => g.tasks.some((t: Any) => t.task.id === input.id))) {
+          const g = fx.priorities.find((x: Any) => lower(x.client) === lower(w.task.client ?? "(no client)"));
+          g?.tasks.push({ task: w.task, effective_score: w.effective_score, breakdown: w.breakdown, blocked_by: [], days_until_due: w.days_until_due, checkbox: w.checkbox });
+        }
+        return w?.task ?? null;
+      }
       if (hit) {
         Object.assign(hit.task, Object.fromEntries(Object.entries(input).filter(([k, v]) => k !== "id" && v !== undefined)));
         return hit.task;
@@ -356,8 +370,25 @@ mockIPC((cmd, args) => {
     }
     case "import_asset":
       throw "Choosing files needs the desktop app";
-    case "trash_node":
+    case "trash_node": {
+      // --- conventions/ux --- the page leaves the tree until Undo
+      const i = nodes().findIndex((x) => x.path === a.path);
+      if (i >= 0) (fx.trashed ??= {})[a.path] = nodes().splice(i, 1)[0];
       return ".unboundslate/trash/preview";
+    }
+    case "restore_node": {
+      const n = fx.trashed?.[a.path];
+      if (n) nodes().push(n);
+      return n?.id ?? null;
+    }
+    case "create_note": {
+      const dir = a.folder ? `${String(a.folder).replace(/\/+$/, "")}/` : "";
+      const id = `note-${Date.now()}`;
+      const n = { id, path: `${dir}${a.title}.md`, kind: "markdown", title: a.title, node_type: "note", client: null, project: null, status: null, priority_score: null, due_date: null, duration_minutes: null, gcal_event_id: null, github_issue_url: null, tags: [] };
+      nodes().push(n);
+      fx.docs[id] = { context: { node: n, frontmatter: {}, body: `# ${a.title}\n`, outgoing: [], backlinks: [], transclusions: [], unlinked_mentions: [], related: [], open_blockers: [] }, raw: `# ${a.title}\n` };
+      return n;
+    }
     case "save_node_raw": {
       const n = nodes().find((x) => x.path === a.path);
       if (n) fx.docs[n.id].raw = a.raw;
@@ -515,6 +546,37 @@ mockIPC((cmd, args) => {
         .replace(/^\s*# .*\{\{title\}\}.*\n+/, "")
         .replace(/\{\{(\w+)\}\}/g, (_: string, k: string) => values[k] ?? "")
         .trimEnd() + "\n";
+    }
+    // --- conventions/ux ---
+    case "get_conventions": {
+      const off = params.get("conventions") === "off";
+      const c = fx.conventions ?? fx.conventionsProposal?.current ?? null;
+      return { conventions: off ? fx.conventionsProposal?.current ?? c : c, exists: !off && !!fx.conventions };
+    }
+    case "detect_conventions": {
+      const p = fx.conventionsProposal;
+      if (!p) throw "The preview fixtures have no conventions scan; regenerate them with scripts/gen-fixtures.mjs";
+      return params.get("conventions") === "off" ? { ...p, exists: false } : { ...p, exists: !!fx.conventions, current: fx.conventions ?? p.current };
+    }
+    case "save_conventions":
+      fx.conventions = a.conventions;
+      return { conventions: a.conventions, exists: true };
+    case "set_checkbox": {
+      const w = (fx.work as Any[]).find((x) => x.task.id === a.id);
+      if (!w) throw `\`${a.id}\` is not a checkbox task`;
+      w.done = !!a.done;
+      w.task.status = a.done ? "done" : "todo";
+      return { id: a.id, path: w.task.path, done: !!a.done, changed: true, line_before: "", line_after: "" };
+    }
+    case "rename_note": {
+      const n = resolve(a.reference);
+      if (!n) throw `not found: ${a.reference}`;
+      const from = n.path;
+      const dir = from.includes("/") ? from.slice(0, from.lastIndexOf("/") + 1) : "";
+      n.path = `${dir}${String(a.title).replace(/[/\\:*?"<>|#^[\]]/g, " ").trim()}.md`;
+      n.title = a.title;
+      if (fx.docs[n.id]) fx.docs[n.id].context.node = n;
+      return { node: n, from, to: n.path, updated: [] };
     }
     // --- work (Trello/Jira) ---
     default:

@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use chrono::{Duration, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use super::error::CoreResult;
+use super::error::{CoreError, CoreResult};
+use super::markdown;
 use super::index::{NodeFilter, NodeSummary};
 use super::node::DueDate;
 use super::priority::{days_until, effective_score, ScoreBreakdown};
@@ -72,6 +73,10 @@ pub struct WorkItem {
     // --- work (Trello/Jira) ---
     #[serde(flatten)]
     pub card: CardInfo,
+    // --- conventions/ux ---
+    /// Set for a `- [ ]` line in a note (`task.node_type` is `checkbox`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkbox: Option<CheckboxRef>,
 }
 
 /// What a Trello/Jira-style card shows besides the core fields.
@@ -242,12 +247,18 @@ impl Vault {
     /// priority and schedule.
     pub fn work_items(&self, client: Option<&str>, today: Option<NaiveDate>) -> CoreResult<Vec<WorkItem>> {
         let today = today.unwrap_or_else(|| Local::now().date_naive());
-        let nodes: Vec<NodeSummary> = self
+        let mut nodes: Vec<NodeSummary> = self
             .index
             .list(&NodeFilter { client: client.map(str::to_string), limit: Some(10_000), ..Default::default() })?
             .into_iter()
             .filter(|n| n.kind == "markdown" && (WORK_TYPES.contains(&n.node_type.as_str()) || n.node_type == "milestone"))
             .collect();
+        // --- conventions/ux --- open `- [ ]` lines in notes, when the vault counts them
+        let mut boxes: HashMap<String, (CheckboxRef, Option<String>)> = HashMap::new();
+        for b in self.checkbox_tasks(client)? {
+            boxes.insert(b.summary.id.clone(), (b.reference, b.start));
+            nodes.push(b.summary);
+        }
         let tiers: BTreeMap<String, Option<String>> =
             self.index.clients()?.into_iter().map(|c| (c.name.to_lowercase(), c.tier)).collect();
         let ids: HashSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
@@ -289,6 +300,13 @@ impl Vault {
         let mut cards: HashMap<String, CardInfo> = HashMap::new();
         let checks = self.index.checkbox_counts()?;
         for n in &nodes {
+            // --- conventions/ux ---
+            if let Some((_, start)) = boxes.get(&n.id) {
+                starts.insert(n.id.clone(), start.clone());
+                assignees.insert(n.id.clone(), None);
+                cards.insert(n.id.clone(), CardInfo::default());
+                continue;
+            }
             let fm = self.index.frontmatter_json(&n.id)?.unwrap_or_default();
             starts.insert(n.id.clone(), fm.get("start_date").and_then(|v| v.as_str()).map(str::to_string));
             assignees.insert(n.id.clone(), fm.get("assignee").and_then(|v| v.as_str()).map(str::to_string));
@@ -319,6 +337,7 @@ impl Vault {
                 let tier = n.client.as_ref().and_then(|c| tiers.get(&c.to_lowercase()).cloned().flatten());
                 let (score, breakdown) = effective_score(n.priority_score, tier.as_deref(), days, bl.len() as u32, !bb.is_empty());
                 WorkItem {
+                    checkbox: boxes.remove(&n.id).map(|(r, _)| r),
                     start_date: starts.remove(&n.id).flatten(),
                     assignee: assignees.remove(&n.id).flatten(),
                     card: cards.remove(&n.id).unwrap_or_default(),
@@ -368,9 +387,287 @@ impl Vault {
     }
 }
 
+// --- conventions/ux ---
+// Checkbox tasks: `- [ ] Call Dana 📅 2026-12-01` in any note is a work item
+// when the vault's conventions say so (`checkbox_tasks`). Its id is
+// `cb:<note id>:<body line>`; ticking it changes one byte in the note.
+
+/// `task.node_type` of a checkbox task.
+pub const CHECKBOX_TYPE: &str = "checkbox";
+
+/// Where a checkbox task lives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckboxRef {
+    pub note_id: String,
+    pub note_title: String,
+    pub note_path: String,
+    /// 1-based line in the note body.
+    pub line: u32,
+    /// The line's text as written (with due markers).
+    pub text: String,
+}
+
+/// A checkbox task with its summary (as the index would describe a task note).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckboxTask {
+    pub summary: NodeSummary,
+    pub reference: CheckboxRef,
+    pub start: Option<String>,
+    pub done: bool,
+}
+
+/// What a checkbox line says besides its title.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct InlineTask {
+    pub title: String,
+    pub due: Option<String>,
+    pub start: Option<String>,
+    pub priority: Option<f64>,
+    pub tags: Vec<String>,
+}
+
+fn lazy_re(s: &str) -> regex::Regex {
+    regex::Regex::new(s).expect("valid inline-task regex")
+}
+
+static INLINE_DUE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    lazy_re(r"(?i)(?:📅|🗓️?|\(\s*(?:due|fällig|faellig|bis)\s*:?\s*|\[\s*due\s*::\s*|@due\(|\b(?:due|fällig|faellig)\s*::?\s*)\s*([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[T ]([0-9]{2}:[0-9]{2}))?\s*[)\]]?")
+});
+static INLINE_DOTTED_DUE: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| lazy_re(r"(?i)\(?\b(?:due|fällig|faellig|bis)\s*:?\s*([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})\)?"));
+static INLINE_START: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| lazy_re(r"(?:⏳|🛫|\[\s*(?:scheduled|start)\s*::\s*)\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*\]?"));
+static INLINE_DONE: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| lazy_re(r"(?:✅|➕|\[\s*(?:completion|created)\s*::\s*)\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*\]?"));
+static INLINE_LINK: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| lazy_re(r"!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]"));
+static INLINE_TAG: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| lazy_re(r"(?:^|\s)#([\p{L}0-9_/-]+)"));
+
+/// Read the due date, start, priority and tags written into a checkbox line
+/// (Obsidian Tasks emoji, Dataview fields, `(due: …)`, `fällig: 1.12.2026`).
+pub fn parse_inline_task(text: &str) -> InlineTask {
+    let mut out = InlineTask::default();
+    let mut rest = text.to_string();
+    if let Some(c) = INLINE_DUE.captures(&rest) {
+        let date = c[1].to_string();
+        if date.parse::<DueDate>().is_ok() {
+            out.due = Some(match c.get(2) {
+                Some(t) => format!("{date}T{}", t.as_str()),
+                None => date,
+            });
+            let m = c.get(0).expect("match").range();
+            rest.replace_range(m, " ");
+        }
+    } else if let Some(c) = INLINE_DOTTED_DUE.captures(&rest) {
+        if let Some(d) = NaiveDate::from_ymd_opt(c[3].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[1].parse().unwrap_or(0)) {
+            out.due = Some(d.format("%Y-%m-%d").to_string());
+            let m = c.get(0).expect("match").range();
+            rest.replace_range(m, " ");
+        }
+    }
+    if let Some(c) = INLINE_START.captures(&rest) {
+        out.start = Some(c[1].to_string());
+        let m = c.get(0).expect("match").range();
+        rest.replace_range(m, " ");
+    }
+    rest = INLINE_DONE.replace_all(&rest, " ").into_owned();
+    for (marks, score) in [(&["🔺", "⏫"][..], 90.0), (&["🔼"][..], 70.0), (&["🔽", "⏬"][..], 40.0)] {
+        if marks.iter().any(|m| rest.contains(m)) {
+            out.priority.get_or_insert(score);
+            for m in marks {
+                rest = rest.replace(m, " ");
+            }
+        }
+    }
+    for c in INLINE_TAG.captures_iter(&rest) {
+        out.tags.push(c[1].to_lowercase());
+    }
+    rest = INLINE_TAG.replace_all(&rest, " ").into_owned();
+    rest = rest.replace('🔁', " ");
+    // Readable title: [[path/Note|alias]] → alias or Note, **bold** and `code` marks dropped.
+    rest = INLINE_LINK
+        .replace_all(&rest, |c: &regex::Captures| {
+            c.get(2).map_or_else(|| c[1].rsplit('/').next().unwrap_or(&c[1]).split('#').next().unwrap_or("").to_string(), |a| a.as_str().to_string())
+        })
+        .into_owned();
+    rest = rest.replace("**", "").replace("__", "").replace('`', "");
+    let title = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.title = title.trim_matches(|c: char| c == ',' || c == ';' || c == '–' || c == '-' || c.is_whitespace()).to_string();
+    if out.title.is_empty() {
+        out.title = text.trim().to_string();
+    }
+    out
+}
+
+pub fn checkbox_id(note_id: &str, line: u32) -> String {
+    format!("cb:{note_id}:{line}")
+}
+
+/// `(note id, body line)` of a checkbox task id.
+pub fn parse_checkbox_id(id: &str) -> Option<(String, u32)> {
+    let rest = id.strip_prefix("cb:")?;
+    let (note, line) = rest.rsplit_once(':')?;
+    Some((note.to_string(), line.parse().ok().filter(|l| *l > 0)?))
+}
+
+/// Result of ticking a checkbox.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CheckboxChange {
+    pub id: String,
+    pub path: String,
+    pub done: bool,
+    /// False when the line already had that state (nothing written).
+    pub changed: bool,
+    pub line_before: String,
+    pub line_after: String,
+}
+
+static BOX_LINE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| lazy_re(r"^\s*[-*+]\s+\[([ xX])\]\s+(.+)$"));
+
+impl Vault {
+    /// Checkbox tasks in scope, open and done (empty unless the conventions turn them on).
+    pub fn checkbox_tasks(&self, client: Option<&str>) -> CoreResult<Vec<CheckboxTask>> {
+        let conv = self.conventions();
+        if !conv.checkbox_tasks {
+            return Ok(vec![]);
+        }
+        let mut notes: HashMap<String, Option<NodeSummary>> = HashMap::new();
+        let mut out = Vec::new();
+        for (note_id, line, text, done) in self.index.all_checkboxes()? {
+            let note = match notes.get(&note_id) {
+                Some(n) => n.clone(),
+                None => {
+                    let n = self.index.get_summary(&note_id)?.filter(|n| {
+                        n.kind == "markdown"
+                            && !WORK_TYPES.contains(&n.node_type.as_str())
+                            && !matches!(n.node_type.as_str(), "milestone" | "template")
+                            && !conv.is_ignored(&n.path)
+                    });
+                    notes.insert(note_id.clone(), n.clone());
+                    n
+                }
+            };
+            let Some(note) = note else { continue };
+            if client.is_some_and(|c| !note.client.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(c))) {
+                continue;
+            }
+            let t = text.trim();
+            // A link to a task note is that task, not a second one.
+            if t.is_empty() || (t.starts_with("[[") && t.ends_with("]]") && !t[2..].contains("[[")) || conv.is_placeholder(t) {
+                continue;
+            }
+            let inline = parse_inline_task(t);
+            let summary = NodeSummary {
+                id: checkbox_id(&note.id, line),
+                path: note.path.clone(),
+                kind: "markdown".into(),
+                title: inline.title.clone(),
+                node_type: CHECKBOX_TYPE.into(),
+                client: note.client.clone(),
+                project: note.project.clone().or_else(|| Some(note.title.clone())),
+                status: Some(if done { "done".into() } else { "todo".into() }),
+                priority_score: inline.priority,
+                due_date: inline.due.clone(),
+                duration_minutes: None,
+                gcal_event_id: None,
+                github_issue_url: None,
+                tags: inline.tags.clone(),
+                snippet: None,
+                score: None,
+                display_title: inline.title.clone(),
+                label: inline.title.clone(),
+            };
+            let reference = CheckboxRef { note_id: note.id.clone(), note_title: note.title.clone(), note_path: note.path.clone(), line, text: t.to_string() };
+            out.push(CheckboxTask { summary, reference, start: inline.start, done });
+        }
+        Ok(out)
+    }
+
+    /// The summary of one checkbox task.
+    pub fn checkbox_task(&self, id: &str) -> CoreResult<CheckboxTask> {
+        let (note_id, _) = parse_checkbox_id(id).ok_or_else(|| CoreError::Invalid(format!("`{id}` is not a checkbox task")))?;
+        let client = self.index.get_summary(&note_id)?.and_then(|n| n.client);
+        self.checkbox_tasks(client.as_deref())?
+            .into_iter()
+            .find(|b| b.summary.id == id)
+            .ok_or_else(|| CoreError::NotFound(id.to_string()))
+    }
+
+    /// Tick (or untick) a checkbox task. Exactly one byte of the note changes;
+    /// when the line moved, the checkbox with the same text is used.
+    pub fn set_checkbox(&self, id: &str, done: bool, expect: Option<&str>) -> CoreResult<CheckboxChange> {
+        let (note_id, line) = parse_checkbox_id(id).ok_or_else(|| CoreError::Invalid(format!("`{id}` is not a checkbox task")))?;
+        let note = self.index.get_summary(&note_id)?.ok_or_else(|| CoreError::NotFound(note_id.clone()))?;
+        let abs = self.abs_path(&note.path)?;
+        let text = std::fs::read_to_string(&abs)?;
+        let body = markdown::split_frontmatter(&text).1;
+        let offset = text.len() - body.len();
+        // Byte offset and text of every body line, 1-based by position.
+        let mut lines: Vec<(usize, &str)> = Vec::new();
+        let mut pos = 0;
+        for l in body.split_inclusive('\n') {
+            lines.push((offset + pos, l.trim_end_matches(['\n', '\r'])));
+            pos += l.len();
+        }
+        let matches_expect = |l: &str| BOX_LINE.captures(l).is_some_and(|c| expect.is_none_or(|e| c[2].trim() == e.trim()));
+        let index = match lines.get(line as usize - 1) {
+            Some((_, l)) if matches_expect(l) => line as usize - 1,
+            _ => {
+                let e = expect.ok_or_else(|| CoreError::Invalid(format!("line {line} of {} is no longer a checkbox; reload the note", note.path)))?;
+                let hits: Vec<usize> = lines.iter().enumerate().filter(|(_, (_, l))| matches_expect(l)).map(|(i, _)| i).collect();
+                match hits.as_slice() {
+                    [one] => *one,
+                    [] => return Err(CoreError::NotFound(format!("the checkbox “{e}” in {}", note.path))),
+                    _ => return Err(CoreError::Invalid(format!("“{e}” appears more than once in {}; tick it in the note", note.path))),
+                }
+            }
+        };
+        let (start, l) = lines[index];
+        let caps = BOX_LINE.captures(l).expect("checked above");
+        let state = caps.get(1).expect("state group");
+        let was_done = state.as_str() != " ";
+        let new_id = checkbox_id(&note_id, index as u32 + 1);
+        if was_done == done {
+            return Ok(CheckboxChange { id: new_id, path: note.path, done, changed: false, line_before: l.to_string(), line_after: l.to_string() });
+        }
+        let mark = if done { 'x' } else { ' ' };
+        let at = start + state.start();
+        let mut next = String::with_capacity(text.len());
+        next.push_str(&text[..at]);
+        next.push(mark);
+        next.push_str(&text[at + 1..]);
+        let after = format!("{}{mark}{}", &l[..state.start()], &l[state.start() + 1..]);
+        let abs = self.write_file(&note.path, &next)?;
+        self.index_file(&abs)?;
+        Ok(CheckboxChange { id: new_id, path: note.path, done, changed: true, line_before: l.to_string(), line_after: after })
+    }
+
+    /// `upsert_task` on a checkbox task: only the done state can change.
+    pub(crate) fn upsert_checkbox_task(&self, id: &str, input: &super::vault::TaskInput) -> CoreResult<NodeSummary> {
+        let other = input.title.is_some()
+            || input.due_date.is_some()
+            || input.start_date.is_some()
+            || input.client.is_some()
+            || input.project.is_some()
+            || input.priority_score.is_some()
+            || input.duration_minutes.is_some()
+            || input.tags.is_some()
+            || input.relations.is_some()
+            || input.body.is_some()
+            || input.append.is_some();
+        if other {
+            return Err(CoreError::Invalid("a checkbox task can only be ticked or unticked here; edit its line in the note to change text or dates".into()));
+        }
+        if let Some(status) = input.status.as_deref() {
+            self.set_checkbox(id, is_done(Some(status)), None)?;
+        }
+        Ok(self.checkbox_task(id)?.summary)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::vault::TaskInput;
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
@@ -453,6 +750,83 @@ mod tests {
         assert_eq!(first_image("![x](assets/b.png \"t\") ![[map.svg]]").as_deref(), Some("assets/b.png"));
         assert_eq!(first_image("![x](https://example.com/a.png) ![[doc.pdf]]"), None);
         assert_eq!(first_image("no images"), None);
+    }
+
+    // --- conventions/ux ---
+    #[test]
+    fn inline_task_markers() {
+        let t = parse_inline_task("Vertrag gegenzeichnen 📅 2026-12-01 ⏫ #legal");
+        assert_eq!(t.title, "Vertrag gegenzeichnen");
+        assert_eq!(t.due.as_deref(), Some("2026-12-01"));
+        assert_eq!(t.priority, Some(90.0));
+        assert_eq!(t.tags, vec!["legal".to_string()]);
+        let z = parse_inline_task("Zugang klären (due: 2026-11-28)");
+        assert_eq!((z.title.as_str(), z.due.as_deref()), ("Zugang klären", Some("2026-11-28")));
+        assert_eq!(parse_inline_task("Call [due:: 2026-12-03]").due.as_deref(), Some("2026-12-03"));
+        assert_eq!(parse_inline_task("Rechnung fällig: 1.12.2026").due.as_deref(), Some("2026-12-01"));
+        let p = parse_inline_task("Plan ⏳ 2026-11-30 ✅ 2026-11-20");
+        assert_eq!((p.title.as_str(), p.start.as_deref()), ("Plan", Some("2026-11-30")));
+        assert_eq!(parse_inline_task("Plain item").due, None);
+        assert_eq!(parse_inline_task("**Alex:** read [[20 Clients/Acme/00 Cockpit|the cockpit]] and [[Specs#Scope]] `now`").title, "Alex: read the cockpit and Specs now");
+        assert_eq!(parse_checkbox_id("cb:n-abc:12"), Some(("n-abc".into(), 12)));
+        assert_eq!(parse_checkbox_id("cb:weird:id:3"), Some(("weird:id".into(), 3)));
+        assert_eq!(parse_checkbox_id("n-abc"), None);
+    }
+
+    #[test]
+    fn checkbox_tasks_follow_the_conventions_and_tick_byte_minimal() {
+        let dir = tempfile::tempdir().unwrap();
+        super::super::conventions::tests::write_owner_like_vault(dir.path());
+        let v = Vault::open_ephemeral(dir.path()).unwrap();
+        v.full_scan().unwrap();
+        assert!(v.checkbox_tasks(None).unwrap().is_empty(), "off without conventions");
+        let p = v.detect_conventions().unwrap();
+        v.save_conventions(p.proposed).unwrap();
+        let today = d("2026-11-25");
+        let items = v.work_items(None, Some(today)).unwrap();
+        let boxes: Vec<&WorkItem> = items.iter().filter(|i| i.checkbox.is_some()).collect();
+        let open: Vec<&str> = boxes.iter().filter(|i| !i.done).map(|i| i.task.title.as_str()).collect();
+        assert_eq!(open.len(), 3, "{open:?}");
+        assert!(boxes.iter().any(|i| i.done && i.task.title == "Kickoff"));
+        assert!(!open.contains(&"Template item") && !open.contains(&"Agenda"), "templates do not count");
+        let nas = boxes.iter().find(|i| i.task.title == "Zugang zum NAS klären").unwrap();
+        assert_eq!(nas.task.client.as_deref(), Some("Nordwind GmbH"));
+        assert_eq!(nas.task.due_date.as_deref(), Some("2026-11-28"));
+        assert_eq!(nas.task.priority_score, Some(90.0));
+        assert!(nas.task.project.as_deref().is_some_and(|p| p.ends_with("Kickoff")), "the note title is the project");
+        assert_eq!(nas.days_until_due, Some(3));
+        assert!(nas.schedule.is_some());
+        let r = nas.checkbox.clone().unwrap();
+        assert!(r.note_path.ends_with("2026-11-20 – Kickoff.md"));
+        // Scoped by client, and in the priority engine.
+        assert_eq!(v.work_items(Some("kranich ag"), Some(today)).unwrap().len(), 0);
+        let groups = super::super::priority::client_priorities(&v, None, 50, Some(today)).unwrap();
+        let nord = groups.iter().find(|g| g.client == "Nordwind GmbH").unwrap();
+        assert_eq!(nord.open_tasks, 3);
+        assert_eq!(nord.tasks[0].task.title, "Zugang zum NAS klären");
+        assert!(nord.tasks[0].checkbox.is_some());
+
+        // Tick: one byte changes and the item is done.
+        let path = dir.path().join(&r.note_path);
+        let before = std::fs::read(&path).unwrap();
+        let ch = v.set_checkbox(&nas.task.id, true, Some(&r.text)).unwrap();
+        assert!(ch.changed && ch.line_after.starts_with("- [x] "));
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(before.len(), after.len());
+        assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 1);
+        assert!(v.work_items(None, Some(today)).unwrap().iter().any(|i| i.task.id == nas.task.id && i.done));
+        assert!(!v.set_checkbox(&nas.task.id, true, None).unwrap().changed);
+        // Through upsert_task (agents, the UI's status change) and back to the original bytes.
+        let s = v.upsert_task(TaskInput { id: Some(nas.task.id.clone()), status: Some("todo".into()), ..Default::default() }).unwrap();
+        assert_eq!(s.status.as_deref(), Some("todo"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(v.upsert_task(TaskInput { id: Some(nas.task.id.clone()), due_date: Some("2026-12-01".into()), ..Default::default() }).is_err());
+        // The line moved: the text still finds it.
+        let text = String::from_utf8(before.clone()).unwrap().replacen("# Kickoff\n", "# Kickoff\n\nNew intro.\n", 1);
+        std::fs::write(&path, &text).unwrap();
+        v.index_file(&path).unwrap();
+        let moved = v.set_checkbox(&nas.task.id, true, Some(&r.text)).unwrap();
+        assert!(moved.changed && moved.id != nas.task.id);
     }
 
     #[test]

@@ -38,7 +38,7 @@ Open any note on **Knowledge → Pages**. The page is the editor; **Markdown** s
 
 | You type | You get | Stored as |
 | --- | --- | --- |
-| `/` | Block menu: text, headings, lists, task list, quote, callout, code, divider, table, math block, inline math, link, embed | Plain Markdown |
+| `/` | Block menu: text, headings, lists, task list, quote, callout, code, divider, table (a real table: Tab between cells, toolbar for rows, columns and alignment), math block, inline math, link, embed | Plain Markdown |
 | `[[` | Note search across the whole vault (title, path), plus "Link to …" for pages that do not exist yet | `[[Title]]` |
 | `[[Note#` | The note's headings and block ids | `[[Note#Heading]]`, `[[Note#^block-id]]` |
 | `![[` | Same search, inserted as a live transclusion: note, section, block, image or PDF | `![[Note#^block-id]]` |
@@ -49,7 +49,7 @@ Open any note on **Knowledge → Pages**. The page is the editor; **Markdown** s
 
 Frontmatter never enters the editor; it is split off and put back unchanged. A body that opens with `# <title>` uses that heading as the page title. Changes save 800 ms after the last keystroke (or with ⌘S) through `save_node_raw`, which rejects invalid YAML before anything is written. If the file changes on disk (an agent, the watcher, the Markdown tab) and there are no unsaved edits, the editor reloads it.
 
-**Round trip.** The stock TipTap serializer escapes every `[`, `_` and `&`, so a vault file would change on its first save. `src/editor/schema.ts` adds one node per vault syntax (wikiLink, embed, callout, mathInline, mathBlock, rawBlock) and replaces the text encoder with one that escapes only what would parse differently. Tables, block HTML and link definitions become `rawBlock`s: they are kept verbatim and edited as source. `src/editor/markdown.test.ts` checks that parse → serialize reproduces every demo-vault note and 22 syntax samples byte for byte. The Rust highlight generator now writes `*Note:*` instead of `_Note:_`, so generated blocks match the editor's output exactly.
+**Round trip.** The stock TipTap serializer escapes every `[`, `_` and `&`, so a vault file would change on its first save. `src/editor/schema.ts` adds one node per vault syntax (wikiLink, embed, callout, mathInline, mathBlock, table, rawBlock, rawInline) and replaces the text encoder with one that escapes only what would parse differently. Block HTML, link definitions, footnote definitions and Templater scripts become `rawBlock`s: they are kept verbatim and edited as source. Saving is source-preserving: untouched blocks are written byte for byte, see *Editor byte fidelity* below. `src/editor/markdown.test.ts` checks that parse → serialize reproduces every demo-vault note and 22 syntax samples byte for byte. The Rust highlight generator now writes `*Note:*` instead of `_Note:_`, so generated blocks match the editor's output exactly.
 
 ### Pages like Notion, pages and boards like AFFiNE (Phase 6)
 
@@ -200,6 +200,66 @@ Results on copies of a user's two vaults (November 2026):
 | Name references that matched several notes | 414 ambiguous errors, 0 silent picks | 70, 0 |
 | Colliding (`~`) ids | 0 (before: 46 groups, 198 notes) | 0 |
 
+### Editor byte fidelity, tables and large notes (November 2026)
+
+**Before.** The editor saved `editor.getMarkdown()`, a full re-serialization of the document, after the first keystroke. On copies of a user's two vaults (593 regular notes) the first edit rewrote 535 notes (90 %), mostly blank lines, escapes and list markers, and changed the content of 25 of them: `[x](<file with spaces.md>)` links broke, bold moved around `[[links]]` and `US-$` amounts, inline HTML, footnote definitions and Templater `<%* %>` tags were damaged, empty template list items vanished. Tables were raw Markdown blocks edited in a textarea, and Tab inside a callout moved focus to the next callout's title field. A 5,000-line note blocked the UI for 1.3 s on opening (production build), because some Markdown tokenizers scanned the whole rest of the note at every block (O(n²)); in addition every editor opened registered its tokenizers once more on the one global marked instance, so lexing got slower with every note switch.
+
+**Now.**
+
+```mermaid
+flowchart LR
+    file["Note body on disk"] --> parse["parseWithSource<br/>(marked tokens + spans)"]
+    parse --> map["Source map<br/>blocks with original text,<br/>gaps between them"]
+    parse --> doc["Editor document<br/>(ProseMirror nodes)"]
+    map -. "bound by node identity" .- doc
+    doc --> save{"Save: per top-level block"}
+    save -->|"same node object"| verbatim["Original bytes"]
+    save -->|"edited"| patch["Edit mapped into the<br/>original text (diff),<br/>re-parse check"]
+    patch -->|"check fails"| plain["Plain serializer output"]
+    verbatim & patch & plain --> out["Saved body<br/>(original gaps, CRLF kept)"]
+```
+
+- **Untouched blocks are written byte for byte** (`src/editor/fidelity.ts`). Parsing records, for every top-level block, the source text it came from and the text between blocks (blank lines, trailing spaces, CRLF). ProseMirror keeps unchanged nodes as the same objects across transactions and undo restores the original objects, so a block whose node is the same object is written verbatim. Moving a block moves its source. Undo back to the original gives the original file.
+- **An edited block keeps its own spelling.** The block is serialized before and after the edit, the difference is mapped into the block's original text (Myers diff), and the result is re-parsed and compared with the edited node. `* bullets`, `__strong__`, `_em_`, escapes, `<autolinks>`, setext headings and padding survive an edit elsewhere in the block. Tables are patched per row and per cell (`src/editor/tables.ts`): unchanged rows keep their line, a changed cell keeps its padding when the text fits, the delimiter row changes only with the columns or an alignment. If no patch re-parses correctly, the block is written by the serializer (never seen on the real vaults).
+- **Serializer fixes for new and edited blocks** (`src/editor/schema.ts`): inline HTML tags and Templater tags are `rawInline` atoms (shown as small source chips, written verbatim); multi-line Templater scripts and footnote definitions are raw source blocks; bold, italic and links also wrap wikilinks, embeds and math; link destinations with spaces are written as `<…>`, links whose text is their URL as `<https://…>`; a `$` right after a letter, digit or `-` (`US-$`, `5$`) never starts math; `[^1]` and runs of `___` between spaces are not escaped; a literal `<` is escaped only where CommonMark would read HTML; callouts keep the kind as written (`[!NOTE]`); a byte order mark stays with the frontmatter part.
+- **Tables are real tables** (TipTap table extension, MIT). Click a cell and type. Tab / Shift-Tab move to the next / previous cell (Tab in the last cell adds a row), Enter moves to the cell below (adding a row at the end), Shift-Enter is a line break (`<br>`). The toolbar above the table adds and removes rows and columns, aligns the column (left, center, right, stored in the delimiter row) and deletes the table; ⌘⌥ + arrow keys add rows and columns. `/table` inserts a 2-column table with a header row. Tables inside callouts and lists work the same.
+- **Keys stay in the document** (`src/editor/keys.ts`). Tab indents list items and moves between table cells; anywhere else it no longer leaves the editor (in a code block it inserts a tab). Tab, Enter or ↓ in a callout title moves into the callout body; Enter on an empty last line of a callout leaves the callout.
+- **Large notes.** Block tokenizers look only up to the next blank line, tokenizers that split the whole rest first check the first lines, the table start detection works per line, and each tokenizer is registered once. Wikilinks render as plain DOM instead of one React root each.
+
+| Measured on the real vault copies (593 regular notes) | Before | Now |
+| --- | --- | --- |
+| Open → save without edits: notes changed | 535 | **0** |
+| One character typed in the middle block: notes where bytes outside that block changed | 535 (only 58 changed nothing but that byte) | **0** (590 change exactly that one byte) |
+| …and the saved text re-parses to the edited document | 25 notes changed content | **593 / 593** |
+| One character typed in **every** block of every note (12,806 edits) | — | **12,806** block-local and re-parsing correctly |
+| 5,000-line note (474 KB), production preview build, WebKit: longest blocked frame on opening | 1,330 ms | **192–264 ms** (median 242) |
+| Same note: synchronous handling of one keystroke | 33 ms | **9–10 ms** p50 (max about 22 ms) |
+| Real notes with tables opened in the preview: rendered as tables / saved on open / one-cell edit changes one line | raw block | 12 / 0 / 12 of 12 |
+
+**How to check it.**
+
+```bash
+npx vitest run src/editor                       # tables.test.ts, fidelity.test.ts: 42 synthetic syntax classes,
+                                                # no-edit round trip + an edit in every block
+US_FIDELITY_VAULTS=/copy/a:/copy/b \
+US_FIDELITY_ALL=1 US_FIDELITY_REPORT=/tmp/fidelity.json \
+npx vitest run scripts/editor-fidelity.vault.test.ts   # real vault copies; prints counts only
+```
+
+The vault script never writes to the vaults and reports numbers and note paths only (to the local report file).
+
+**Watch out for.**
+
+- Fidelity covers the **body**. The frontmatter is split off and written back as it was loaded; frontmatter edits go through the Rust side.
+- An edited block is still written in the serializer's spelling **where the edit touches it** (for example, typing inside a `___` run or between an escape and its character). The rest of the block keeps its spelling; other blocks are never touched.
+- Typing inside a bare URL changes the link text but not its target, so the block is then written as `[text](url)`. Edit the link with the Markdown tab to change the target.
+- New tables are written padded (`| a   | b   |`); untouched tables keep their own style. Alignment is per column in GFM, so new rows and columns take their column's alignment. Merged cells cannot be written to GFM and are not offered.
+- A block-level tokenizer only looks for its syntax up to the next blank line or 16 KB of text without one. A `:::` columns fence or a `$$` block that starts after more than 16 KB of paragraph text without a blank line is read as text.
+- Headless TipTap editors in jsdom keep about 0.3 MB per editor after `destroy()` (also without these changes); the vault script reuses one editor per note.
+- Opening the 5,000-line note is measured on a machine that was busy with other work (±15 %). Typing latency until the next painted frame is about 26 ms in that note (layout of 11,000 DOM nodes); virtualizing off-screen blocks is not done yet (CSS `content-visibility` made typing slower in WebKit and was dropped).
+
+**Sources.** CommonMark 0.31 (links, link destinations in `<…>`, autolinks, raw HTML, emphasis flanking rules): https://spec.commonmark.org/0.31.2/ · GFM tables: https://github.github.com/gfm/#tables-extension- · Myers, "An O(ND) Difference Algorithm and Its Variations" (1986): http://www.xmailserver.org/diff2.pdf · ProseMirror reference (structural sharing of nodes, decorations, node views): https://prosemirror.net/docs/ref/ · TipTap table extension: https://tiptap.dev/docs/editor/extensions/nodes/table · Obsidian help (callouts, footnotes, embeds with size): https://help.obsidian.md/callouts, https://help.obsidian.md/syntax · Templater syntax (`<% %>`, `<%* %>`): https://silentvoid13.github.io/Templater/
+
 ### New Rust commands
 
 | Command | Module | Purpose |
@@ -220,6 +280,9 @@ Results on copies of a user's two vaults (November 2026):
 | Path | What |
 | --- | --- |
 | `src/editor/schema.ts` | Nodes, Markdown tokenizers and renderers, text encoder, frontmatter split |
+| `src/editor/fidelity.ts` | Source map of the loaded Markdown, source-preserving save, diff patching |
+| `src/editor/tables.ts`, `keys.ts`, `editor.css` | Tables (row/cell patching, keys, toolbar), Tab and callout keys, editor styles |
+| `src/editor/fidelity.test.ts`, `scripts/editor-fidelity.vault.test.ts` | Synthetic fidelity suite; local run against real vault copies |
 | `src/editor/extensions.ts` | Node views, input and paste rules, slash menu, `[[` autocomplete, block-id decorations |
 | `src/editor/views.tsx`, `SuggestionMenu.tsx`, `host.ts`, `HybridEditor.tsx` | React parts and the bridge to the app |
 | `src/pdf/PdfViewer.tsx`, `AnnotationList.tsx`, `useAnnotationLayer.ts`, `geometry.ts` | Viewer, list, state with Undo, pure geometry |
@@ -248,8 +311,8 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 
 - **No OCR yet.** Pen strokes are stored and drawn, but handwriting is not recognised. Type what a stroke says into its note; agents read that note exactly like OCR text (`ocr_text` stays reserved for the OCR pipeline). Apple Pencil works through pointer events, but nothing is tuned for pressure or palm rejection yet.
 - **Highlights reach agents only through embedding notes.** If no note contains `![[assets/x.pdf]]`, the layer is still saved and readable via `get_pdf_highlights`, but no Markdown section is written. The right column says so.
-- **Not modelled as rich blocks:** tables, HTML, footnotes and link definitions are kept as raw Markdown blocks. They are safe, just edited as source. Dataview-style live queries, foldable outliner lists and 150+ highlighted languages (lowlight's `common` set has 37) are still open from E1.1.
-- **Equivalent Markdown spellings are normalised on the first edit of a note:** `*` list markers become `-`, `__bold__` / `_it_` become `**bold**` / `*it*`, `1)` becomes `1.`, `* * *` becomes `---`, setext headings become `#` headings and inline `<b>` becomes `**`. The meaning never changes, and opening a note never writes it; only an actual edit saves.
+- **Not modelled as rich blocks:** block HTML, footnotes and link definitions are kept as raw Markdown blocks. They are safe, just edited as source. Dataview-style live queries, foldable outliner lists and 150+ highlighted languages (lowlight's `common` set has 37) are still open from E1.1.
+- **Equivalent Markdown spellings are kept.** Untouched blocks are written verbatim and an edited block keeps its spelling outside the edit (see *Editor byte fidelity*). New blocks are written in one canonical spelling (`-` bullets, `**bold**`, `#` headings, padded tables).
 - **The graph** has no time-lapse mode yet (E1.2) and colours by kind and status, not by client. Use the client scope in the top bar to focus one client. Canvas drawing stays fast to a few thousand nodes; the initial layout is computed synchronously and capped at about 120 000 node-ticks.
 - **Link autocomplete loads the whole node list** once per refresh (`list_nodes`, limit 10 000). For much larger vaults this should move to a search-backed query.
 - **Bundle:** the Knowledge chunk (TipTap, KaTeX, lowlight) is about 1 MB and pdf.js another 0.5 MB plus its 1.3 MB worker; both load only when the screen or a PDF is opened. The CSP now allows `'wasm-unsafe-eval'` for pdf.js image decoders.

@@ -21,6 +21,8 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
   }, [item?.task.id, item?.task.status]);
 
   if (!item) return <aside aria-label="Selected task" className="border-l border-line" />;
+  // --- conventions/ux --- a `- [ ]` line in a note
+  if (item.checkbox) return <CheckboxInspector item={item} />;
   const n = item.task;
   const s = item.schedule;
   const title = cleanTitle(n.title);
@@ -200,5 +202,50 @@ function DateField({ value, onCommit, label }: { value: string; onCommit: (v: st
         </button>
       )}
     </span>
+  );
+}
+
+// --- conventions/ux ---
+/** A checkbox task: where it is written, its inline due date, tick and untick. */
+function CheckboxInspector({ item }: { item: WorkItem }) {
+  const { openDoc, updateTask } = useSlate();
+  const n = item.task;
+  const c = item.checkbox!;
+  const title = cleanTitle(n.title);
+  return (
+    <aside aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
+      <div className="flex flex-col gap-2.5">
+        <span className="font-mono text-[12px] text-steel">CHECKBOX</span>
+        <span className="text-[24px] leading-tight font-light tracking-[-0.02em]">{title}</span>
+      </div>
+      <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2.5">
+        <dt className="text-steel">State</dt>
+        <dd className="m-0">{item.done ? "Done" : "Open"}</dd>
+        <dt className="text-steel">Due</dt>
+        <dd className={`m-0 ${(item.days_until_due ?? 0) < 0 && !item.done ? "text-amber" : ""}`}>{n.due_date ? shortDate(n.due_date) : "None written in the line"}</dd>
+        <dt className="text-steel">Client</dt>
+        <dd className="m-0">{n.client ?? "None"}</dd>
+        <dt className="text-steel">In</dt>
+        <dd className="m-0 min-w-0">
+          <TextAction className="max-w-full truncate text-left" title={c.note_path} onClick={() => void openDoc(c.note_id)}>
+            {cleanTitle(c.note_title)}
+          </TextAction>
+        </dd>
+        <dt className="text-steel">Line</dt>
+        <dd className="m-0 font-mono text-[12px] text-steel">{c.line}</dd>
+      </dl>
+      <p className="m-0 border-y border-line py-3 font-mono text-[12px] leading-relaxed break-words text-soft">
+        - [{item.done ? "x" : " "}] {c.text}
+      </p>
+      <div className="flex items-center gap-6">
+        <SecondaryButton onClick={() => void updateTask(n, { status: item.done ? "todo" : "done" }, item.done ? `Unticked “${title}”` : `Ticked “${title}”`)}>
+          {item.done ? "Untick" : "Tick"}
+        </SecondaryButton>
+        <TextAction onClick={() => void openDoc(c.note_id)}>Open note</TextAction>
+      </div>
+      <p className="m-0 leading-relaxed text-steel">
+        Ticking changes only the box in the note. Dates and text are edited in the note itself: 📅 2026-12-01 or (due: 2026-12-01) after the text sets a due date.
+      </p>
+    </aside>
   );
 }

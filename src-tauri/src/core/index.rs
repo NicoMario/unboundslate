@@ -1252,6 +1252,23 @@ impl Index {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    // --- conventions/ux ---
+    /// Forget the content hashes of Markdown notes so the next scan
+    /// re-indexes them (the conventions changed, the files did not).
+    pub fn invalidate_markdown(&self) -> CoreResult<()> {
+        self.conn().execute("UPDATE nodes SET content_hash = '' WHERE kind = 'markdown'", [])?;
+        Ok(())
+    }
+
+    // --- conventions/ux ---
+    /// Every checkbox line: `(node id, body line, text, done)`.
+    pub fn all_checkboxes(&self) -> CoreResult<Vec<(String, u32, String, bool)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT node_id, line, text, done FROM checkboxes ORDER BY node_id, line")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn clear(&self) -> CoreResult<()> {
         self.conn().execute_batch(
             "DELETE FROM nodes; DELETE FROM nodes_fts; DELETE FROM links; DELETE FROM blocks; \

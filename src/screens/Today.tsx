@@ -1,7 +1,7 @@
 // Today: one next step. The "Now" task comes from the running time block,
 // else from the priority engine; the sequence is today's time blocks.
 import { useMemo } from "react";
-import type { PrioritizedTask, TimeBlock } from "../lib/api";
+import { isCheckbox, type PrioritizedTask, type TimeBlock } from "../lib/api";
 import { cleanTitle, daysLabel, duePhrase, duration, parseLocal, timeOf } from "../lib/format";
 import { rankedTasks, useSlate } from "../lib/store";
 import { useNow } from "../lib/useNow";
@@ -32,7 +32,7 @@ function pickNow(tasks: PrioritizedTask[], blocks: TimeBlock[], now: Date, later
 }
 
 export function Today() {
-  const { priorities, blocks, scope, later, focus, startFocus, stopFocus, pushLater, openDoc, updateTask, go } = useSlate();
+  const { priorities, blocks, scope, later, focus, startFocus, stopFocus, pushLater, openDoc, updateTask, go, conventions, conventionsHint, openSettings, info } = useSlate();
   const now = useNow(15_000);
   const all = useMemo(() => rankedTasks(priorities), [priorities]);
   const scopedBlocks = useMemo(
@@ -57,7 +57,8 @@ export function Today() {
   const [blockValue, blockUnit] = minsLeft !== null ? duration(minsLeft) : minsUntil !== null ? duration(minsUntil) : ["–", ""];
   const blockLabel =
     minsLeft !== null ? "left in this block" : minsUntil !== null ? "until your next block" : "no more blocks today";
-  const [plannedValue] = duration(planned);
+  // --- conventions/ux --- the unit comes with the value (30 min, not 30 h)
+  const [plannedValue, plannedUnit] = duration(planned);
   const [freeValue, freeUnit] = duration(free);
 
   return (
@@ -68,7 +69,7 @@ export function Today() {
           <Telemetry value={todayCount} label={todayCount === 1 ? "priority today" : "priorities today"} />
         </div>
         <div className="flex border-l border-line pl-8">
-          <Telemetry value={plannedValue} unit="h" label={`planned, ${freeValue} ${freeUnit} left free`} />
+          <Telemetry value={plannedValue} unit={plannedUnit} label={`planned, ${freeValue} ${freeUnit} left free`} />
         </div>
         <div className="flex border-l border-line pl-8">
           {attention.length ? (
@@ -91,8 +92,14 @@ export function Today() {
               now={now}
               onStart={async () => {
                 const t = pick.task.task;
-                if (t.status !== "in_progress") await updateTask(t, { status: "in_progress" }, `Started “${cleanTitle(t.title)}”`);
+                // A checkbox in a note has no "in progress"; focus starts without touching the file.
+                if (t.status !== "in_progress" && !isCheckbox(t)) await updateTask(t, { status: "in_progress" }, `Started “${cleanTitle(t.title)}”`);
                 startFocus(t.id);
+              }}
+              onDone={async () => {
+                const t = pick.task.task;
+                stopFocus();
+                await updateTask(t, { status: "done" }, isCheckbox(t) ? `Ticked “${cleanTitle(t.title)}”` : `Done: “${cleanTitle(t.title)}”`);
               }}
               onStop={stopFocus}
               onOpen={() => void openDoc(pick.task.task.id)}
@@ -102,9 +109,32 @@ export function Today() {
             <div className="flex flex-col gap-6">
               <span className="text-steel">Now</span>
               <h1 className="m-0 text-[68px] leading-none font-light tracking-[-0.045em]">Nothing open.</h1>
-              <p className="m-0 max-w-[560px] text-steel">
-                {later.length ? "You pushed everything to later. " : ""}Type a task in the line below to capture one.
-              </p>
+              {/* --- conventions/ux --- say why, and what to do with a real vault */}
+              {later.length ? (
+                <p className="m-0 max-w-[620px] leading-relaxed text-steel">
+                  You pushed {later.length === 1 ? "the only open task" : `all ${later.length} open tasks`} to later. They are back tomorrow, or on Work now.
+                </p>
+              ) : conventionsHint ? (
+                <div className="flex max-w-[640px] flex-col gap-4">
+                  <p className="m-0 leading-relaxed text-soft">
+                    {info?.vault_name ?? "This vault"} has {conventionsHint.text.replace(/ found$/, "")} that are not tasks yet. Confirm how the vault names clients and action items, and they
+                    show up here, on Work and for agents. No note is changed.
+                  </p>
+                  <span>
+                    <TextAction onClick={() => openSettings("conventions")}>Review the conventions</TextAction>
+                  </span>
+                </div>
+              ) : conventions?.exists && !conventions.conventions.checkbox_tasks ? (
+                <p className="m-0 max-w-[620px] leading-relaxed text-steel">
+                  Open checkboxes in your notes do not count as tasks in this vault.{" "}
+                  <TextAction onClick={() => openSettings("conventions")}>Turn them on in Settings</TextAction> or type a task with a date in the line below.
+                </p>
+              ) : (
+                <p className="m-0 max-w-[620px] leading-relaxed text-steel">
+                  Type a task with a date or a client in the line below, for example “Angebot für {scope ?? "Acme"} bis Freitag, 2 Stunden”, or start with + to capture anything. A
+                  <span className="font-mono text-[13px] text-soft"> - [ ] </span>line in a note counts too.
+                </p>
+              )}
             </div>
           )}
         </section>
@@ -124,6 +154,7 @@ function NowPanel({
   onStop,
   onOpen,
   onLater,
+  onDone,
 }: {
   pick: NowPick;
   all: PrioritizedTask[];
@@ -133,6 +164,7 @@ function NowPanel({
   onStop: () => void;
   onOpen: () => void;
   onLater: () => void;
+  onDone: () => void;
 }) {
   const scope = useSlate((s) => s.scope);
   const { task: t, block } = pick;
@@ -149,9 +181,11 @@ function NowPanel({
       text: `Unblocks ${waiting.map((w) => cleanTitle(w.task.title)).join(", ")}`,
       value: `${waiting.length} ${waiting.length === 1 ? "task" : "tasks"} waiting`,
     });
+  // --- conventions/ux --- a checkbox task says where it is written
+  if (t.checkbox) reasons.push({ text: `Open item in “${cleanTitle(t.checkbox.note_title)}”`, value: `line ${t.checkbox.line}` });
   reasons.push({
     text: rank === 1 ? (scope ? `Highest priority for ${scope}` : "Highest priority across all clients") : `Priority ${rank} of ${all.length}`,
-    value: t.effective_score.toFixed(1),
+    value: `rank ${rank} of ${all.length}`,
   });
 
   const label =
@@ -169,7 +203,12 @@ function NowPanel({
         {label}
         {node.client && ` · ${node.client}`}
       </div>
-      <h1 className="m-0 max-w-[900px] text-[68px] leading-none font-light tracking-[-0.045em]">{cleanTitle(node.title)}</h1>
+      {/* --- conventions/ux --- action items are sentences: long titles get smaller type */}
+      <h1
+        className={`m-0 max-w-[900px] font-light tracking-[-0.045em] ${cleanTitle(node.title).length > 90 ? "text-[36px] leading-tight" : cleanTitle(node.title).length > 48 ? "text-[48px] leading-[1.05]" : "text-[68px] leading-none"}`}
+      >
+        {cleanTitle(node.title)}
+      </h1>
       <ol className="m-0 flex max-w-[760px] list-none flex-col p-0">
         {reasons.slice(0, 3).map((r, i) => (
           <li
@@ -190,7 +229,8 @@ function NowPanel({
         ) : (
           <PrimaryButton onClick={onStart}>Start focus</PrimaryButton>
         )}
-        <TextAction onClick={onOpen}>Open</TextAction>
+        <TextAction onClick={onOpen}>{t.checkbox ? "Open note" : "Open"}</TextAction>
+        <TextAction onClick={onDone}>{t.checkbox ? "Tick" : "Done"}</TextAction>
         <TextAction muted onClick={onLater}>
           Later
         </TextAction>

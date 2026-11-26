@@ -379,3 +379,79 @@ mod import_tests {
         assert!(dir.path().join("imported/trello/website-relaunch.md").exists());
     }
 }
+
+// --- conventions/ux ---
+pub const CONVENTIONS_USAGE: &str = "\
+UnboundSlate vault conventions
+
+USAGE:
+    unboundslate conventions --vault <PATH> [--apply] [--json]
+
+Scans the vault (frontmatter keys, types, statuses, folders, file names,
+open checkboxes) and prints the proposed conventions with the evidence.
+--apply writes .unboundslate/conventions.json and re-indexes the notes;
+the notes themselves are never changed.
+";
+
+/// `unboundslate conventions --vault <path> [--apply] [--json]`
+pub fn run_conventions(args: impl IntoIterator<Item = String>) -> i32 {
+    let (mut vault, mut apply, mut json) = (None::<PathBuf>, false, false);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "conventions" => {}
+            "--vault" => vault = it.next().map(PathBuf::from),
+            "--apply" => apply = true,
+            "--json" => json = true,
+            _ => {
+                eprintln!("{CONVENTIONS_USAGE}");
+                return if a == "-h" || a == "--help" { 0 } else { 2 };
+            }
+        }
+    }
+    let Some(path) = vault else {
+        eprintln!("{CONVENTIONS_USAGE}");
+        return 2;
+    };
+    let v = match Vault::open(&path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("cannot open vault {}: {e}", path.display());
+            return 1;
+        }
+    };
+    if let Err(e) = v.full_scan() {
+        eprintln!("scan failed: {e}");
+        return 1;
+    }
+    let p = match v.detect_conventions() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default());
+    } else {
+        for e in &p.evidence {
+            println!("- {}", e.text);
+        }
+        println!(
+            "clients: {} -> {} · notes with a client: {} -> {} · checkbox tasks: {}",
+            p.effect.clients_before.len(),
+            p.effect.clients_after.len(),
+            p.effect.notes_with_client_before,
+            p.effect.notes_with_client_after,
+            p.effect.checkbox_tasks
+        );
+    }
+    if apply {
+        if let Err(e) = v.save_conventions(p.proposed) {
+            eprintln!("{e}");
+            return 1;
+        }
+        eprintln!("wrote {}", path.join(".unboundslate/conventions.json").display());
+    }
+    0
+}

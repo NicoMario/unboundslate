@@ -348,6 +348,9 @@ export interface CanvasNode {
   locked?: boolean;
   /** Template a frame belongs to (read by agents). */
   template?: string;
+  // --- content --- a template's faded example sticky; links to notes made from it
+  prompt?: boolean;
+  links?: { kind: string; id: string; path: string }[];
   [key: string]: unknown;
 }
 

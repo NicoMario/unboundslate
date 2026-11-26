@@ -46,6 +46,9 @@ pub const WRITE_TOOLS: &[&str] = &[
     "schedule_task",
     // --- agent tooling ---
     "undo_agent_session",
+    // --- content ---
+    "cluster_board",
+    "board_to_notes",
 ];
 
 // --- data safety ---
@@ -473,6 +476,7 @@ pub fn definitions() -> Value {
     // --- calendar ---
     if let Some(list) = defs.as_array_mut() {
         list.extend(crate::core::gcal::tools::definitions());
+        list.extend(super::board_tools::definitions()); // --- content ---
     }
     // --- agent tooling --- new read tools, budgets and LLM-oriented descriptions
     super::agent_tools::extend_definitions(&mut defs);
@@ -1050,6 +1054,15 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             let mut v = to_value(&p)?;
             v["total_files"] = json!(total);
             Ok(v)
+        }
+        // --- content --- board actions
+        n if super::board_tools::NAMES.contains(&n) => {
+            let (value, action) = super::board_tools::call(vault, n, arguments, agent).ok_or_else(|| ToolError::UnknownTool(n.to_string()))??;
+            if super::board_tools::WRITE.contains(&n) {
+                logged(value, action)
+            } else {
+                Ok(value)
+            }
         }
         // --- calendar ---
         n if crate::core::gcal::tools::NAMES.contains(&n) => {

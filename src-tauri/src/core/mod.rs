@@ -14,6 +14,8 @@ pub mod canvas_mural;
 // --- C1-facilitation ---
 pub mod canvas_facilitation;
 pub mod board_export;
+// --- content --- templates, layout and AI board actions
+pub mod board_ai;
 pub mod capture;
 pub mod database;
 pub mod demo;

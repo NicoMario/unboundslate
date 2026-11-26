@@ -65,6 +65,17 @@ const GROUPS: [string, [string, string][]][] = [
       ["⌥C", "Celebrate"],
     ],
   ],
+  // --- content ---
+  [
+    "Arrange",
+    [
+      ["⌥G", "Tidy up into a grid"],
+      ["⌥F", "Arrange in frames"],
+      ["⌥M", "Mind map layout"],
+      ["⌥S / ⌥D", "Stack / spread"],
+      ["⌥K", "Cluster by topic"],
+    ],
+  ],
 ];
 
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {

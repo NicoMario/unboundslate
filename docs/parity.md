@@ -74,9 +74,9 @@ flowchart LR
 | E2.2 | Stickies in colours and sizes | ✅ | |
 | E2.2 | Author shown on stickies | ✅ | Filled from the display name |
 | E2.2 | Emoji reactions, tagging | ✅ | Monochrome reactions (+1, ✓, ?, !) and sticky tags, read by agents |
-| E2.2 | Automatic clustering by colour, tag or frame | ◐ | Clusters exist in the topology for agents; no clustering action |
+| E2.2 | Automatic clustering by colour, tag or frame | ✅ | Cluster by topic on the device (local model or TF-IDF + k-means) with preview, labelled frames, one undo; MCP `cluster_board` ([canvas.md](canvas.md#templates-layout-and-ai-actions-v4)). Colour and frame clusters in the topology |
 | E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
-| E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 14 templates, tables, 194 icons, images via paste / drop / picker with OCR |
+| E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 25 templates in 7 categories with facilitation scripts, own templates in the vault, tables, 194 icons, images via paste / drop / picker with OCR |
 | E2.2 | Frames as slides, outline | ✅ | Outline with custom order, facilitator notes and hidden steps; animated camera ([canvas.md](canvas.md#facilitation-v4)) |
 | E2.2 | Follow-me mode | ✗ | Needs real-time collaboration; the `summon` / `follow` messages exist (`facilitation/session.ts`) for that layer |
 | E2.2 | Timer | ✅ | Presets and custom minutes, pause, +1/+5, amber last 30 s, synthesised end chime, optional focus sound |
@@ -167,10 +167,10 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Laser pointer, celebration, floating reactions | ✅ | C1-facilitation: hold Q (L while presenting), paper confetti in sticky colours, reactions 1–4; reduced motion respected |
 | Summon / Follow / presenter view on a second screen | ◐ | C1-facilitation: presenter view window (notes, outline, timer, remote control), tested in the preview with two windows, not yet run in the desktop build; Summon / Follow defined as messages, need the multi-user layer |
 | Private mode reveal with or without authors | ✅ | C1-facilitation; without authors removes the names from the file |
-| Templates with facilitation guidance (duration, group size, steps), save own templates | ◐ | 14 layout-only templates |
-| Tidy up / grid / mind-map auto-layout | ✗ | Align and distribute only |
-| In-app clustering, summary, board to spec/backlog | ◐ | Clusters exist in the topology for agents only |
-| Ghost layer: agent proposals shown in place to accept/reject | ✗ | |
+| Templates with facilitation guidance (duration, group size, steps), save own templates | ✅ | 25 templates, picker with categories, thumbnails from data, purpose/duration/group/steps; script stored on the board (`workshops`); save board or selection to `templates/boards/`. No how-to videos |
+| Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥G), arrange in frames (⌥F), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
+| In-app clustering, summary, board to spec/backlog | ✅ | Arrange ▾ → Cluster by topic (preview, apply, ⌘Z), Summary / Spec / Backlog / Checklist / Markdown notes (dry run, write, one Undo removes notes and sticky links); same over MCP. Summary is extractive (no LLM in the app); `summarize_board` prompt for an external agent |
+| Ghost layer: agent proposals shown in place to accept/reject | ◐ | Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
 | Mermaid paste becomes editable shapes | ✗ | Mermaid export only |
 | GIFs, link previews, PDF/PowerPoint import, embeds | ✗ | |
 | Visitor links, cursors, real-time co-editing | ✗ | Foundation planned (CRDT-ready model) |

@@ -22,7 +22,7 @@ Since Phase 1 every `.canvas.json` board (JSON Canvas 1.0 plus stickies, shapes,
 | **Tables** (B) | A hairline grid whose first row is the header. Double-click to edit; Tab moves to the next cell and selects its text. The style bar adds and removes rows and columns. Tab-separated text pasted on the board (from Excel, Numbers or Sheets) becomes a table. |
 | **Icons** (Icons ▾, I) | 194 icons (lucide, bundled), searchable, with a caption, colour and stroke width. |
 | **Images** | Use the Image tool, paste (⌘V) or drop files from Finder. Images are copied into `assets/` and their text is recognized and indexed, so a photo of a whiteboard becomes searchable. |
-| **Templates** (Templates ▾) | 14 templates: Kanban, Retrospective, SWOT, Impact/effort, Stakeholder map, Business Model Canvas, Empathy map, Customer journey (table), Flowchart, Swimlanes, System architecture, Brainstorm, Roadmap, Meeting agenda. A template is placed in free space next to the board and the view moves to it. Its frames carry the template name for agents. |
+| **Templates** (Dock → Templates) | 25 templates with purpose, duration, group size and a facilitation script; see "Templates, layout and AI actions (v4)" below. A template is placed in free space next to the board and the view moves to it. Its frames carry the template name for agents. |
 | **Pen** (P) | Colour, width (1, 2, 4, 8) and solid or dashed. |
 | **Smart guides** | While moving, edges and centres snap to items nearby and an Amber line shows the alignment (⌥ turns it off). |
 | **Clipboard** | ⌘C / ⌘X / ⌘V copy items with the connectors between them, and paste lands at the pointer. Other apps receive the text of the items. Pasted text becomes stickies, one per paragraph. |
@@ -196,7 +196,7 @@ The Mermaid renderer (about 4 MB) is gone from the app; the Mermaid text stays i
 - **Free lines are connections only for agents.** They do not follow when items move; use a connector (drag from a side dot) for links that should stay attached.
 
 - **One person per board.** There is no live multi-user editing, so Follow-me mode and anonymous voting across people are not built; votes and private stickies are stored in the file and work when people take turns or sync the vault. Real-time collaboration needs the CRDT sync of the specification.
-- **Not yet:** no automatic clustering action (colour clusters exist only in the topology), no web previews for links, ink is a simple stroke without pressure, and no image or PDF page cards.
+- **Not yet:** no web previews for links, ink is a simple stroke without pressure, and no image or PDF page cards.
 - **Card → document** works for stickies, text and shapes on boards made with "Open as canvas" (they carry the `doc` link). Undo of that step restores the board but leaves the paragraph in the note.
 - **Large boards:** the 60 FPS figure is for panning; selecting and dragging hundreds of nodes at once re-renders them and is slower.
 - **Canvas undo is separate** from the app-wide ⌘Z (tasks, documents) and lives only while the board is open.
@@ -379,3 +379,141 @@ Tests: `src/board/facilitation/model.test.ts` (outline order, hidden steps, reve
 - MDN, `prefers-reduced-motion`: https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion
 - Tauri v2, windows from JavaScript and events between windows: https://v2.tauri.app/reference/javascript/api/namespacewebviewwindow/ and https://v2.tauri.app/develop/calling-frontend/
 - ⌘⏎ to present follows Google Slides (from memory, not re-checked). No studies were used.
+
+## Templates, layout and AI actions (v4)
+
+Workstream C1-content (26 Nov 2026): templates people can use at once in a client workshop, auto-layout, and board actions that run on the Mac and are open to agents through the same dry run, audit log and undo.
+
+### Before
+
+- **Templates:** 14 layout-only templates (Kanban, Retrospective, SWOT, …) in a small two-column palette. They had no purpose, duration, group size or steps, were drawn in four different styles (some with connectors crossing frames, the empathy map's actor overlapping two frames), and could not be saved from a board. Mural shows prep time, group size and on-canvas instructions per template and lets teams publish their own ([research/mural.md](research/mural.md), Epic C and D).
+- **Layout:** align and distribute only. No tidy-up, no arrange-in-frame, no mind-map layout, no stack or spread.
+- **AI on the board:** clusters existed only in the topology that agents read. There was no clustering action, no summary, and no way to turn stickies into a spec or tasks. Mural, Miro and FigJam all cluster and summarise, in the cloud, for credits; Mural's clustering is a black box with accept or discard ([research/mural.md](research/mural.md) §7 idea 9, [research/miro.md](research/miro.md), [research/figjam.md](research/figjam.md)).
+- **Agent edits on an open board** appeared only when the board had no unsaved local edits; otherwise they waited until the next save, and nothing showed what had changed.
+
+### Now
+
+**Template library v2.** The Dock's Templates button opens a full-width sheet over the lower part of the stage:
+
+- Categories as a text row (Brainstorm & ideation, Strategy, Retrospective, Research, Process & mapping, Planning, Icebreakers, and "Mine" once you have saved one), a search field (name, purpose, keywords such as "osterwalder" or "retro"), and a grid of templates. Each thumbnail is drawn from the template's own data (frames, paper stickies, shapes, tables), not from images, so it always matches what is placed.
+- The right column shows the template under the pointer: purpose, minutes, group size, number of steps, and the facilitation script (step, what to say, minutes, how people work: silent, private, together, vote, cluster, present). One primary action: **Use template**.
+- **25 templates**, all built with one kit ([templates/kit.ts](../src/board/templates/kit.ts)): a heading with the name and purpose, frames 48 px apart (room for the frame label), a hint line inside each frame, and faded "prompt" stickies with example text. Brainstorm & ideation: Crazy 8s, Round-robin brainstorm, Mind map. Strategy: Lean Canvas, Business Model Canvas, Value Proposition Canvas, SWOT, Stakeholder map. Retrospective: Start/stop/continue, 4Ls, Sailboat. Research: Empathy map, Affinity mapping, Customer journey map. Process & mapping: Process map (swimlanes with BPMN-like events, tasks, gateway and data store), Flowchart, System architecture. Planning: Roadmap (now/next/later), Impact/effort matrix, Decision matrix, Pre-mortem, Kanban, Meeting agenda. Icebreakers: Weather check-in, Hopes and fears.
+- **Open → pick → type.** One click on a template places it right of the board, fits the view and puts the cursor in its first prompt sticky with the text selected; typing replaces the prompt. A prompt sticky someone wrote on becomes a normal sticky (`prompt` is dropped).
+- **The script is stored in the board** as the extension `workshops`: `[{id, template, name, minutes, group, steps, frames}]`, so a later workshop autopilot (or an agent) can run it step by step.
+- **Save as template:** "Save board as template" (or "Save selection as template" when something is selected) writes `templates/boards/<name>.canvas.json` with the meta (`template`: name, category, purpose, minutes, group, steps). Votes, reactions, authors, comments and links are left out. Saved templates appear under "Mine" and in their category.
+
+**Auto-layout** ([layout.ts](../src/board/layout.ts), pure functions, 9 Vitest cases). Each layout is one undo step; locked items, lines and ink stay where they are.
+
+| Action | Key | What it does |
+| --- | --- | --- |
+| Tidy up | ⌥G | Grid with equal 24 px gaps from the selection's top left, in reading order (rows, then left to right); the column count keeps roughly the selection's shape |
+| Arrange in frames | ⌥F | The items of each selected frame (or the frame of a selected sticky; all frames when nothing is selected) as a grid inside it; a hint text at the top stays; the frame grows to fit |
+| Mind map layout | ⌥M | Every tree among the connected items: children right of their parent, siblings in their vertical order and centred on it; the root keeps its place; edges back into an ancestor are ignored |
+| Stack / spread | ⌥S / ⌥D | A pile with a 12 px offset in reading order; a pile laid out again as a roomy grid |
+
+The same actions are in **Arrange ▾** in the board's top bar, with the shortcuts shown.
+
+**AI-native board actions**, under Arrange ▾ → Synthesize (on the selection, else the whole board):
+
+- **Cluster by topic** (⌥K). Runs in Rust ([core/board_ai.rs](../src-tauri/src/core/board_ai.rs)): with the on-device embedding model (EmbeddingGemma) when it is installed, else TF-IDF vectors and spherical k-means (cosine; k-means++ seeding with a fixed seed, four restarts; k chosen by the best silhouette between 2 and 10 unless you set it). Labels are the two terms whose mean weight in the group exceeds their weight elsewhere the most, in the spelling used most on the stickies ("Pricing · Invoice"). The **preview** lists the groups with their size and terms and draws the planned frames and positions as dashed outlines on the board; − / + changes the number of groups; **Apply** adds one frame per group (with `cluster: {terms, method}`) and moves the stickies into a grid in it, as one undo step. Prompt stickies, hidden stickies and stickies that share no word with any other are left out.
+- **Summary note** (extractive, deterministic): themes (frames with their sticky count and characteristic words), top voted, most reactions, decisions (decision shapes, items tagged `decision`, items in a frame named like "Decisions", stickies marked ✓ or important), open questions (stickies ending in "?" or marked ?) and open comments.
+- **Spec note:** one section per frame in reading order, items by votes then position, items outside frames under "Other items", and the labelled connections.
+- **Backlog:** one task per sticky (`type: task`, `status: todo`, tag `board`, body quoting the sticky and linking `[[board]]`), or **one checklist note** of `- [ ] …` lines. Each source sticky gets `links: [{kind, id, path}]`.
+- **Board as Markdown note:** the description agents read, saved as a note.
+
+Note actions always show a **dry run** first (the files that would be written, how many stickies get a link, and the note body). **Write** runs through `Vault::agent_write` with the actor "Board action": the change is journaled and logged under Agents, and **Undo** (in the panel, in the toast, or under Agents) moves the notes to the vault trash and puts the board back without the links, in one step.
+
+**Agents** get the same through MCP ([mcp/board_tools.rs](../src-tauri/src/mcp/board_tools.rs)):
+
+| Tool / capability | What it does |
+| --- | --- |
+| `cluster_board {canvas, targets?, k?, method: auto\|lexical\|semantic, dry_run}` | Plan (dry run) or apply clustering; logged, undoable |
+| `board_to_notes {canvas, kind: spec\|backlog\|checklist\|summary\|markdown, targets?, title?, folder?, dry_run}` | Dry run lists every file; the real run writes notes and sticky links; logged, undoable |
+| `summarize_board {canvas}` | The extractive summary plus the board in Markdown, as material for the agent's own summary (read-only) |
+| Prompt `summarize_board {board, audience?}` | `prompts/list` / `prompts/get`: instructions plus both texts, so an external LLM writes a richer summary and saves it with `write_note` |
+| Resource `slate://canvas/{id}/summary` | The extractive summary as Markdown |
+
+**The agent draws live.** The open board listens for the index event of its own file and re-reads it at once (in-process MCP writes arrive immediately; an external MCP process after the file watcher's 250 ms debounce), instead of waiting for the app-wide refresh. The change is merged three-way per item into what is on screen ([ai/live.ts](../src/board/ai/live.ts)): base = the board as last loaded or saved; what only the other side changed is taken, what only you changed is kept, when both changed the same item your edit wins and is saved next (the save merges on disk again). Added and changed items get a signal outline that fades over 2.4 s.
+
+```mermaid
+flowchart LR
+    subgraph app["Board (React)"]
+        picker["Template picker<br/>catalog + templates/boards/*"]
+        lay["layout.ts<br/>tidy · frames · tree · stack · spread"]
+        menu["Arrange ▾"]
+        prev["Preview panel<br/>groups / files + outlines"]
+        live["useLiveBoard + mergeBoards<br/>fading outline"]
+    end
+    subgraph rust["Rust core"]
+        ai["board_ai.rs<br/>cluster_plan · spec · summary · backlog"]
+        emb["embedding model<br/>(when installed)"]
+        log["agent_write<br/>journal · audit log · undo"]
+        mcp["MCP: cluster_board · board_to_notes<br/>summarize_board · prompt · resource"]
+    end
+    vault[("vault<br/>.canvas.json · notes · tasks<br/>templates/boards")]
+    picker -- "placeTemplate → one commit<br/>+ workshops script" --> vault
+    lay -- "one commit" --> vault
+    menu --> prev
+    prev -- "dry run" --> ai
+    ai --> emb
+    prev -- "apply cluster: one commit<br/>write notes: agent_write" --> log --> vault
+    mcp --> log
+    vault -- "indexed event" --> live
+```
+
+```mermaid
+sequenceDiagram
+    participant U as Facilitator
+    participant B as Board
+    participant R as Rust (board_ai)
+    participant V as Vault
+    U->>B: Arrange ▾ → Cluster by topic
+    B->>B: save pending edits
+    B->>R: board_cluster_plan (dry run)
+    R-->>B: groups, frames, moves (no write)
+    B-->>U: preview list + outlines on the board
+    U->>B: Apply
+    B->>V: one save (one ⌘Z step)
+    U->>B: Arrange ▾ → Backlog
+    B->>R: board_notes dry_run
+    R-->>B: 20 files, 20 links
+    U->>B: Write 20 files
+    B->>R: board_notes (agent_write)
+    R->>V: tasks + board links, journaled
+    R-->>B: action id
+    U->>B: Undo
+    B->>R: undo_agent_action
+    R->>V: tasks to trash, board restored
+```
+
+**Measured (acceptance):**
+
+| Criterion | Result |
+| --- | --- |
+| Time to first sticky on a template | 3 interactions: Templates → click the template → type (WebKit preview: after the click the focus is in the first prompt's editor, `aria-label="Edit text"`, and the typed text replaces the prompt). Every template has a first prompt sticky or, for diagrams, a first shape (Vitest) |
+| No overlap in templates | Vitest checks every pair of items of all 25 templates: no overlap unless a frame fully contains the other, and nothing in the 32 px label strip above a frame |
+| Dark and light | Lean Canvas, BMC, Customer journey, Start/stop/continue, Process map, Value Proposition Canvas, Empathy map and Weather check-in screenshotted at 1440 in both themes and reviewed; picker at 1024, 1440 and 1920 |
+| Clustering 200 synthetic stickies, 5 topics, lexical | purity 1.00, 5 clusters, 533 ms in a debug build (`cargo test`), labels "Answer · Response", "Checklist · Onboarding", "Pricing · Invoice", "Speed · Slow", "Touch · Tablet" |
+| Backlog from 20 stickies | Rust test: dry run lists 20 unique paths and writes and logs nothing; the real run writes exactly those 20 tasks and links all 20 stickies (21 files in one log entry); Undo removes the tasks and the links |
+
+### Watch out for
+
+- **The summary in the app is extractive,** not written by a language model: it picks and orders what is on the board. A richer summary needs an agent (prompt `summarize_board`). The app ships no LLM.
+- **Lexical clustering needs shared words.** Stickies that share no word with any other are left where they are (the preview says how many); synonyms ("price" / "cost") only meet with the on-device model installed. Labels are words from the stickies, not written headlines; rename the frames afterwards.
+- **The semantic path** embeds every sticky with the installed model when you open the preview; on a big board this takes longer than the lexical path. `method: "lexical"` forces the fast path for agents.
+- **Clusters land where the stickies were** unless that area overlaps other items; then the frames go right of the board. Use "Show" in the preview to see them.
+- **Note actions are logged as "Board action"** under Agents (that is what makes one Undo possible); the canvas ⌘Z does not undo them, the Undo in the panel, the toast or Agents does.
+- **Live merge:** when you and an agent change the same item at the same time, your edit wins on screen and in the next save; the agent's version is not kept as a copy (the Rust save keeps a conflict copy only when the disk changed under a save).
+- **Board text in Geist:** text items on the stage now use the sans face at the size the item asks for, instead of the 18 px reading serif of notes.
+- **User templates are boards too:** files in `templates/boards/` are indexed like any `.canvas.json` and appear in the Canvas board list.
+- **Not yet:** how-to videos per template, template thumbnails for user templates with images, sentiment clustering, a workshop autopilot that runs the stored script (the data is there), and clustering by author, tag or votes as separate modes.
+
+### Sources
+
+- Mural teardown (template metadata, clustering with preview, 50-minute templates, AI features, gaps): [research/mural.md](research/mural.md); Miro ([research/miro.md](research/miro.md)) and FigJam ([research/figjam.md](research/figjam.md)) teardowns for clustering and board-to-backlog ideas. Each teardown links its own sources.
+- TF-IDF weighting: https://en.wikipedia.org/wiki/Tf%E2%80%93idf
+- k-means and k-means++ seeding: https://en.wikipedia.org/wiki/K-means%2B%2B ; spherical k-means on unit vectors (cosine): Dhillon & Modha, "Concept decompositions for large sparse text data using clustering", Machine Learning 42 (2001), https://doi.org/10.1023/A:1007612920971
+- Silhouette for choosing k: Rousseeuw, "Silhouettes: a graphical aid to the interpretation and validation of cluster analysis", J. Comput. Appl. Math. 20 (1987), https://doi.org/10.1016/0377-0427(87)90125-7
+- Methods behind the templates: Lean Canvas (Ash Maurya), https://leanstack.com/lean-canvas ; Business Model Canvas and Value Proposition Canvas (Strategyzer), https://www.strategyzer.com/library/the-business-model-canvas and https://www.strategyzer.com/library/the-value-proposition-canvas ; Crazy 8s (Google Design Sprint kit), https://designsprintkit.withgoogle.com/methodology/phase3-sketch/crazy-8s ; Pre-mortem (Gary Klein, HBR 2007), https://hbr.org/2007/09/performing-a-project-premortem ; BPMN 2.0 shapes (OMG), https://www.omg.org/spec/BPMN/2.0/ ; Now/Next/Later roadmaps (ProdPad), https://www.prodpad.com/blog/invented-now-next-later-roadmap/
+- MCP prompts and resources: https://modelcontextprotocol.io/specification/2025-06-18/server/prompts
+- The pages above were not re-read in this session; they are the standard references for these methods. No YouTube videos were used.

@@ -14,6 +14,7 @@ import { workMock } from "./preview-work";
 import { calendarMock } from "./calendarMock";
 // --- onboarding ---
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
+import { contentMock } from "./preview-content"; // --- content ---
 // --- github sync ---
 import { gitSyncMock } from "./gitsyncMock";
 // --- C2-work --- Board v4 settings, views, field edits; ?board=rich
@@ -171,6 +172,10 @@ mockIPC((cmd, args) => {
   enrichBoard(fx);
   const bd = boardMock(cmd, a, fx);
   if (bd !== undefined) return bd;
+  // --- content --- board actions and the feedback wall
+  const boardOf = (path: string) => { const n = nodes().find((x) => x.path === path); return n && (fx.boards?.[n.id]?.canvas ?? fx.canvases?.[n.id]); };
+  const ct = contentMock(cmd, a, params, boardOf, (path, canvas) => { const n = nodes().find((x) => x.path === path); if (n) (fx.boards ??= {})[n.id] = { ...(fx.boards?.[n.id] ?? { path: n.path, id: n.id, topology: fx.docs[n.id].context.canvas_topology, doc: null }), canvas }; });
+  if (ct !== undefined) return ct;
   switch (cmd) {
     case "get_app_info":
       return {

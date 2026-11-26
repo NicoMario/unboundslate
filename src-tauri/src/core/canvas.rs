@@ -270,6 +270,11 @@ pub struct Topology {
     /// Comment threads on items, connectors and the board.
     #[serde(default)]
     pub comments: Vec<super::canvas_mural::TopologyComment>,
+    // --- C1-facilitation --- presenting order with notes, and voting sessions
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<super::canvas_facilitation::TopologyOutlineStep>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voting_sessions: Vec<super::canvas_facilitation::TopologyVotingSession>,
 }
 
 /// Human-readable label of a canvas node. `resolve` maps a `node_ref` id to
@@ -535,8 +540,11 @@ pub fn topology(canvas: &Canvas, resolve: &dyn Fn(&str) -> Option<String>) -> To
         markdown: String::new(),
         groups: vec![],
         comments: vec![],
+        outline: vec![],         // --- C1-facilitation ---
+        voting_sessions: vec![], // --- C1-facilitation ---
     };
     super::canvas_mural::enrich(canvas, &mut topo);
+    super::canvas_facilitation::enrich(canvas, &mut topo, resolve); // --- C1-facilitation ---
     topo.mermaid = to_mermaid(canvas, &topo);
     topo.markdown = super::canvas_md::to_markdown(canvas, &topo);
     topo

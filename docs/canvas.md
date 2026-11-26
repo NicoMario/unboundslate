@@ -139,10 +139,7 @@ Every change is saved 500 ms later through `save_board`, which validates ids, co
 
 ### Facilitation
 
-- **Present:** steps through the frames in reading order (rows, then left to right) with ← → and zooms to each one; the Frames list on the right is the outline.
-- **Timer:** 3, 5, 10 or 15 minutes; the remaining time turns Amber in the last 30 seconds, a toast says when time is up.
-- **Vote:** in voting mode a click on a sticky adds a vote and ⌥-click takes one back. The Votes list ranks the stickies; votes are stored on the sticky (`votes`) and reach agents through the topology.
-- **Private:** in private mode new stickies are stored with `hidden: true` and show "Private until revealed". **Reveal N** uncovers all of them at once. Hidden stickies appear to agents only as "Private note".
+Present, timer, voting sessions, private mode, laser, celebrate, floating reactions and the presenter view: see [Facilitation v4](#facilitation-v4) at the end of this file.
 
 ### Doc ↔ Canvas
 
@@ -219,3 +216,166 @@ The Mermaid renderer (about 4 MB) is gone from the app; the Mermaid text stays i
 - Rotation about the centre (2D rotation matrix): https://en.wikipedia.org/wiki/Rotation_matrix
 - That Mural exports boards only as PDF or HTML, losing relations, is the user's own experience; it was not checked against Mural's documentation.
 - No studies or YouTube videos were used.
+
+## Facilitation v4
+
+Workstream C1-facilitation (26 Nov 2026): the board as a facilitator's tool for a client workshop run full screen on a big board. Code: `src/board/facilitation/` (owned by this workstream; `BoardEditor.tsx` only calls one hook, marked `// --- facilitation ---`), Rust: `src-tauri/src/core/canvas_facilitation.rs`.
+
+### Before
+
+Facilitation lived inside `BoardEditor.tsx` as four switches: **Present** walked the frames in reading order and jumped to each one (no animation, no notes, no custom order); the **Timer** had 3/5/10/15 minutes and a toast at the end (no pause, no added minutes, no sound); **Vote** turned clicks on stickies into `votes` on the node (no topic, no limit per person, not anonymous, no session, no results page); **Private** hid new stickies and revealed them at once (authors always shown). There was no laser, no celebration, no floating reactions and no presenter view. That was enough to try the ideas alone, but a facilitator in front of a client could not plan the session, keep notes off the big screen or run a fair vote. The Mural teardown ([research/mural.md](research/mural.md), sections 2C and 6) listed these as the gaps.
+
+### Now
+
+**The workflow of a 60-minute workshop** is the order of the **Facilitate ▾** menu (top right of the board):
+
+| Section | Controls | Keys |
+| --- | --- | --- |
+| Before the session | **Outline** (order, notes, hidden steps), **Presenter view** (second window) | ⌥O, ⌥P |
+| Open and frame · 0–10 min | **Present** full screen from the current step; **Timer** 3 · 5 · 10 · 15 or custom minutes | ⌘⏎; ⌥T (5 min, then pause / resume), ⇧⌥T stop, ⌥1 / ⌥5 add |
+| Diverge · 10–30 min | **Private mode**; **Reveal N** with or without authors | ⌥H; ⌥R / ⇧⌥R |
+| Converge · 30–50 min | **Vote…** (or **End vote**), **Results** of the last vote | ⌥V, ⌥N next voter |
+| Close · 50–60 min | **Celebrate** | ⌥C |
+| Any time | **Laser**, **Reactions** +1 ✓ ? !, end chime on/off, focus sound on/off | hold Q (and L while presenting), 1–4 |
+
+All keys are in the shortcut overview (**?**, new column "Facilitate"). None replaces an existing key: ⌥-letters and ⌘⏎ were free, Q and the digits 1–4 had no binding (0 still fits the board, ⇧2 still zooms to the selection).
+
+**Presenting with an outline.** Every frame is a step. The **Outline** panel lists the steps with their number (`01`), label and an eye: drag a row to reorder (or ⌥↑ / ⌥↓ on a row), click the eye to hide a step until it is revealed, select a row to write **facilitator notes**. ⌘⏎ goes full screen (the stage of `stage.ts`) and starts at the selected frame or the outline's current row. ← → / Space / Page keys move between steps, Home / End jump, Esc ends and restores the previous stage state. The camera flies between frames with an ease-in-out curve in **520 ms**, interpolating the zoom in log space and dipping out a little across long distances, so the room never sees a jump. The bar at the bottom shows the step label and `02 / 05` in fixed-width cells, fades when the pointer rests, and a one-pixel progress line runs along the bottom edge. A **hidden step** is covered by the plain stage with "Hidden until revealed"; on stage the first → reveals it, the next → moves on. With the outline open while presenting, the frame is fitted beside it.
+
+**Timer.** A quiet strip at the top left of the stage (beside the outline when it is open): pause / resume, `04:12` in Geist Mono with tabular figures, +1, +5, stop, and a one-pixel progress line. The last 30 seconds turn Amber. At zero a gentle two-note bell (G5 → C5, sine partials with a long decay) is synthesised with WebAudio and "Time is up" stays for 8 seconds. An optional **focus sound** (filtered brown noise under a quiet, slowly breathing open fifth) plays while the timer runs; it is off by default and never starts by itself. No audio files are shipped.
+
+**Voting sessions.** **Vote…** opens a dialog with the topic, votes per person (− 3 +), where (**whole board** or the **selected frames**), what (**stickies only** or any item) and **anonymous** or **named**; ⏎ starts. While it runs, a click on an eligible item adds one of your votes (several on one item are allowed), ⌥-click or ⇧-click takes one back, the scope frames carry a Signal outline and your votes show as dots on the items. The strip shows `2 of 3 left`, the votes cast and the voters. **Next voter** (⌥N) hands the laptop on to the next person with a fresh allowance, so a room can vote on one Mac. **End vote** freezes the results and opens the **results panel**: votes, voters and items as telemetry, the ranking with a bar and count per item, **Select top N** (selects them and flies there), **Add results to board** (a text item with the Markdown, which agents read), **Copy Markdown**, **Delete vote** and earlier votes. While an anonymous vote runs, the counts stay closed so nobody follows the crowd.
+
+**Private mode** hides new stickies until revealed; the cluster shows **Reveal N** with the count. Reveal **with authors** keeps the names; **without authors** removes the author from those stickies (the file is shared, so anonymity has to be real).
+
+**Laser, celebrate, reactions.** Hold **Q** (or **L** while presenting; or switch it on in the menu) and the pointer becomes a red dot with a trail that fades in 0.65 s, drawn on a canvas above the board (no glow; colour token `--laser` in both themes). **Celebrate** drops paper confetti in the six sticky colours (squares, triangles and discs that flip like paper while they flutter down, 3.2 s). Keys **1–4** float the reactions +1, ✓, ?, ! up the screen in a hairline square. With *reduce motion* the laser has no trail, the confetti appears still and fades, reactions fade without rising, and the camera cuts instead of flying.
+
+**Presenter view.** ⌥P opens a second window (`presenter.html`, Tauri window `presenter`) for the laptop screen while the board window shows the calm stage on the big screen: the step number and label large, the facilitator notes, the next step, the timer with its controls, the vote and private-mode status, the outline (click to jump), Previous / Next (→ also works) and Present / Stop. It has no board of its own: it sends commands and receives the state.
+
+```mermaid
+flowchart LR
+    subgraph win1["Board window (big screen)"]
+        ed["BoardEditor<br/>// --- facilitation --- hook"]
+        hook["useBoardFacilitation<br/>outline · present · camera<br/>votes · private · effects"]
+        timer["timer.ts (zustand)<br/>endsAt / paused"]
+        audio["audio.ts<br/>WebAudio chime + focus sound"]
+        ed --> hook --> timer --> audio
+    end
+    subgraph win2["Presenter window (laptop)"]
+        pres["Presenter.tsx<br/>notes · next · timer · outline"]
+    end
+    bus(("session.ts bus<br/>Tauri events + BroadcastChannel"))
+    hook -- "state" --> bus --> pres
+    pres -- "command: next, goto, timer…" --> bus --> hook
+    future["later: multi-user layer<br/>summon · follow · votes from devices"] -. "same messages" .- bus
+    hook -- "commit (undo, save_board)" --> file[(".canvas.json<br/>outline · votingSessions")]
+    file --> rust["canvas_facilitation.rs<br/>topology.outline / voting_sessions"] --> md["Markdown<br/>## Outline · ## Voting sessions"] --> agents["Agents (MCP)"]
+```
+
+```mermaid
+sequenceDiagram
+    participant F as Facilitator
+    participant B as Board window
+    participant P as Presenter view
+    F->>B: ⌥O outline: reorder, notes, hide "Themes"
+    F->>B: ⌥P presenter view
+    B-->>P: state (steps, notes, timer)
+    F->>B: ⌘⏎ present
+    B->>B: stage full screen, fly to step 01 (520 ms)
+    F->>P: Next →
+    P-->>B: command next
+    B->>B: fly to 02; P shows its notes
+    F->>B: ⌥H private, timer 10 min
+    F->>B: ⇧⌥R reveal without authors
+    F->>B: ⌥V vote: 3 per person, frame "Ideas", anonymous
+    B->>B: clicks → votes[item][voter]; Next voter
+    F->>B: End vote → results, Select top 3
+    B->>B: save: votingSessions with frozen results
+    F->>B: ⌥C celebrate
+```
+
+**Stored format** (open JSON Canvas extensions; other tools keep them untouched):
+
+```json
+{
+  "outline": [
+    {"frame": "f-ideas", "notes": "Private mode on, timer 10 min.", "hidden": true},
+    {"frame": "f-welcome"}
+  ],
+  "votingSessions": [
+    {"id": "vote-1", "topic": "What should we try first?", "votesPerPerson": 3, "scope": ["f-ideas"],
+     "anonymous": true, "onlyStickies": true, "startedAt": "2026-11-26T09:48:00", "endedAt": "2026-11-26T09:55:00",
+     "by": "Alex Morgan", "votes": {"i1": {"v1": 2, "v2": 1}},
+     "results": [{"node": "i1", "label": "Guided setup in the first session", "votes": 3, "voters": 2}]}
+  ]
+}
+```
+
+Frames missing from `outline` follow in reading order; entries of deleted frames are ignored. Ballots are keyed per voter (`v1`, `v2` in anonymous sessions, names otherwise), so votes from other devices can be merged later without a new format. Every change goes through the editor's `commit`: it can be undone (⌘Z) and is saved through `save_board` with the per-node merge.
+
+**What agents read.** The topology carries `outline` (step, frame, label, notes, hidden, items) when the board has one, and `voting_sessions` (topic, status, settings, scope labels, totals and the ranked results; voter keys of anonymous sessions never leave the file). The Markdown description adds:
+
+```markdown
+## Outline
+
+The order in which the facilitator presents the frames.
+
+1. Ideas (hidden until revealed) — 3 items
+   - Facilitator note: Ask for one idea per sticky.
+2. Welcome — 0 items
+
+## Voting sessions
+
+### What matters most?
+
+Ended 2026-11-26 10:06 · 3 votes per person · in Ideas · stickies only · anonymous · 7 votes from 2 voters.
+
+1. Faster onboarding — 3 votes from 2 voters
+```
+
+`get_schema` lists the format under `canvas.facilitation`. Agents read outlines and sessions; starting a vote or a timer stays with the facilitator in the app.
+
+**Summon / Follow foundations.** `facilitation/session.ts` defines the messages a multi-user layer will forward: `bringEveryoneHere(view, by, frame)` (`summon`) and `followMe(on, by)` (`follow`), next to the presenter messages (`state`, `command`, `hello`, `bye`). The plan for the receiving side, from Mural's and Miro's weak spots (a sudden jump is alarming): show "Moving to ‹frame›" for a moment, then fly with the same eased camera; offer "Back to where I was"; Follow ends with any own pan or zoom.
+
+**Measured** (WebKit, `preview.html?screen=canvas&board=workshop`, 1440 × 900):
+
+| Criterion | Result |
+| --- | --- |
+| 5-minute timer from an open board | 2 clicks (Facilitate ▾ → 5), or ⌥T |
+| Start a vote | 3 clicks (Facilitate ▾ → Vote… → Start vote), or ⌥V ⏎ |
+| Full-screen presentation | 1 shortcut (⌘⏎) |
+| Camera flight between frames | 541 ms from the first to the last moved frame (32 frames), target 520 ms, limit 600 ms |
+| Chrome layout shift between steps | none: all overlay boxes identical before and after a step |
+| Results persist | the saved board holds `votingSessions` with `endedAt` and frozen `results`; Rust tests read them into the topology and the Markdown |
+
+Tests: `src/board/facilitation/model.test.ts` (outline order, hidden steps, reveal with/without authors, vote limits, scope, item types, anonymity, frozen results, Markdown, camera easing and zoom dip) and `canvas_facilitation::tests` (order with deleted and new frames, ranking, anonymity in topology and Markdown, malformed sessions skipped, round trip).
+
+### Watch out for
+
+- **One Mac, several voters.** Voting across people works by handing the laptop on (**Next voter**); nothing stops someone from voting twice as two voters. Votes from participants' own devices need the multi-user layer; the stored ballots are already per voter.
+- **Reveal without authors** can be undone with ⌘Z while the board is open, but not after it is closed: it deletes the names from the file on purpose.
+- **Hidden steps hide content on the board only.** Agents, exports, the minimap and the file still see what is inside a hidden frame; it is a presentation device, not access control.
+- **Presenter view** was tested in the browser preview with two windows (BroadcastChannel). In the desktop app it uses Tauri events and the window `presenter` (capability `core:webview:allow-create-webview-window`); it compiles, but has not yet been run in a desktop build on two screens. Moving it to the laptop screen is up to macOS (drag it, or Window › Move to).
+- **The timer belongs to the window**, not to the board: switching boards keeps it running, quitting ends it. It is not written to the file.
+- **Sound** needs a user gesture before WebAudio may play; the timer is always started by one, so the chime plays. The focus sound is deliberately plain (noise and a drone), not music.
+- **Legacy `votes` on stickies** (click-to-vote before v4) are still shown and still read by agents (`## Votes`); new votes go into sessions only.
+- **Keys:** Q holds the laser everywhere on the board; L only while presenting (L stays the line tool). While presenting every other key is swallowed, so no tool changes the board by accident.
+- **Not built:** CSV export of votes, a facilitator lock, hiding cursors, a custom toolbar, nested outline steps and Take control (the last three need several people).
+
+### Sources
+
+- Mural, Facilitation Superpowers (the feature list this workstream answers): https://www.mural.co/features/superpowers
+- Mural learning, timer details: https://learning.mural.co/lessons/manage-meeting-time
+- Mural learning, Summon / Follow / Take control: https://learning.mural.co/lessons/guide-collaborators-around-the-mural
+- Mural learning, voting sessions and results: https://learning.mural.co/lessons/prioritize-decisions-with-voting-sessions
+- Mural learning, presenting and the outline: https://learning.mural.co/lessons/presenting-in-murals and https://learn.mural.co/lessons/share-examples-and-resources
+- Mural blog, private mode, confetti, timer alert: https://www.mural.co/blog/8-new-features-for-facilitation-superheroes
+- Mural release notes 2025 and 2026 (presentation hover menu, timer in presentation, CSV of votes): https://www.mural.co/blog/product-release-notes-2025 and https://www.mural.co/blog/product-release-notes
+- Third-party walkthroughs of voting scope, timer sound and ending private mode (Mural's help centre answered HTTP 401 during the research): https://www.guideflow.com/tutorial/how-to-start-a-voting-session-in-mural, https://www.guideflow.com/tutorial/how-to-change-timer-sound-in-mural, https://www.guideflow.com/et-ee/tutorial/how-to-end-private-mode-in-an-infinite-canvas-in-mural
+- YouTube, listed in the teardown and not re-watched for this workstream: "Custom Toolbar - MURAL 'Facilitation Super Powers'" https://www.youtube.com/watch?v=eU4m30n6VAA and "[FULL Session] Facilitator 101 - MURAL Essentials" https://www.youtube.com/watch?v=ccgTzmJiZuE
+- The teardowns: [research/mural.md](research/mural.md), [research/miro.md](research/miro.md) (abrupt Bring-to-me, always-anonymous votes), [research/figjam.md](research/figjam.md) (timer music, votes visible only after the end)
+- J. J. van Wijk and W. A. A. Nuij, "Smooth and efficient zooming and panning", IEEE InfoVis 2003, the idea behind the zoom dip on long flights: https://www.win.tue.nl/~vanwijk/zoompan.pdf
+- MDN, Web Audio API (oscillators, gain envelopes, biquad filters): https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API
+- MDN, `prefers-reduced-motion`: https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion
+- Tauri v2, windows from JavaScript and events between windows: https://v2.tauri.app/reference/javascript/api/namespacewebviewwindow/ and https://v2.tauri.app/develop/calling-frontend/
+- ⌘⏎ to present follows Google Slides (from memory, not re-checked). No studies were used.

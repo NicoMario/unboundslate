@@ -1,0 +1,73 @@
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'ci/**']
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@v7
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          range="$BASE_SHA..$HEAD_SHA"
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            range="$BASE_SHA...$HEAD_SHA"
+          fi
+          if git diff --quiet "$range" -- \
+            .github/workflows/verify.yml \
+            src/ src-tauri/ public/ scripts/ \
+            '*.html' package.json package-lock.json 'tsconfig*.json' 'vite.config.*'; then
+            echo 'relevant=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'relevant=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    name: ${{ matrix.os }} checks
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.relevant != 'false' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust and Clippy
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Install web dependencies
+        run: npm ci
+      - name: Type-check the app
+        run: npx tsc --noEmit -p .
+      - name: Test the web app
+        run: npm test
+      - name: Build the web app
+        run: npm run build
+      - name: Test the Rust app
+        run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml -- --test-threads=1
+      - name: Lint the Rust app
+        run: cargo +stable clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

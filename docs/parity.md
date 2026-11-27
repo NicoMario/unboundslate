@@ -1,6 +1,6 @@
 # Parity: specification vs. build
 
-This is the binding backlog. Every requirement of the specification ([lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)) is listed with its honest status. A tool counts as *replaceable* only when all of its rows are ✅.
+This is the binding backlog. Every requirement of the original requirements specification (now [VISION.md](../VISION.md) + this file; the requirement IDs below are kept from it) is listed with its honest status. A tool counts as *replaceable* only when all of its rows are ✅.
 
 Legend: ✅ built and tested · ◐ partly built (what is missing is named) · ✗ missing
 
@@ -232,6 +232,6 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 ## Sources
 
-- The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
+- The original requirements specification (German; removed from the tree on 27 November 2026, its content lives on in [VISION.md](../VISION.md), [ROADMAP.md](../ROADMAP.md) and the requirement IDs of this file)
 - The code in this repository as of commit `32d98d3`.
 - No external studies, videos or web pages were used for the specification review. The section "Gaps found in the November 2026 research" is based on the teardowns in [research/](research/), which link every source.

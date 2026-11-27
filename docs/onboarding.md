@@ -96,6 +96,29 @@ npm run dev   # http://localhost:1420/preview.html?screen=onboarding  (&step=new
               #   &clouds=none, &missing=1, &conventions=off) and ?screen=settings&tab=vault&loc=gdrive|local
 ```
 
+### Workshop and MCP smoke test
+
+Run the repeatable vault and MCP check from the repository root:
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --test workshop_smoke
+```
+
+The test creates a synthetic workshop board, generates a linked task through the local MCP executable, updates the task through the vault engine used by Work, and reopens the vault to read the result. It compares the task, board and audit-log bytes before and after an MCP dry run, then applies and undoes the task edit.
+
+For the native UI check, use isolated configuration and cache. In PowerShell, start the Windows developer build from the project root:
+
+```powershell
+$smokeRoot = Join-Path ([IO.Path]::GetTempPath()) ("unboundslate-smoke-" + [guid]::NewGuid())
+$env:UNBOUNDSLATE_CONFIG_DIR = Join-Path $smokeRoot 'config'
+$env:UNBOUNDSLATE_CACHE_DIR = Join-Path $smokeRoot 'cache'
+$env:UNBOUNDSLATE_CLOUD_HOME = Join-Path $smokeRoot 'home'
+New-Item -ItemType Directory -Path (Join-Path $env:UNBOUNDSLATE_CLOUD_HOME 'Documents') -Force | Out-Null
+npm run tauri dev
+```
+
+Create a disposable vault, add a sticky named “Schedule a pilot” to a board, and choose **Arrange → Synthesize → Backlog**. Review and apply the result, move the task to Done in **Work**, then quit and reopen the app with the same environment. Confirm the completed status and follow the board’s link back to the task. Remove the temporary test folder after stopping the developer build.
+
 ### Verification (November 2026)
 
 - Rust tests: `core::cloud` (provider detection, stable cache folder, suggestions are read-only and find "Meine Ablage", conflict names, health walk, index migration, temp files hidden and ignored) and `core::starter` (one note, refuses non-empty folders, a vault in a fake `GoogleDrive-x/My Drive` keeps `index.sqlite`, WAL/SHM and `write.lock` in the cache and its folds in the vault, a local vault keeps the old layout).

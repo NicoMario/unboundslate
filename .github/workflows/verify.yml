@@ -33,6 +33,7 @@ jobs:
           fi
           if git diff --quiet "$range" -- \
             .github/workflows/verify.yml \
+            .gitattributes \
             src/ src-tauri/ public/ scripts/ \
             '*.html' package.json package-lock.json 'tsconfig*.json' 'vite.config.*'; then
             echo 'relevant=false' >> "$GITHUB_OUTPUT"

@@ -1,0 +1,4 @@
+# The bundled demo doubles as a byte-for-byte test fixture.
+src-tauri/resources/demo-vault/**/*.md text eol=lf
+src-tauri/resources/demo-vault/**/*.json text eol=lf
+src-tauri/resources/demo-vault/**/*.svg text eol=lf

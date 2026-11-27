@@ -527,7 +527,9 @@ fn git_backend_with_a_bare_repository() {
         return;
     }
     let remote = tempfile::tempdir().unwrap();
-    let ok = std::process::Command::new("git").args(["init", "--quiet", "--bare"]).arg(remote.path()).status().unwrap();
+    let mut git = std::process::Command::new("git");
+    crate::core::test_git::isolate_config(&mut git);
+    let ok = git.args(["init", "--quiet", "--bare"]).arg(remote.path()).status().unwrap();
     assert!(ok.success());
     let url = remote.path().to_string_lossy().to_string();
     let a = Device::new();

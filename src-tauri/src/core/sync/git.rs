@@ -20,6 +20,8 @@ pub struct GitBackend {
 
 fn git(dir: Option<&Path>, args: &[&str]) -> CoreResult<String> {
     let mut cmd = Command::new("git");
+    #[cfg(test)]
+    crate::core::test_git::isolate_config(&mut cmd);
     if let Some(d) = dir {
         cmd.arg("-C").arg(d);
     }
@@ -65,7 +67,11 @@ impl GitBackend {
         if let Some(parent) = self.dir.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let dir = self.dir.to_string_lossy().to_string();
+        // Git for Windows rejects ordinary drive paths with Rust's verbatim prefix.
+        let dir = self.dir.as_path();
+        #[cfg(windows)]
+        let dir = dunce::simplified(dir);
+        let dir = dir.to_string_lossy();
         git(None, &["clone", "--quiet", "--", &self.url, &dir])?;
         if !self.remote_has_branch()? {
             git(Some(&self.dir), &["checkout", "--quiet", "-B", &self.branch])?;

@@ -77,6 +77,8 @@ pub mod extensions;
 pub mod history;
 // --- C2-work ---
 pub mod work_board;
+#[cfg(test)]
+mod test_git;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

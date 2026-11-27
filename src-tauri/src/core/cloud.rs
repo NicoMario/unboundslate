@@ -579,16 +579,16 @@ mod tests {
         let s = suggest_locations(home);
         let after: Vec<_> = walkdir::WalkDir::new(home).into_iter().filter_map(Result::ok).map(|e| e.path().to_path_buf()).collect();
         assert_eq!(before, after, "suggestions never write");
-        let ids: Vec<_> = s.iter().map(|x| (x.label.as_str(), x.account.as_deref(), x.parent.strip_prefix(home).unwrap().to_string_lossy().to_string())).collect();
+        let ids: Vec<_> = s.iter().map(|x| (x.label.as_str(), x.account.as_deref(), x.parent.strip_prefix(home).unwrap())).collect();
         assert_eq!(
             ids,
             vec![
-                ("Documents", None, "Documents".into()),
-                ("iCloud Drive", None, "Library/Mobile Documents/com~apple~CloudDocs".into()),
-                ("Dropbox", None, "Library/CloudStorage/Dropbox".into()),
-                ("Google Drive", Some("a@example.com"), "Library/CloudStorage/GoogleDrive-a@example.com/Meine Ablage".into()),
-                ("Google Drive", Some("b@example.com"), "Library/CloudStorage/GoogleDrive-b@example.com/My Drive".into()),
-                ("OneDrive", Some("Personal"), "Library/CloudStorage/OneDrive-Personal".into()),
+                ("Documents", None, Path::new("Documents")),
+                ("iCloud Drive", None, Path::new("Library/Mobile Documents/com~apple~CloudDocs")),
+                ("Dropbox", None, Path::new("Library/CloudStorage/Dropbox")),
+                ("Google Drive", Some("a@example.com"), Path::new("Library/CloudStorage/GoogleDrive-a@example.com/Meine Ablage")),
+                ("Google Drive", Some("b@example.com"), Path::new("Library/CloudStorage/GoogleDrive-b@example.com/My Drive")),
+                ("OneDrive", Some("Personal"), Path::new("Library/CloudStorage/OneDrive-Personal")),
             ]
         );
     }

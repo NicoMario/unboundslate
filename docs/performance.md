@@ -19,7 +19,7 @@ The performance audit (commit `5308a9c`, release build) found that the core engi
 
 Measured with `scripts/bench/run_bench.py` (REST API of the release `unboundslate-mcp`, Apple Silicon, 10 cores, 24 GB) on the merged state of all hardening work (data safety, fidelity, editor, conventions, agent tooling), on copies of two real-world vaults (459 + 135 indexed notes, kept private, only numbers are reported) and on synthetic vaults from `scripts/bench/gen_vault.py`. Since the agent-tooling work, `/api/nodes/<id>` and `/api/search` go through the agent tools (compact note context; search with de-duplication, explanations and its own OR fallback); the desktop UI calls the index directly through Tauri commands and is faster still. Other jobs loaded the machine during all runs (load average 3–5), so the numbers carry roughly ±15 % noise. "Before" is the audit's measurement on its vaults (472 real notes, synthetic 25k/50k with the same shape); "—" means the audit has no number.
 
-| Budget (Lastenheft §3, audit gates) | Size | Before | Now | Verdict |
+| Budget (original requirements §3, audit gates) | Size | Before | Now | Verdict |
 | --- | --- | --- | --- | --- |
 | Cold index, 25k notes < 60 s, API responsive meanwhile | 600 real | 17.9 s (472 notes) | 1.3 s + 0.23 s (two vaults) | pass |
 | | 25k | ~160 days (extrapolated) | **37 s**; API p95 during the scan 21 ms | **pass** |

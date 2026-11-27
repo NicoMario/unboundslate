@@ -1,6 +1,6 @@
 # Parity: specification vs. build
 
-This is the binding backlog. Every requirement of the specification ([lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)) is listed with its honest status. A tool counts as *replaceable* only when all of its rows are ✅.
+This is the binding backlog. Every requirement of the original requirements specification (now [VISION.md](../VISION.md) + this file; the requirement IDs below are kept from it) is listed with its honest status. A tool counts as *replaceable* only when all of its rows are ✅.
 
 Legend: ✅ built and tested · ◐ partly built (what is missing is named) · ✗ missing
 
@@ -183,8 +183,8 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 first pass (26 Nov 2026); shapes and connectors not yet restyled |
-| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✗ | Workstream C1-engine |
+| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 ([canvas-stage.md](canvas-stage.md)); shapes, connectors and frames not yet restyled |
+| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✅ | Rendering engine v4: p95 18 ms at 10k and 25k items in the real WebKit window ([performance.md](performance.md#board-rendering)); not yet measured in WebView2 on Windows |
 | Presentation outline with custom order, notes, hidden steps | ✅ | C1-facilitation: `outline` extension, drag to reorder, notes, hide until revealed, eased camera (≤ 540 ms), `03 / 08` progress; agents read `## Outline` |
 | Timer pause, +1/+5 min, end chime, focus sound | ✅ | C1-facilitation: WebAudio chime and focus sound (off by default), no audio files |
 | Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | C1-facilitation: all settings, live counter, results panel, Select top N, Markdown to board/clipboard, `## Voting sessions` for agents. Missing: CSV, voting from participants' own devices |
@@ -203,15 +203,15 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| Card tiles with clear hierarchy, fixed comfortable column width | ✗ | Rows with hairlines, columns shrink to 176 px |
-| Drag & drop with physics, reorder within a column (stored rank) | ✗ | Native HTML5 drag, no order field |
-| Optimistic updates (no full refresh after a drop) | ✗ | |
-| "+ Add card" per column, multi-line paste | ✗ | |
-| Keyboard grammar (j/k, x multi-select, s/a/p/l/d pickers, G-then-X) | ✗ | |
-| Filter bar on the board, saved views as vault files | ◐ | Filters in the Table only, views per machine |
-| Checkbox lines from notes as first-class tasks | ◐ | Extracted from meeting notes only |
+| Card tiles with clear hierarchy, fixed comfortable column width | ✅ | Board v4: 300 px columns (280 compact), full-width board, details on `i` ([work.md](work.md)) |
+| Drag & drop with physics, reorder within a column (stored rank) | ✅ | Pointer drag with lift, slot and FLIP; `rank:` in frontmatter, one line per drop; ranks never rebalanced yet |
+| Optimistic updates (no full refresh after a drop) | ◐ | Board only (0–1 ms); Inspector, Outline and Table update after the next read |
+| "+ Add card" per column, multi-line paste | ✅ | Also `c`/`n`; capture syntax; inherits column and lane |
+| Keyboard grammar (j/k, x multi-select, s/a/p/l/d pickers, G-then-X) | ◐ | All but G-then-X navigation |
+| Filter bar on the board, saved views as vault files | ✅ | `f` or `/`; views in `.unboundslate/views/`; column setup still per machine |
+| Checkbox lines from notes as first-class tasks | ◐ | Shown and ticked on the board (one line changed); other edits of checkbox tasks refused |
 | Triage inbox and AI triage suggestions | ✗ | |
-| Cycles / sprints with rollover and capacity | ✗ | |
+| Cycles / sprints with rollover and capacity | ◐ | Cycles as files, current-cycle filter, rollover as dry run; no capacity, cooldown or burn-up |
 | Query language over frontmatter (JQL-like) | ✗ | |
 | Time-in-status history, insights, project health updates | ✗ | |
 
@@ -220,17 +220,17 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Gap | Status | Notes |
 | --- | --- | --- |
 | Obsidian Bases (`.base`) and Dataview/Tasks blocks run or convert | ✗ | Shown as raw text |
-| Tabs, split view, saved layouts | ✗ | |
-| Daily / periodic notes | ✗ | |
-| Hover preview, outline and outgoing-links panel | ✗ | |
+| Tabs, split view, saved layouts | ◐ | Tabs and split right, remembered per vault; no saved layouts, no split for PDFs |
+| Daily / periodic notes | ◐ | Daily notes with folder, format and template; no weekly/monthly |
+| Hover preview, outline and outgoing-links panel | ✅ | [knowledge.md](knowledge.md) |
 | Search operators and embeddable saved searches | ✗ | |
-| Version history with diff | ✗ | Workstream C3b |
-| Inline comments | ✗ | Workstream C3b |
-| Extension architecture with enforced permissions | ✗ | Workstream C3b (plan + first slice) |
+| Version history with diff | ✅ | Local snapshots plus git commits, word diff, restore, MCP tools |
+| Inline comments | ◐ | Anchored threads, resolve, MCP; no @mentions or suggested edits |
+| Extension architecture with enforced permissions | ◐ | [extensions.md](extensions.md): sandboxed command extensions only |
 | Pen: pressure, lasso, ink to shape/text, replay, iPad | ✗ | |
 | Transcription of recordings, meeting notes | ✗ | |
 | Formulas with lists, `map`/`filter`, `let`; chart/form/dashboard views | ◐ | |
-| Toggle headings, tabs block, web embeds, page icon and cover | ✗ | |
+| Toggle headings, tabs block, web embeds, page icon and cover | ◐ | Toggle headings built; the rest missing |
 | In-app AI chat and approval screen for agent dry runs | ✗ | Agents work through MCP only |
 | Publish to the web, share links, permissions | ✗ | |
 | Mobile capture (share sheet) | ✗ | |
@@ -243,7 +243,7 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 ## Sources
 
-- The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
+- The original requirements specification (German; removed from the tree on 27 November 2026, its content lives on in [VISION.md](../VISION.md), [ROADMAP.md](../ROADMAP.md) and the requirement IDs of this file)
 - The code in this repository as of commit `32d98d3`.
 - No external studies, videos or web pages were used for the specification review. The section "Gaps found in the November 2026 research" is based on the teardowns in [research/](research/), which link every source.
 - The Windows rows (27 Nov 2026) rely on the Microsoft, Tauri and crate documentation listed in [platforms.md](platforms.md#sources).

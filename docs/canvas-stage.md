@@ -1,5 +1,7 @@
 # Canvas stage v4: a warm, calm surface for workshops
 
+> The stage rules (paper colours, ink, dock, stage mode) are summarised for contributors in [DESIGN.md § The board stage](../DESIGN.md#the-board-stage). This file keeps the history of stage v4.
+
 ## Before
 
 The board used the app's own surface (Void with the app dot grid) and drew stickies as dark tinted cards with a 2 px colour rule on top, 15 px text, 208 × 144 px. Eleven tool words and four menus sat in a row above the board, the "What agents read" column took 340 px on wide windows by default, and the board always lived inside the app chrome (top bar, board header, command line). It was functional, but it read like a diagram editor, not like a wall of notes a client wants to stand in front of. The Mural teardown ([research/mural.md](research/mural.md)) names the calm full-screen workshop experience as the main gap.

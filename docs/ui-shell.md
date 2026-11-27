@@ -1,5 +1,7 @@
 # UI shell and design system v3 (Phase 2, steps 1–2)
 
+> The current design system, as a contributor reference, is [DESIGN.md](../DESIGN.md). This file keeps the history of the shell and of design v3 and light mode.
+
 ## Before
 
 Phase 1 shipped a plain React three-pane shell: a sidebar with client list, section list and import buttons, a node list, a reading view and an inspector. It used the v1 tokens (Obsidian `#0F1117`, Cobalt, Inter, JetBrains Mono), rounded bordered cards, pill chips and a light/dark toggle. That was enough to look at the Rust engine, but it was a generic file browser. The approved v3 design direction is a calm, telemetry-like product with one next step per screen, and the v2/v3 reviews explicitly rejected the card-and-sidebar look.

@@ -13,7 +13,7 @@
 [![MCP server built in](https://img.shields.io/badge/AI-MCP%20server%20built--in-38BDF8.svg)](#ai-native-architecture-everything-is-a-node)
 [![Local-first](https://img.shields.io/badge/Architecture-Local--first-10B981.svg)](#ai-native-architecture-everything-is-a-node)
 
-[Why](#why-unboundslate) · [Status](#project-status) · [Features](#features) · [Architecture](#ai-native-architecture-everything-is-a-node) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [Contributing](#contributing) · [Licence](#licence)
+[Why](#why-unboundslate) · [Status](#project-status) · [Features](#features) · [Architecture](#ai-native-architecture-everything-is-a-node) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [How we build](#how-we-build) · [Contributing](#contributing) · [Licence](#licence)
 
 </div>
 
@@ -167,7 +167,16 @@ Next:
 - Signed and notarised builds, a GitHub App instead of personal tokens, an iPad companion.
 - Builds for Windows and Linux (the core is portable; OCR and the Keychain are macOS-only today).
 
-The original product specification (in German) is in [docs/spec/](docs/spec/lastenheft_unboundslate_v2_ai_first.md); [docs/parity.md](docs/parity.md) tracks it.
+The full public roadmap (Now / Next / Later, linked to the parity rows) is in [ROADMAP.md](ROADMAP.md); [docs/parity.md](docs/parity.md) tracks every requirement with an honest status.
+
+## How we build
+
+- [VISION.md](VISION.md): the problem, the product, the principles, the non-goals and how decisions are made.
+- [DESIGN.md](DESIGN.md): the design system for every screen, with a review checklist for UI changes.
+- [AGENTS.md](AGENTS.md): the project map, build and test commands, gates and rules, for AI coding agents and people alike.
+- [ROADMAP.md](ROADMAP.md): what comes now, next and later.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change.
+- [docs/README.md](docs/README.md): a map of all docs.
 
 ## Contributing
 

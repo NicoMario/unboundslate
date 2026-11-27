@@ -184,7 +184,7 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥G), arrange in frames (⌥F), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
 | In-app clustering, summary, board to spec/backlog | ✅ | Arrange ▾ → Cluster by topic (preview, apply, ⌘Z), Summary / Spec / Backlog / Checklist / Markdown notes (dry run, write, one Undo removes notes and sticky links); same over MCP. Summary is extractive (no LLM in the app); `summarize_board` prompt for an external agent |
 | Ghost layer: agent proposals shown in place to accept/reject | ◐ | Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
-| Mermaid paste becomes editable shapes | ✗ | Mermaid export only |
+| Mermaid paste becomes editable shapes | ✅ | The desktop canvas imports editable nodes, groups and connectors from supported Mermaid flowcharts and exports a standalone `.mmd` file. |
 | GIFs, link previews, PDF/PowerPoint import, embeds | ✗ | |
 | Visitor links, cursors, real-time co-editing | ✗ | Foundation planned (CRDT-ready model) |
 

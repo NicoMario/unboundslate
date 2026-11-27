@@ -907,7 +907,21 @@ fn set_display_name(state: State<'_, SlateState>, name: String) -> CmdResult<Str
     Ok(cfg.display_name())
 }
 
-/// Write an export (PNG / SVG / Markdown / JSON) to a path chosen in the save dialog.
+#[tauri::command(async)]
+fn parse_board_mermaid(source: String) -> CmdResult<Canvas> {
+    crate::core::canvas_mermaid::parse_mermaid(&source)
+}
+
+#[tauri::command(async)]
+fn export_board_mermaid(canvas: Canvas) -> CmdResult<String> {
+    let source = crate::core::canvas_mermaid::export_mermaid(&canvas);
+    if source.lines().nth(1).is_none() {
+        return Err(CoreError::Invalid("There are no flowchart items to export.".into()));
+    }
+    Ok(source)
+}
+
+/// Write an export to a path chosen in the save dialog.
 #[tauri::command(async)] // --- performance --- off the main thread
 fn write_export_file(path: String, data: String, base64: bool) -> CmdResult<()> {
     use base64::Engine as _;
@@ -1150,6 +1164,8 @@ pub fn run() {
             set_display_name,
             write_export_file,
             export_board_pdf,
+            parse_board_mermaid,
+            export_board_mermaid,
             // --- pages (Notion/OneNote) ---
             database_row,
             move_note,

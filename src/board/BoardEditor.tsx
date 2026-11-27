@@ -40,6 +40,7 @@ import { CommentComposer, CommentsPanel } from "./Comments";
 import { Minimap } from "./Minimap";
 import { ShortcutHelp } from "./Shortcuts";
 import { exportBoard, type ExportFormat } from "./exporter";
+import { MermaidImportDialog } from "./MermaidImportDialog";
 import { installBench } from "./engine/bench"; // --- engine ---
 import { benchEnabled } from "./engine/appBench"; // --- engine ---
 // --- engine --- rendering engine v4: camera outside React, scene canvas, DOM only for live items
@@ -231,6 +232,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const toggleStage = useStage((s) => s.toggle);
   const [pen, setPen] = useState<{ color: string; width: number; dash: Dash }>({ color: "", width: 2, dash: "solid" });
   const [panel, setPanel] = useState<Panel>(null);
+  const [mermaidImportOpen, setMermaidImportOpen] = useState(false);
   // --- engine --- the gesture in progress lives in a ref; React only hears what changes the cursor
   const gRef = useRef<Gesture | null>(null);
   const [gCursor, setGCursor] = useState<string | null>(null);
@@ -1144,6 +1146,32 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
   };
 
+  const importMermaid = async (source: string) => {
+    const imported = await api.parseBoardMermaid(source);
+    const area = bounds(imported.nodes.map(nodeBox));
+    if (!area) throw new Error("The flowchart has no items to import.");
+    const base = docRef.current;
+    const existing = bounds(base.nodes.map(nodeBox));
+    const dx = existing ? existing.x + existing.width + 96 - area.x : 0;
+    const dy = existing ? existing.y - area.y : 0;
+    const used = taken();
+    const ids = new Map<string, string>();
+    const nodes = imported.nodes.map((node) => {
+      const id = newId(node.type, used);
+      used.add(id);
+      ids.set(node.id, id);
+      return { ...node, id, x: node.x + dx, y: node.y + dy };
+    });
+    const edges = imported.edges.map((edge) => {
+      const id = newId("edge", used);
+      used.add(id);
+      return { ...edge, id, fromNode: ids.get(edge.fromNode)!, toNode: ids.get(edge.toNode)! };
+    });
+    addNodes(nodes, edges, undefined, base);
+    flyTo(fitView({ ...area, x: area.x + dx, y: area.y + dy }, size.w, size.h, 96, 1));
+    notify("Imported Mermaid flowchart");
+  };
+
   // ---- keyboard ---------------------------------------------------------
 
   const frames = useMemo(() => frameOrder(doc.nodes), [doc.nodes]);
@@ -1440,6 +1468,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           <button aria-expanded={panel === "export"} disabled={exporting} onClick={() => setPanel(panel === "export" ? null : "export")} className={`${panel === "export" ? "text-bone" : "hover:text-bone"} disabled:opacity-40`}>
             {exporting ? "Exporting…" : "Export ▾"}
           </button>
+          {inTauri && board.path.endsWith(".canvas.json") && (
+            <button onClick={() => { setPanel(null); setMermaidImportOpen(true); }} className="hover:text-bone">Import Mermaid</button>
+          )}
           {/* --- content --- layout and synthesis */}
           <button aria-expanded={panel === "arrange"} onClick={() => setPanel(panel === "arrange" ? null : "arrange")} title="Tidy, cluster by topic, spec, backlog, summary" className={panel === "arrange" ? "text-bone" : "hover:text-bone"}>
             Arrange ▾
@@ -1456,6 +1487,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         </div>
           {panel === "export" && (
             <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
+          )}
+          {mermaidImportOpen && (
+            <MermaidImportDialog onImport={importMermaid} onClose={() => { setMermaidImportOpen(false); refocus(); }} />
           )}
           {/* --- content --- */}
           {panel === "arrange" && <ArrangeMenu {...actionCtx} onClose={() => setPanel(null)} />}
@@ -1791,6 +1825,7 @@ const EXPORTS: { f: ExportFormat; label: string; note: string }[] = [
   { f: "pdf", label: "PDF", note: "one page per frame" },
   { f: "md", label: "Markdown", note: "what agents read" },
   { f: "json", label: "JSON Canvas", note: "the board file" },
+  { f: "mmd", label: "Mermaid", note: "whole board as flowchart text" },
 ];
 
 function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
@@ -1806,7 +1841,7 @@ function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (
           ))}
         </div>
       )}
-      {EXPORTS.map((x) => (
+      {EXPORTS.filter((x) => x.f !== "mmd" || inTauri).map((x) => (
         <button key={x.f} role="menuitem" onClick={() => onPick(x.f, selection && (x.f === "png" || x.f === "svg" || x.f === "pdf"))} className="flex w-full items-baseline justify-between gap-4 px-4 py-2 text-left hover:bg-graphite">
           <span className="text-bone">{x.label}</span>
           <span className="text-[12px] text-steel">{x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>

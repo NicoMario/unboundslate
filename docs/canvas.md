@@ -42,6 +42,7 @@ Since Phase 1 every `.canvas.json` board (JSON Canvas 1.0 plus stickies, shapes,
 | **Zoom control** | Bottom right: Map, −, zoom (click fits, **0**), +, and **?** for the shortcut overview. **⇧2** zooms to the selection. |
 | **Shortcuts** (?) | A hairline grid of all canvas shortcuts. |
 | **Export ▾** | **PNG** (2×), **SVG**, **PDF** (one page per frame in presenting order, or the selection on one page), **Markdown** (exactly what agents read) and **JSON Canvas** (the board file). PNG, SVG and PDF can cover the whole board or the selection. The desktop app saves through the system save dialog; the browser preview downloads the file. |
+| **Import Mermaid / Export ▾ → Mermaid** | In the desktop app, paste Mermaid or open a text file to add editable nodes, frames and connectors to a writable UnboundSlate board. Export writes the whole current diagram as a standalone `.mmd` file. |
 | **Authors** | New stickies carry your name. It comes from the app settings (`display_name` in `config.json`, outside the vault) and defaults to the full name of the macOS user. Change it in the Comments panel ("As …"). Comments and reactions use the same name. |
 | **Tags** | A selected sticky shows a tag field in the style bar (`#risk #erp`); tags appear on the sticky and reach agents. |
 | **Facilitate ▾** | Present, Vote, Private mode and the Timer moved into one menu; what is running (Voting, Private, the countdown, Reveal N) stays visible in the toolbar. |
@@ -60,6 +61,8 @@ flowchart LR
     svg --> png["PNG (webview canvas)"]
     svg --> pdf["export_board_pdf<br/>svg2pdf → vector PDF"]
 ```
+
+**Mermaid flowchart exchange.** Choose **Import Mermaid**, then paste a flowchart (raw or in a single Mermaid code fence) or choose its file. Import places it beside existing items as one undoable edit and fits the new diagram in view. It supports `flowchart` and `graph`, classic node shapes, nested subgraphs, and labelled connectors. The import limit is 1 MiB or 4,000 nodes and groups. Unsupported statements report their line before the board changes. An exported diagram keeps labels, groups and connector endpoints. Canvas shapes outside the supported set become rectangles. Import computes new positions. Use JSON Canvas to preserve exact geometry and board-specific data. See the [Mermaid flowchart syntax](https://mermaid.js.org/syntax/flowchart.html).
 
 **How export works.** `exportSvg.ts` draws the board from the data (not from the DOM): frames, stickies, text, shapes, tables, icons (lucide, rendered once off-screen), lines, ink, live cards, images (inlined as data URLs), connectors with labels and arrowheads, rotation and reactions. SVG does not wrap text, so lines are broken with the app font's measurements. PNG rasterises that SVG on a canvas with Geist embedded; the SVG file embeds Geist too. The PDF is vector: Rust turns one SVG per frame into pages with [svg2pdf](https://github.com/typst/svg2pdf) (MIT / Apache-2.0), using system fonts. The preview has no Rust side and writes a raster PDF (one JPEG per page) instead.
 

@@ -1,4 +1,4 @@
-// Board export in the webview: PNG, SVG, PDF, Markdown and JSON Canvas.
+// Board export in the webview: PNG, SVG, PDF, Markdown, JSON Canvas and Mermaid.
 // The SVG comes from exportSvg.ts; PNG rasterises it on a canvas; PDF goes
 // to svg2pdf in Rust (vector, one page per frame). The desktop app saves
 // through the system save dialog; the browser preview downloads the file
@@ -13,7 +13,7 @@ import { boardToSvg, framePages, type ExportPalette, type Measure, type SvgOptio
 import { cssColor } from "../lib/theme";
 import { ICONS } from "./icons";
 
-export type ExportFormat = "png" | "svg" | "pdf" | "md" | "json";
+export type ExportFormat = "png" | "svg" | "pdf" | "md" | "json" | "mmd";
 
 let ctx: CanvasRenderingContext2D | null = null;
 /** Text width with the app font (Geist is loaded in the document). */
@@ -198,8 +198,8 @@ async function bytesToBase64(b: Uint8Array): Promise<string> {
   return u.slice(u.indexOf(",") + 1);
 }
 
-const MIME: Record<ExportFormat, string> = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf", md: "text/markdown", json: "application/json" };
-const LABEL: Record<ExportFormat, string> = { png: "PNG image", svg: "SVG image", pdf: "PDF", md: "Markdown", json: "JSON Canvas" };
+const MIME: Record<ExportFormat, string> = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf", md: "text/markdown", json: "application/json", mmd: "text/plain" };
+const LABEL: Record<ExportFormat, string> = { png: "PNG image", svg: "SVG image", pdf: "PDF", md: "Markdown", json: "JSON Canvas", mmd: "Mermaid flowchart" };
 
 /** Save through the dialog (desktop) or download (preview). Returns the place it went, or null when cancelled. */
 async function deliver(name: string, format: ExportFormat, data: Uint8Array | string): Promise<string | null> {
@@ -238,6 +238,10 @@ export async function exportBoard(format: ExportFormat, i: ExportInput): Promise
   const part = i.selection?.size ? " (selection)" : "";
   if (format === "md") return deliver(`${base}.md`, format, i.markdown);
   if (format === "json") return deliver(`${base}.canvas.json`, format, JSON.stringify(i.doc, null, 2) + "\n");
+  if (format === "mmd") {
+    const source = await api.exportBoardMermaid(i.doc);
+    return deliver(`${base}.mmd`, format, source);
+  }
   if (format === "pdf") {
     const o = await options(i.doc, i.vault, i.live, false);
     const pages = i.selection?.size ? [boardToSvg(i.doc, i.selection, o)].filter((s): s is string => !!s) : framePages(i.doc, o);

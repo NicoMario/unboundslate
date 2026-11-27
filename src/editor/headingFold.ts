@@ -8,6 +8,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 export const HEADING_KEY_PREFIX = "§ ";
 
@@ -93,7 +94,7 @@ function chevron(folded: boolean, onToggle: () => void): HTMLElement {
   b.contentEditable = "false";
   b.setAttribute("aria-label", folded ? "Expand section" : "Collapse section");
   b.setAttribute("aria-expanded", String(!folded));
-  b.title = folded ? "Expand (⌘.)" : "Collapse (⌘.)";
+  b.title = folded ? kbd("Expand (⌘.)") : kbd("Collapse (⌘.)");
   b.textContent = folded ? "▸" : "▾";
   b.addEventListener("mousedown", (e) => {
     e.preventDefault();

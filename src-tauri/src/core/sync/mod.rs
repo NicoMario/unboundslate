@@ -589,7 +589,7 @@ impl Vault {
         std::fs::create_dir_all(&dir)?;
         let tmp = crate::core::writelock::temp_path(&dir.join(name)); // --- data safety ---
         std::fs::write(&tmp, text)?;
-        std::fs::rename(tmp, dir.join(name))?;
+        crate::core::platform::replace_file(tmp, dir.join(name))?; // --- windows ---
         Ok(())
     }
 

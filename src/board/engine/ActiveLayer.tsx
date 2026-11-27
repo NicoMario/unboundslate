@@ -14,6 +14,7 @@ import type { Camera } from "./camera";
 import { isRich } from "./paint";
 import type { Renderer } from "./renderer";
 import type { Scene } from "./scene";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** Most DOM items at once (WKWebView stays light; the rest is canvas). */
 export const DOM_BUDGET = 120;
@@ -235,7 +236,7 @@ export const ActiveLayer = memo(function ActiveLayer(p: Props) {
                 <span
                   data-handle="rotate"
                   data-node={single.id}
-                  title="Drag to rotate · ⇧ snaps to 15°"
+                  title={kbd("Drag to rotate · ⇧ snaps to 15°")}
                   className="absolute size-2.5 cursor-grab rounded-full border border-bone bg-void hover:bg-bone"
                   style={{ left: top.x, top: top.y, transform: `translate(-50%, -50%) ${inv}` }}
                 />

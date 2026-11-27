@@ -8,6 +8,7 @@ import { useSlate } from "../lib/store";
 import { TextAction } from "../components/ui";
 import { HybridEditor, type SaveState } from "./HybridEditor";
 import { closeAt, tabs, useTabs } from "./tabs";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** The note title for a tab: the scope's nodes, else the last known title. */
 function useTitle() {
@@ -47,7 +48,7 @@ export function TabRow() {
             <button
               type="button"
               aria-label={`Close ${title(id)}`}
-              title="Close tab (⌘W)"
+              title={kbd("Close tab (⌘W)")}
               onClick={() => closeAt(i)}
               className={`text-[12px] text-dim hover:text-bone ${active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
             >
@@ -105,7 +106,7 @@ export function SplitPane({ id }: { id: string }) {
           <span className="truncate text-steel">{node ? [node.node_type, node.client, node.project].filter(Boolean).join(" · ") : " "}</span>
           <span className="flex shrink-0 items-baseline gap-5">
             {node && doc?.raw !== null && <span className={`font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`}>{SAVE_LABEL[saveState]}</span>}
-            <TextAction muted onClick={() => tabs.setSplit(null)} title="Close the split (⌘\)">
+            <TextAction muted onClick={() => tabs.setSplit(null)} title={kbd("Close the split (⌘\\)")}>
               Close
             </TextAction>
           </span>

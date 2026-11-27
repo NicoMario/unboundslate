@@ -22,6 +22,10 @@
 //!   placeholders, File Provider "dataless" files) and leftover temp files.
 //!
 //! Everything takes its roots as arguments so tests run on synthetic folders.
+//!
+//! --- windows --- the Windows locations (OneDrive, Google Drive letters,
+//! Dropbox `info.json`, iCloud for Windows, UNC shares) are in
+//! core/cloud_windows.rs; the cache folder comes from core/platform.rs.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -55,7 +59,7 @@ impl SyncLocation {
     }
 }
 
-fn location(provider: &str, name: &str, account: Option<String>, root: PathBuf) -> SyncLocation {
+pub(crate) fn location(provider: &str, name: &str, account: Option<String>, root: PathBuf) -> SyncLocation {
     let hint = if provider == "network" {
         "A network volume: other computers may open the same files.".to_string()
     } else {
@@ -92,9 +96,9 @@ fn cloud_storage_entry(folder: &str, root: PathBuf) -> SyncLocation {
 }
 
 /// The home folder used for detection: `$UNBOUNDSLATE_CLOUD_HOME` (tests,
-/// acceptance runs on synthetic folders), else `$HOME`.
+/// acceptance runs on synthetic folders), else `$HOME` (`%USERPROFILE%` on Windows).
 pub fn home() -> Option<PathBuf> {
-    std::env::var_os("UNBOUNDSLATE_CLOUD_HOME").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
+    std::env::var_os("UNBOUNDSLATE_CLOUD_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(super::platform::home_dir) // --- windows ---
 }
 
 /// Where `path` is synced, if anywhere. Works for folders that do not exist
@@ -112,7 +116,7 @@ pub fn detect_with(path: &Path, home: Option<&Path>) -> Option<SyncLocation> {
         }
     }
     if let Some(home) = home {
-        let home_c = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+        let home_c = super::platform::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
         if let Some(loc) = detect_by_path(&canonical, Some(&home_c)) {
             return Some(loc);
         }
@@ -125,7 +129,7 @@ fn canonical_or_nearest(path: &Path) -> PathBuf {
     let mut rest = Vec::new();
     let mut cur = path.to_path_buf();
     loop {
-        if let Ok(c) = cur.canonicalize() {
+        if let Ok(c) = super::platform::canonicalize(&cur) {
             let mut out = c;
             for r in rest.iter().rev() {
                 out.push(r);
@@ -144,8 +148,10 @@ fn canonical_or_nearest(path: &Path) -> PathBuf {
 
 fn detect_by_path(path: &Path, home: Option<&Path>) -> Option<SyncLocation> {
     let comps: Vec<&str> = path.components().filter_map(|c| if let Component::Normal(s) = c { s.to_str() } else { None }).collect();
+    // --- windows --- keep the drive (`C:\`) in front of the components.
+    let anchor: PathBuf = path.components().take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir)).collect();
     let prefix_of = |n: usize| -> PathBuf {
-        let mut p = PathBuf::from("/");
+        let mut p = if anchor.as_os_str().is_empty() { PathBuf::from("/") } else { anchor.clone() };
         for c in &comps[..n] {
             p.push(c);
         }
@@ -172,6 +178,11 @@ fn detect_by_path(path: &Path, home: Option<&Path>) -> Option<SyncLocation> {
                 }
             }
         }
+    }
+    // --- windows ---
+    if super::platform::Os::current() == super::platform::Os::Windows {
+        let home = home.map(|h| h.to_string_lossy().to_string());
+        return super::cloud_windows::detect(&path.to_string_lossy(), home.as_deref(), &super::cloud_windows::system_roots());
     }
     None
 }
@@ -200,27 +211,20 @@ fn network_volume(path: &Path) -> Option<SyncLocation> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn network_volume(_path: &Path) -> Option<SyncLocation> {
-    None
+fn network_volume(path: &Path) -> Option<SyncLocation> {
+    // --- windows --- UNC shares; a mapped drive letter is not recognised (yet).
+    super::cloud_windows::unc_network(&path.to_string_lossy())
 }
 
 // ---------------------------------------------------------------------------
 // Local state directory
 
 /// `$UNBOUNDSLATE_CACHE_DIR`, else `~/Library/Caches/<APP_ID>` on macOS,
-/// `$XDG_CACHE_HOME/<APP_ID>` or `~/.cache/<APP_ID>` elsewhere.
+/// `%LOCALAPPDATA%\<APP_ID>\cache` on Windows, `$XDG_CACHE_HOME/<APP_ID>` or
+/// `~/.cache/<APP_ID>` elsewhere (--- windows --- core/platform.rs).
 pub fn cache_base() -> PathBuf {
-    if let Some(dir) = std::env::var_os("UNBOUNDSLATE_CACHE_DIR") {
-        return PathBuf::from(dir);
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    if cfg!(target_os = "macos") {
-        home.join("Library/Caches").join(APP_ID)
-    } else if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
-        PathBuf::from(xdg).join(APP_ID)
-    } else {
-        home.join(".cache").join(APP_ID)
-    }
+    use super::platform;
+    platform::cache_dir_with(platform::Os::current(), &platform::sys_env)
 }
 
 /// `<base>/vaults/<folder name>-<first 16 hex of sha256(canonical path)>`.
@@ -278,9 +282,10 @@ pub fn migrate_index(meta: &Path, state: &Path) {
 
 /// The note written into `.unboundslate/` of a synced vault.
 pub const SYNC_NOTE: &str = "This folder is synced by a cloud service (iCloud Drive, Google Drive, OneDrive, Dropbox …).\n\
-UnboundSlate keeps its search index and write lock on this Mac only, in\n\
-~/Library/Caches/dev.unboundslate.desktop/vaults/, because a sync client would\n\
-copy a live SQLite database file by file and break it.\n\
+UnboundSlate keeps its search index and write lock on this computer only, in\n\
+its cache folder (macOS: ~/Library/Caches/dev.unboundslate.desktop/vaults/,\n\
+Windows: %LOCALAPPDATA%\\dev.unboundslate.desktop\\cache\\vaults\\), because a\n\
+sync client would copy a live SQLite database file by file and break it.\n\
 \n\
 What stays here and syncs: conventions.json, folds.json, automations.json,\n\
 agent-log.jsonl and trash/. Everything here can be deleted; the index is rebuilt.\n";
@@ -302,9 +307,9 @@ pub struct LocationSuggestion {
 }
 
 /// Names of the "my files" folder inside a Google Drive mount (localised).
-const GOOGLE_MY_DRIVE: &[&str] = &["My Drive", "Meine Ablage", "Mon Drive", "Mi unidad", "Il mio Drive", "Mijn Drive", "Meu Drive", "Mój dysk", "Min disk", "Mitt Drive", "Oma Drive", "マイドライブ", "내 드라이브", "我的雲端硬碟", "我的云端硬盘"];
+pub(crate) const GOOGLE_MY_DRIVE: &[&str] = &["My Drive", "Meine Ablage", "Mon Drive", "Mi unidad", "Il mio Drive", "Mijn Drive", "Meu Drive", "Mój dysk", "Min disk", "Mitt Drive", "Oma Drive", "マイドライブ", "내 드라이브", "我的雲端硬碟", "我的云端硬盘"];
 /// Folders next to it that are not the user's own drive.
-const GOOGLE_OTHER: &[&str] = &["Shared drives", "Geteilte Ablagen", "Other computers", "Andere Computer", "Drive partagés", "Unidades compartidas", ".shortcut-targets-by-id", "Icon\r"];
+pub(crate) const GOOGLE_OTHER: &[&str] = &["Shared drives", "Geteilte Ablagen", "Other computers", "Andere Computer", "Drive partagés", "Unidades compartidas", ".shortcut-targets-by-id", "Icon\r"];
 
 fn dir_names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -314,17 +319,27 @@ fn dir_names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Where a new vault can go on this Mac: `~/Documents` first, then every
-/// cloud folder found. Reads directory names only.
+/// Where a new vault can go on this computer: `~/Documents` first, then
+/// every cloud folder found. Reads directory names only.
 pub fn suggest_locations(home: &Path) -> Vec<LocationSuggestion> {
+    suggest_locations_for(super::platform::Os::current(), home)
+}
+
+/// [`suggest_locations`] with the rules of `os` (--- windows ---).
+pub fn suggest_locations_for(os: super::platform::Os, home: &Path) -> Vec<LocationSuggestion> {
+    let windows = os == super::platform::Os::Windows;
     let mut out = vec![LocationSuggestion {
         id: "documents".into(),
         parent: home.join("Documents"),
         label: "Documents".into(),
         account: None,
-        hint: "On this Mac only. Back it up with Time Machine, or sync it later.".into(),
+        hint: if windows { "On this PC only. Back it up with File History, or sync it later." } else { "On this Mac only. Back it up with Time Machine, or sync it later." }.into(),
         provider: None,
     }];
+    if windows {
+        out.extend(super::cloud_windows::suggest(home, &super::cloud_windows::system_roots(), &super::cloud_windows::drive_letters()));
+        return out;
+    }
     let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
     if icloud.is_dir() {
         out.push(LocationSuggestion { id: "icloud".into(), parent: icloud.clone(), label: "iCloud Drive".into(), account: None, hint: "Synced by iCloud Drive to your other Apple devices.".into(), provider: Some("icloud".into()) });
@@ -366,7 +381,13 @@ pub fn is_dataless(meta: &std::fs::Metadata) -> bool {
         const SF_DATALESS: u32 = 0x4000_0000;
         meta.st_flags() & SF_DATALESS != 0
     }
-    #[cfg(not(target_os = "macos"))]
+    // --- windows --- OneDrive Files On-Demand and other cloud placeholders.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        super::cloud_windows::is_online_only(meta.file_attributes())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = meta;
         false
@@ -509,6 +530,10 @@ pub fn device_names() -> Vec<String> {
     if let Ok(h) = std::env::var("HOSTNAME") {
         out.push(h.trim_end_matches(".local").to_string());
     }
+    // --- windows --- OneDrive appends the PC name (`Plan-DESKTOP-1A2B3C.md`).
+    if let Ok(h) = std::env::var("COMPUTERNAME") {
+        out.push(h);
+    }
     out.sort();
     out.dedup();
     out
@@ -553,8 +578,8 @@ mod tests {
     fn state_dir_is_local_cache_for_synced_folders_and_stable() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("cache");
-        let synced = mkdir(&dir.path().join("Library/CloudStorage/GoogleDrive-x/My Drive/Vault")).canonicalize().unwrap();
-        let local = mkdir(&dir.path().join("Documents/Vault")).canonicalize().unwrap();
+        let synced = crate::core::platform::canonicalize(&mkdir(&dir.path().join("Library/CloudStorage/GoogleDrive-x/My Drive/Vault"))).unwrap();
+        let local = crate::core::platform::canonicalize(&mkdir(&dir.path().join("Documents/Vault"))).unwrap();
         let s1 = state_dir(&synced, &cache);
         assert!(s1.starts_with(cache.join("vaults")), "{}", s1.display());
         assert_eq!(s1, state_dir(&synced, &cache), "stable");
@@ -576,7 +601,7 @@ mod tests {
         mkdir(&home.join("Library/CloudStorage/OneDrive-Personal"));
         mkdir(&home.join("Library/CloudStorage/Dropbox"));
         let before: Vec<_> = walkdir::WalkDir::new(home).into_iter().filter_map(Result::ok).map(|e| e.path().to_path_buf()).collect();
-        let s = suggest_locations(home);
+        let s = suggest_locations_for(crate::core::platform::Os::MacOs, home);
         let after: Vec<_> = walkdir::WalkDir::new(home).into_iter().filter_map(Result::ok).map(|e| e.path().to_path_buf()).collect();
         assert_eq!(before, after, "suggestions never write");
         let ids: Vec<_> = s.iter().map(|x| (x.label.as_str(), x.account.as_deref(), x.parent.strip_prefix(home).unwrap().to_string_lossy().to_string())).collect();
@@ -608,7 +633,7 @@ mod tests {
     #[test]
     fn health_lists_conflicts_placeholders_and_temp_files() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = crate::core::platform::canonicalize(dir.path()).unwrap(); // --- windows ---
         let w = |rel: &str| {
             let p = root.join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();

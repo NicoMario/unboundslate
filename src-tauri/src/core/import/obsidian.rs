@@ -34,7 +34,7 @@ pub fn import(source: &Path, vault: &Vault, dest_folder: &str) -> CoreResult<Imp
     if !source.is_dir() {
         return Err(CoreError::NotFound(format!("Obsidian vault {}", source.display())));
     }
-    let source = source.canonicalize()?;
+    let source = crate::core::platform::canonicalize(source)?; // --- windows ---
     if vault.root().starts_with(&source) || source.starts_with(vault.root()) {
         return Err(CoreError::Invalid("source and target vault must not contain each other".into()));
     }

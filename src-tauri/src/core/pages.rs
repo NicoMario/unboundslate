@@ -289,7 +289,7 @@ impl Vault {
         }
         let tmp = super::writelock::temp_path(&path); // --- data safety ---
         std::fs::write(&tmp, serde_json::to_string_pretty(&all)?)?;
-        std::fs::rename(&tmp, &path)?;
+        super::platform::replace_file(&tmp, &path)?; // --- windows ---
         Ok(())
     }
 }

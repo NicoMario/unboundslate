@@ -10,6 +10,7 @@ import { Board } from "../work/Board";
 import { Table } from "../work/Table";
 import { Inspector } from "../work/Inspector";
 import { NO_CLIENT } from "../work/model";
+import { captureShortcut } from "../lib/platform"; // --- windows --- Ctrl+Alt+Space on Windows
 
 const Gantt = lazy(() => import("../work/Gantt").then((m) => ({ default: m.Gantt })));
 const Matrix = lazy(() => import("../work/Matrix").then((m) => ({ default: m.Matrix })));
@@ -226,5 +227,5 @@ function WorkEmpty() {
         a task in the line below.
       </Empty>
     );
-  return <Empty>No work here yet{scope ? ` for ${scope}` : ""}. Type “+ ” and a task in the line below, or press ⌥Space anywhere.</Empty>;
+  return <Empty>No work here yet{scope ? ` for ${scope}` : ""}. Type “+ ” and a task in the line below, or press {captureShortcut} anywhere.</Empty>;
 }

@@ -1,5 +1,6 @@
 // Typed bridge to the Rust core (Tauri commands + events).
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { joinVaultFile } from "./platform"; // --- windows ---
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Conventions, ConventionsProposal, ConventionsState } from "./conventions"; // --- conventions/ux ---
 
@@ -710,7 +711,7 @@ export const api = {
 export function assetUrl(vaultPath: string, relPath: string): string {
   const override = (globalThis as { __US_ASSET_URL__?: (p: string) => string }).__US_ASSET_URL__;
   if (override) return override(relPath);
-  return convertFileSrc(`${vaultPath.replace(/\/+$/, "")}/${relPath}`);
+  return convertFileSrc(joinVaultFile(vaultPath, relPath)); // --- windows --- `C:\Vault\assets\x.png` there
 }
 
 export function onVaultEvent(handler: (event: VaultEvent) => void): Promise<UnlistenFn> {

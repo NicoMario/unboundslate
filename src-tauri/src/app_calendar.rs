@@ -212,7 +212,7 @@ pub async fn calendar_connect(app: AppHandle) -> CmdResult<CalendarStatus> {
         let client_id = cfg.client_id.clone().ok_or_else(|| CoreError::Invalid("add your OAuth client ID first (Calendar → Settings)".into()))?;
         let secret = secret_of(SECRET_ACCOUNT);
         let tokens = google::authorize(&client_id, secret.as_deref(), None, Duration::from_secs(300), |url| {
-            std::process::Command::new("open").arg(url).status().map(|_| ())
+            crate::core::platform::open_url(url) // --- windows ---
         })?;
         let refresh = tokens.refresh_token.clone().ok_or_else(|| {
             CoreError::Invalid("Google did not return a refresh token. Remove UnboundSlate at myaccount.google.com/permissions and connect again.".into())

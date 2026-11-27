@@ -9,6 +9,7 @@ import { api, conventionsApi, errorMessage, type NodeSummary } from "../lib/api"
 import { fold } from "../lib/fuzzy";
 import { useSlate } from "../lib/store";
 import { titleOf } from "./QuickSwitcher";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 interface Folder {
   name: string;
@@ -219,7 +220,7 @@ export function PageTree({ docs }: { docs: NodeSummary[] }) {
       if (r.kind === "folder") toggle(r.folder.path);
       else if (r.kind === "page") void openDoc(r.node.id);
     } else if (e.key === "F2" && r?.kind === "page") setNaming({ mode: "rename", node: r.node });
-    else if ((e.key === "Backspace" || e.key === "Delete") && (e.metaKey || e.key === "Delete") && r?.kind === "page") void trash(r.node);
+    else if ((e.key === "Backspace" || e.key === "Delete") && (e.metaKey || e.ctrlKey || e.key === "Delete") && r?.kind === "page") void trash(r.node);
     else return;
     e.preventDefault();
   };
@@ -361,7 +362,7 @@ export function PageTree({ docs }: { docs: NodeSummary[] }) {
                     ["Open", () => (setMenu(null), void openDoc((menu.row as { node: NodeSummary }).node.id))],
                     ["New page next to it", () => startNew("page", folderOf((menu.row as { node: NodeSummary }).node.path))],
                     ...((menu.row as { node: NodeSummary }).node.kind === "markdown" ? [["Rename  F2", () => (setMenu(null), setNaming({ mode: "rename", node: (menu.row as { node: NodeSummary }).node }))]] : []),
-                    ["Move to trash  ⌘⌫", () => void trash((menu.row as { node: NodeSummary }).node)],
+                    [kbd("Move to trash  ⌘⌫"), () => void trash((menu.row as { node: NodeSummary }).node)],
                   ]
                 : []
             ).map(([label, run]) => (

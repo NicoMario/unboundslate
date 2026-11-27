@@ -127,7 +127,7 @@ mod tests {
         let root = create_vault(dir.path(), "Local").unwrap();
         let vault = super::super::Vault::open_in(&root, &dir.path().join("cache")).unwrap();
         assert!(vault.sync_location().is_none());
-        assert_eq!(vault.state_dir(), root.canonicalize().unwrap().join(".unboundslate"));
+        assert_eq!(vault.state_dir(), crate::core::platform::canonicalize(&root).unwrap().join(".unboundslate"));
         assert!(vault.state_dir().join("index.sqlite").is_file());
         assert!(!dir.path().join("cache").exists());
     }

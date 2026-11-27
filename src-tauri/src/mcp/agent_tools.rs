@@ -1857,6 +1857,7 @@ pub fn schema(vault: &Vault, full: bool) -> Result<Value, ToolError> {
         "vault": {"node_types_in_use": types, "top_folders": top.into_iter().take(25).map(|(f, n)| json!({"folder": f, "files": n})).collect::<Vec<_>>(), "conventions": conventions},
         "agent_rules_notes": rules,
         "files": v.get("files"),
+        "platform": v.get("platform"), // --- windows ---
         "writing": v.get("writing"),
         "reading": {
             "list": "list_nodes (folder/type/status/client/date, no query)",

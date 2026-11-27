@@ -38,14 +38,20 @@ impl Output {
     }
 }
 
-/// The `git` binary: Apple's (Xcode command line tools) or Homebrew's.
+/// The `git` binary: Apple's (Xcode command line tools) or Homebrew's; on
+/// Windows Git for Windows (`git.exe` on the PATH or its default folders).
 pub fn git_binary() -> PathBuf {
     if let Ok(p) = std::env::var("UNBOUNDSLATE_GIT") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
     }
-    for p in ["/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"] {
+    // --- windows ---
+    #[cfg(windows)]
+    let candidates = [r"C:\Program Files\Git\cmd\git.exe", r"C:\Program Files (x86)\Git\cmd\git.exe"];
+    #[cfg(not(windows))]
+    let candidates = ["/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"];
+    for p in candidates {
         if Path::new(p).exists() {
             return PathBuf::from(p);
         }
@@ -89,6 +95,7 @@ impl Git {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(git_binary());
+        crate::core::platform::background(&mut cmd); // --- windows --- no console window per call
         cmd.arg("-C").arg(&self.dir);
         // No pager, no colours, stable messages, no fsmonitor daemons.
         for c in ["core.pager=cat", "color.ui=false", "core.quotepath=false", "advice.detachedHead=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30"] {

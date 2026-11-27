@@ -6,6 +6,11 @@
 //! Vision framework (`VNRecognizeTextRequest`, accurate level, German and
 //! English, language correction), which runs on the device. Screenshots and
 //! other images in the vault are read the same way so their text is indexed.
+//!
+//! --- windows --- Windows (and Linux) have no recognizer yet: `system()` is
+//! `None`, nothing is recognized, nothing fails, and `get_schema` / Settings
+//! say so (`platform.ocr.available = false`, core/platform.rs). Windows.Media.Ocr
+//! is the planned engine (docs/platforms.md).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -301,6 +306,7 @@ mod tests {
     }
 
     /// Block capitals drawn as strokes, like a pen would.
+    #[cfg(target_os = "macos")] // --- windows --- only the Vision tests draw letters
     fn letters(word: &str, x0: f32, y0: f32, size: f32) -> Vec<String> {
         let mut out = Vec::new();
         let mut x = x0;

@@ -200,7 +200,7 @@ pub fn atomic_write(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, abs)
+        super::platform::replace_file(&tmp, abs) // --- windows --- retried while another program holds the target
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);

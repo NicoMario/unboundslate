@@ -7,8 +7,10 @@ import { spawn, execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+// --- windows --- fileURLToPath: `C:\...`, not `/C:/...`
+const root = fileURLToPath(new URL("..", import.meta.url));
 const port = 4399;
 // Optional: --vault <path> uses an existing vault (no demo files are written)
 // and --out <file> writes the fixtures elsewhere; for previews with real data:
@@ -25,7 +27,7 @@ const base = `http://127.0.0.1:${port}`;
 
 execFileSync("cargo", ["build", "--quiet", "--manifest-path", join(root, "src-tauri/Cargo.toml"), "--bin", "unboundslate-mcp"], { stdio: "inherit" });
 // --- conventions/ux --- honour CARGO_TARGET_DIR (shared build folders)
-const bin = join(process.env.CARGO_TARGET_DIR ?? join(root, "src-tauri/target"), "debug/unboundslate-mcp");
+const bin = join(process.env.CARGO_TARGET_DIR ?? join(root, "src-tauri/target"), "debug/unboundslate-mcp" + (process.platform === "win32" ? ".exe" : "")); // --- windows ---
 // The proposal the app shows on first open, and the confirmed conventions if any.
 let conventionsProposal = null;
 try {

@@ -12,6 +12,7 @@ import { Table, TableCell, TableHeader, TableRow, renderTableToMarkdown } from "
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** Schema part: table nodes with Markdown parse/render (no column resizing; widths are not Markdown). */
 export function tableExtensions(): AnyExtension[] {
@@ -262,8 +263,8 @@ export const TableKeys = Extension.create({
 type Action = { label: string; title: string; run: (e: Editor) => boolean };
 
 const ACTIONS: Action[] = [
-  { label: "+ Row", title: "Add a row below (⌘⌥↓)", run: (e) => e.chain().focus().addRowAfter().run() },
-  { label: "+ Column", title: "Add a column to the right (⌘⌥→)", run: (e) => e.chain().focus().addColumnAfter().run() },
+  { label: "+ Row", title: kbd("Add a row below (⌘⌥↓)"), run: (e) => e.chain().focus().addRowAfter().run() },
+  { label: "+ Column", title: kbd("Add a column to the right (⌘⌥→)"), run: (e) => e.chain().focus().addColumnAfter().run() },
   { label: "− Row", title: "Delete this row", run: (e) => e.chain().focus().deleteRow().run() },
   { label: "− Column", title: "Delete this column", run: (e) => e.chain().focus().deleteColumn().run() },
   { label: "Left", title: "Align the column left", run: (e) => setColumnAlign(e, "left") },

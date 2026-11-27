@@ -14,6 +14,7 @@ import type { View } from "../model";
 import { runLayout, type LayoutAction } from "../layout";
 import { boardAi, type ClusterPlan, type NotesKind, type NotesResult } from "./api";
 import { TRAIL_MS } from "./live";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** A cluster plan applied to the board: frames behind, stickies moved. */
 export function applyClusterPlan(doc: CanvasDoc, plan: ClusterPlan): CanvasDoc {
@@ -91,11 +92,11 @@ export function layout(c: Ctx, action: LayoutAction): boolean {
 }
 
 const LAYOUTS: { id: LayoutAction; label: string; key: string; needs: "selection" | "any" }[] = [
-  { id: "tidy", label: "Tidy up", key: "⌥G", needs: "selection" },
-  { id: "cluster", label: "Arrange in frames", key: "⌥F", needs: "any" },
-  { id: "tree", label: "Mind map layout", key: "⌥M", needs: "any" },
-  { id: "stack", label: "Stack", key: "⌥S", needs: "selection" },
-  { id: "spread", label: "Spread", key: "⌥D", needs: "selection" },
+  { id: "tidy", label: "Tidy up", key: kbd("⌥G"), needs: "selection" },
+  { id: "cluster", label: "Arrange in frames", key: kbd("⌥F"), needs: "any" },
+  { id: "tree", label: "Mind map layout", key: kbd("⌥M"), needs: "any" },
+  { id: "stack", label: "Stack", key: kbd("⌥S"), needs: "selection" },
+  { id: "spread", label: "Spread", key: kbd("⌥D"), needs: "selection" },
 ];
 
 /** The Arrange ▾ menu (opened from the board's top bar). */
@@ -123,7 +124,7 @@ export function ArrangeMenu(c: Ctx & { onClose: () => void }) {
       <span className="block px-4 pt-2 pb-1 text-[12px] text-dim">Layout · {selected ? `${selected} selected` : "whole board"}</span>
       {LAYOUTS.map((l) => item(l.label, l.key, () => layout(c, l.id), l.needs === "selection" && selected < 2))}
       <span className="mt-1 block border-t border-line px-4 pt-3 pb-1 text-[12px] text-dim">Synthesize · {scope} · on this Mac</span>
-      {item("Cluster by topic", "⌥K", () => void startCluster(c), stickies < 2)}
+      {item("Cluster by topic", kbd("⌥K"), () => void startCluster(c), stickies < 2)}
       {(["summary", "spec", "backlog", "checklist", "markdown"] as NotesKind[]).map((k) => item(NOTE_LABEL[k], k === "backlog" || k === "checklist" ? (selected ? "selection" : "all") : "", () => void startNotes(c, k), (k === "backlog" || k === "checklist") && !stickies))}
     </div>
   );
@@ -168,7 +169,7 @@ export function ActionPreview(c: Ctx & { view: View; onShow: (nodes: CanvasNode[
       if (preview.kind === "cluster") {
         c.commit(applyClusterPlan(c.doc, preview.plan));
         c.onShow(preview.plan.frames);
-        useSlate.getState().notify(`Clustered into ${preview.plan.groups.length} frames. ⌘Z takes it back.`);
+        useSlate.getState().notify(kbd(`Clustered into ${preview.plan.groups.length} frames. ⌘Z takes it back.`));
         close();
       } else if (preview.kind === "notes") {
         await c.flush();

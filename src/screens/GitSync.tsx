@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, inTauri } from "../lib/api";
 import { useSlate } from "../lib/store";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 import { Dot, PrimaryButton, SecondaryButton, TextAction } from "../components/ui";
 import {
   clock,
@@ -472,7 +473,7 @@ function Status({ st, conn, reload }: { st: GitSyncStatus; conn: GitConnection; 
         </span>
         {st.waiting_paths.length > 0 && <span className="truncate font-mono text-[12px] text-steel">{st.waiting_paths.slice(0, 4).join("  ")}</span>}
         <span className="text-[12px] text-steel">
-          {st.idle_minutes} min after you stop editing, every {st.interval_minutes} min, when you quit, and on Sync now (⌘K “sync now”).
+          {st.idle_minutes} min after you stop editing, every {st.interval_minutes} min, when you quit, and on Sync now ({kbd("⌘K")} “sync now”).
         </span>
       </Row>
       {(r || st.last_error) && (

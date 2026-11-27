@@ -6,6 +6,7 @@ import { api, type NodeSummary } from "../lib/api";
 import { cleanTitle } from "../lib/format";
 import { disambiguate, rank } from "../lib/fuzzy";
 import { useSlate } from "../lib/store";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** The title shown for a page (`display_title` when the index provides one). */
 export function titleOf(n: NodeSummary): string {
@@ -122,7 +123,7 @@ export function QuickSwitcher() {
         <div className="flex gap-6 border-t border-line px-6 py-3 text-[13px] text-steel">
           <span>↑↓ choose</span>
           <span>⏎ open</span>
-          <span>⌘[ back · ⌘] forward</span>
+          <span>{kbd("⌘[ back · ⌘] forward")}</span>
           <span className="flex-1" />
           <span>esc</span>
         </div>

@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type Capture, type NodeSummary } from "../lib/api";
 import { shortDate } from "../lib/format";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const HINTS = ["Draft offer for Acme fri 2h p1 #sales", "Call Dana tomorrow 10:00 30m", "Review SOW next week @Globex !"];
 
@@ -129,7 +130,7 @@ export function CaptureApp() {
           spellCheck={false}
           className="focus-line flex-1 bg-transparent text-[20px] font-light tracking-[-0.01em] text-bone outline-none placeholder:text-steel"
         />
-        <span className="font-mono text-[12px] text-steel">⌥Space</span>
+        <span className="font-mono text-[12px] text-steel">{kbd("⌥Space")}</span>
       </label>
 
       <div className="flex flex-1 flex-col justify-between px-7 py-4">
@@ -159,7 +160,7 @@ export function CaptureApp() {
         {error && <span className="text-[13px] text-amber">{error}</span>}
         <div className="flex items-center justify-between font-mono text-[12px] text-dim">
           <span className="truncate">{done ? "" : cap?.path ?? ""}</span>
-          <span className="shrink-0">{done ? "⌘Z undo · esc close" : "⏎ capture · esc close"}</span>
+          <span className="shrink-0">{done ? kbd("⌘Z undo · esc close") : "⏎ capture · esc close"}</span>
         </div>
       </div>
     </div>

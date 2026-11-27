@@ -138,9 +138,12 @@ export function closeAt(i?: number) {
  */
 export async function onCloseTabMenu(): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
-  return listen("close-tab", () => {
-    const s = useSlate.getState();
-    if (s.screen === "knowledge" && state.tabs.length > 1) return closeAt();
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().close());
-  });
+  return listen("close-tab", () => closeTabOrWindow());
+}
+
+/** --- windows --- Ctrl+W there has no app menu in front of it: App.tsx calls this. */
+export function closeTabOrWindow(): void {
+  const s = useSlate.getState();
+  if (s.screen === "knowledge" && state.tabs.length > 1) return closeAt();
+  void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().close());
 }

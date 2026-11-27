@@ -8,6 +8,7 @@ import { TextAction } from "../components/ui";
 import { authorLabel, commentsApi, type Located, type Thread } from "../history/api";
 import { useComments } from "./store";
 import { commentOnSelection, revealThread } from "./editorComments";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 function when(at: string): string {
   const d = new Date(at);
@@ -54,7 +55,7 @@ function Composer({ placeholder, onSubmit, onCancel, autoFocus, label }: { place
       />
       <span className="flex items-baseline gap-4 text-[13px]">
         <TextAction onClick={() => void submit()} disabled={!text.trim() || busy}>
-          {label} <span className="font-mono text-[11px] text-dim">⌘⏎</span>
+          {label} <span className="font-mono text-[11px] text-dim">{kbd("⌘⏎")}</span>
         </TextAction>
         {onCancel && (
           <TextAction muted onClick={onCancel}>
@@ -195,10 +196,10 @@ export function CommentsPanel({ noteId }: { noteId: string }) {
           muted
           className="self-start border-t border-line py-3 text-left text-[13px] w-full"
           onClick={() => {
-            if (!commentOnSelection()) notify("Select text in the page first, then ⌘⌥M or Comment.");
+            if (!commentOnSelection()) notify(kbd("Select text in the page first, then ⌘⌥M or Comment."));
           }}
         >
-          Comment on the selection <span className="font-mono text-[11px] text-dim">⌘⌥M</span>
+          Comment on the selection <span className="font-mono text-[11px] text-dim">{kbd("⌘⌥M")}</span>
         </TextAction>
       )}
       <div className="flex flex-col">

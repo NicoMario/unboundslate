@@ -166,7 +166,7 @@ pub fn save_daily_config(vault: &Vault, config: &DailyConfig) -> CoreResult<Dail
     let stored = serde_json::json!({ "folder": c.folder, "format": c.format, "template": c.template });
     let tmp = super::writelock::temp_path(&path);
     std::fs::write(&tmp, serde_json::to_string_pretty(&stored)?)?;
-    std::fs::rename(&tmp, &path)?;
+    super::platform::replace_file(&tmp, &path)?; // --- windows ---
     Ok(DailyConfig { source: "app".into(), ..c })
 }
 

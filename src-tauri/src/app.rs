@@ -59,6 +59,9 @@ mod work_board;
 // --- content --- templates, layout and AI board actions
 #[path = "app_board_ai.rs"]
 mod board_ai;
+// --- windows --- platform capabilities for the UI
+#[path = "app_platform.rs"]
+mod platform_cmd;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -173,7 +176,7 @@ fn get_app_info(state: State<'_, SlateState>) -> CmdResult<AppInfo> {
         version: env!("CARGO_PKG_VERSION").into(),
         vault_path: vault.root().display().to_string(),
         vault_name: vault.root().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-        is_demo: vault.root() == config::default_demo_vault().canonicalize().unwrap_or_default(),
+        is_demo: vault.root() == crate::core::platform::canonicalize(&config::default_demo_vault()).unwrap_or_default(), // --- windows ---
         stats: vault.index.stats()?,
         mcp: state.mcp_status.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         api_token: cfg.api_token.clone(),
@@ -865,10 +868,14 @@ fn toggle_capture(app: &AppHandle) {
 }
 
 /// ⌥Space opens quick capture from anywhere on the system.
+/// --- windows --- Ctrl+Alt+Space there: Windows keeps Alt+Space for the window menu.
 #[cfg(desktop)]
 fn register_capture_shortcut(app: &AppHandle) -> tauri::Result<()> {
     use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+    #[cfg(target_os = "macos")]
     let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::Space);
+    #[cfg(not(target_os = "macos"))]
+    let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
     app.plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, s, event| {
@@ -880,7 +887,7 @@ fn register_capture_shortcut(app: &AppHandle) -> tauri::Result<()> {
     )?;
     // Another app may own the shortcut; capture then stays reachable via ⌘K.
     if let Err(e) = app.global_shortcut().register(shortcut) {
-        tracing::warn!("could not register ⌥Space: {e}");
+        tracing::warn!("could not register {}: {e}", crate::core::platform::capture_shortcut_label(crate::core::platform::Os::current()));
     }
     Ok(())
 }
@@ -1029,12 +1036,12 @@ pub fn run() {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("UNBOUNDSLATE_LOG").unwrap_or_else(|_| "info".into()))
         .try_init();
 
-    tauri::Builder::default()
+    // --- windows --- the app menu is set on macOS only (see app_editor.rs)
+    editor::with_app_menu(tauri::Builder::default())
         // --- history --- sandboxed extension frames
         .register_uri_scheme_protocol("usext", |_ctx, request| history::extension_protocol(request))
         .plugin(tauri_plugin_dialog::init())
         // --- editor --- ⌘W closes the note tab (app_editor.rs)
-        .menu(editor::app_menu)
         .on_menu_event(editor::on_menu_event)
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
@@ -1200,6 +1207,7 @@ pub fn run() {
             conventions::set_checkbox,
             conventions::rename_note,
             // --- onboarding ---
+            platform_cmd::platform_info, // --- windows ---
             onboarding::onboarding_locations,
             onboarding::inspect_folder,
             onboarding::detect_location,

@@ -7,6 +7,7 @@ import type { CanvasEdge, CanvasNode, Dash, EdgeStyle, NodeStyle } from "../lib/
 import { PRESETS } from "./model";
 import { SHAPES } from "./shapes";
 import { groupOf, REACTIONS, rotationOf, type Align } from "./mural";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 interface Props {
   nodes: CanvasNode[];
@@ -334,12 +335,12 @@ export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete, me =
             </Btn>
           )}
           {onGroup && nodes.length >= 2 && !(groupOf(first) && nodes.every((n) => groupOf(n) === groupOf(first))) && (
-            <Btn label="Group (⌘G)" onClick={() => onGroup(true)}>
+            <Btn label={kbd("Group (⌘G)")} onClick={() => onGroup(true)}>
               Group
             </Btn>
           )}
           {onGroup && nodes.some((n) => groupOf(n)) && (
-            <Btn label="Ungroup (⇧⌘G)" onClick={() => onGroup(false)}>
+            <Btn label={kbd("Ungroup (⇧⌘G)")} onClick={() => onGroup(false)}>
               Ungroup
             </Btn>
           )}
@@ -353,10 +354,10 @@ export function StyleBar({ nodes, edge, onNodes, onEdge, onOrder, onDelete, me =
         </Group>
       )}
       <Group label="Arrange">
-        <Btn label="Bring to front (⌘])" onClick={() => onOrder("front")}>
+        <Btn label={kbd("Bring to front (⌘])")} onClick={() => onOrder("front")}>
           Front
         </Btn>
-        <Btn label="Send to back (⌘[)" onClick={() => onOrder("back")}>
+        <Btn label={kbd("Send to back (⌘[)")} onClick={() => onOrder("back")}>
           Back
         </Btn>
         <Btn label={first.locked ? "Unlock" : "Lock position"} on={!!first.locked} onClick={() => onNodes((n) => ({ ...n, locked: !first.locked || undefined }))}>

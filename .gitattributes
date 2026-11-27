@@ -1,0 +1,4 @@
+# Check out every file byte for byte on every platform. Git for Windows
+# defaults to core.autocrlf=true, which would turn LF into CRLF in fixtures
+# and byte-exact tests (and the two CRLF .ics fixtures must stay CRLF).
+* -text

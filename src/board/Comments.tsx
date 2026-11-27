@@ -3,6 +3,7 @@
 // dropped, and the pins with their message count.
 import { useEffect, useRef, useState } from "react";
 import type { CommentThread } from "./mural";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const when = (at: string) => {
   const d = new Date(at);
@@ -167,7 +168,7 @@ export function CommentComposer({ x, y, label, onSend, onCancel }: { x: number; 
       <span className="truncate text-[12px] text-steel">{label}</span>
       <CommentField placeholder="Comment" autoFocus onSend={onSend} onCancel={onCancel} />
       <span className="flex justify-between text-[11px] text-dim">
-        <span>⏎ to post · ⇧⏎ new line</span>
+        <span>{kbd("⏎ to post · ⇧⏎ new line")}</span>
         <button onClick={onCancel} className="text-steel hover:text-bone">
           Cancel
         </button>

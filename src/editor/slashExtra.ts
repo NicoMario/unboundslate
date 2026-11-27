@@ -8,6 +8,7 @@ import type { MenuItem } from "./SuggestionMenu";
 import { CALLOUT_TYPES } from "./callouts";
 import { attachFiles, pasteTarget } from "./attachments";
 import { HIGHLIGHT_COLORS } from "./highlight";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** Search words for the built-in items (by id). */
 export const SLASH_KEYWORDS: Record<string, string> = {
@@ -83,7 +84,7 @@ export function moreSlashItems(): MenuItem[] {
   items.push({
     id: "highlight",
     label: "Highlight",
-    hint: "==text== ⌘⇧H",
+    hint: kbd("==text== ⌘⇧H"),
     group: "Text",
     run: (e, r) => e.chain().focus().deleteRange(r).toggleHighlight().run(),
   });

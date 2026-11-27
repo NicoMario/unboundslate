@@ -24,6 +24,7 @@ import { Attachments } from "./attachments";
 import { HeadingFold } from "./headingFold";
 import { moreSlashItems, rankSlash } from "./slashExtra";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 // ---------------------------------------------------------------------------
 // Input and paste rules: typed or pasted syntax becomes nodes at once, so
@@ -68,7 +69,7 @@ const wikiLinkView: NodeViewRenderer = ({ node: initial, editor }) => {
   // Hover preview (HoverPreview.tsx): after a pause, at once with ⌘.
   button.addEventListener("mouseenter", (e) => {
     const a = node.attrs as LinkParts;
-    hostOf(editor).onHover?.({ reference: formatLink({ target: a.target, sub: a.sub }), rect: button.getBoundingClientRect(), immediate: e.metaKey });
+    hostOf(editor).onHover?.({ reference: formatLink({ target: a.target, sub: a.sub }), rect: button.getBoundingClientRect(), immediate: e.metaKey || e.ctrlKey });
   });
   button.addEventListener("mouseleave", () => hostOf(editor).onHover?.(null));
   button.addEventListener("click", () => {
@@ -209,7 +210,7 @@ function slashItems(): MenuItem[] {
     block("timeline", "Timeline view of a database", "![[Database#Timeline]]", (e, r) => e.chain().focus().deleteRange(r).insertContent("![[").run(), "Links"),
     block("columns", "2 columns", ":::: {.columns}", (e, r) => e.chain().focus().deleteRange(r).insertContent(columnsBlock(2)).run(), "Layout"),
     block("columns3", "3 columns", ":::: {.columns}", (e, r) => e.chain().focus().deleteRange(r).insertContent(columnsBlock(3)).run(), "Layout"),
-    block("fold", "Fold or unfold list item", "⌘.", (e, r) => {
+    block("fold", "Fold or unfold list item", kbd("⌘."), (e, r) => {
       e.chain().focus().deleteRange(r).run();
       foldHere(e);
     }, "Layout"),
@@ -218,7 +219,7 @@ function slashItems(): MenuItem[] {
       if (recorder.get().status === "recording") stopRecording();
       else void startRecording(e, hostOf(e).onError);
     }, "Audio"),
-    block("timestamp", "Timestamp in the recording", "⌘⏎", (e, r) => {
+    block("timestamp", "Timestamp in the recording", kbd("⌘⏎"), (e, r) => {
       e.chain().focus().deleteRange(r).run();
       if (!insertStamp(e)) hostOf(e).onError("Timestamps are added while a recording runs.");
     }, "Audio"),

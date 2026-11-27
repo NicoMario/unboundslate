@@ -37,6 +37,7 @@ import { OutlinePanel, ResultsPanel, VoteDialog } from "./panels";
 import { effects, openPresenterView, post, subscribe, useSession, type Command, type PresenterState } from "./session";
 import { useTimer } from "./timer";
 import "./facilitation.css";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 export interface FacilitationCtx {
   doc: CanvasDoc;
@@ -450,12 +451,12 @@ export function useBoardFacilitation(c: FacilitationCtx): Facilitation {
   const cluster = (
     <>
       {s.privateMode && (
-        <button aria-pressed onClick={() => s.set({ privateMode: false })} title={`Private mode: new stickies stay hidden until revealed. Click to stop (${"⌥H"}).`} className="text-bone">
+        <button aria-pressed onClick={() => s.set({ privateMode: false })} title={kbd("Private mode: new stickies stay hidden until revealed. Click to stop (⌥H).")} className="text-bone">
           Private
         </button>
       )}
       {hidden > 0 && (
-        <button onClick={() => reveal(true)} title="Reveal all private stickies with their authors (⌥R; ⇧⌥R without authors)" className="text-amber hover:text-bone">
+        <button onClick={() => reveal(true)} title={kbd("Reveal all private stickies with their authors (⌥R; ⇧⌥R without authors)")} className="text-amber hover:text-bone">
           Reveal <span className="font-mono text-[12px]">{hidden}</span>
         </button>
       )}

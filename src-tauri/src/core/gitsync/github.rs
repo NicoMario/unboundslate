@@ -289,8 +289,9 @@ pub const PAT_URL: &str = "https://github.com/settings/personal-access-tokens/ne
 /// The token of the GitHub CLI (`gh auth token`) when gh is installed and
 /// logged in to github.com.
 pub fn gh_cli_token() -> Option<String> {
-    let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"].into_iter().find(|p| std::path::Path::new(p).exists())?;
-    let out = std::process::Command::new(gh)
+    // --- windows --- GitHub CLI's default install folder there
+    let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh", r"C:\Program Files\GitHub CLI\gh.exe"].into_iter().find(|p| std::path::Path::new(p).exists())?;
+    let out = crate::core::platform::background(&mut std::process::Command::new(gh))
         .args(["auth", "token", "--hostname", "github.com"])
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(std::process::Stdio::null())

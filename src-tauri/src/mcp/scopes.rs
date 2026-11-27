@@ -72,7 +72,7 @@ pub fn save(cfg: &AgentsConfig) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(tmp, p)?;
+    crate::core::platform::replace_file(tmp, p)?; // --- windows ---
     apply(cfg);
     Ok(())
 }

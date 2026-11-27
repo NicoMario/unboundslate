@@ -1,3 +1,4 @@
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 // Keyboard shortcut help for the canvas (press ?), as a hairline grid.
 const GROUPS: [string, [string, string][]][] = [
   [
@@ -20,25 +21,25 @@ const GROUPS: [string, [string, string][]][] = [
   [
     "Edit",
     [
-      ["⌘Z / ⇧⌘Z", "Undo / redo"],
-      ["⌘C ⌘X ⌘V", "Copy, cut, paste"],
-      ["⌘D / ⌥-drag", "Duplicate"],
-      ["⌘G / ⇧⌘G", "Group / ungroup"],
-      ["⌘] / ⌘[", "Front / back"],
-      ["⌘L", "Lock"],
-      ["⌫", "Delete"],
-      ["Arrows", "Nudge 8 px (⇧ 32)"],
-      ["⇧ while rotating", "Snap to 15°"],
-      ["⌥ while moving", "No smart guides"],
+      [kbd("⌘Z / ⇧⌘Z"), "Undo / redo"],
+      [kbd("⌘C ⌘X ⌘V"), "Copy, cut, paste"],
+      [kbd("⌘D / ⌥-drag"), "Duplicate"],
+      [kbd("⌘G / ⇧⌘G"), "Group / ungroup"],
+      [kbd("⌘] / ⌘["), "Front / back"],
+      [kbd("⌘L"), "Lock"],
+      [kbd("⌫"), "Delete"],
+      ["Arrows", kbd("Nudge 8 px (⇧ 32)")],
+      [kbd("⇧ while rotating"), "Snap to 15°"],
+      [kbd("⌥ while moving"), "No smart guides"],
     ],
   ],
   [
     "Flow and view",
     [
       ["Tab / ⏎", "Child / sibling (mindmap)"],
-      ["⇧⏎", "Edit text"],
+      [kbd("⇧⏎"), "Edit text"],
       ["0", "Fit the board"],
-      ["⇧2", "Zoom to selection"],
+      [kbd("⇧2"), "Zoom to selection"],
       ["+ / −", "Zoom"],
       ["M", "Minimap"],
       ["?", "This help"],
@@ -49,31 +50,31 @@ const GROUPS: [string, [string, string][]][] = [
   [
     "Facilitate",
     [
-      ["⌘⏎", "Present / stop"],
+      [kbd("⌘⏎"), "Present / stop"],
       ["← → Space", "Previous / next step"],
-      ["⌥O", "Outline and notes"],
-      ["⌥P", "Presenter view"],
-      ["⌥T / ⇧⌥T", "Timer 5 min, pause / stop"],
-      ["⌥1 / ⌥5", "Timer +1 / +5 min"],
-      ["⌥H", "Private mode"],
-      ["⌥R / ⇧⌥R", "Reveal with / without authors"],
-      ["⌥V", "Vote / end vote"],
-      ["⌥N", "Next voter"],
-      ["⌥-click", "Take a vote back"],
+      [kbd("⌥O"), "Outline and notes"],
+      [kbd("⌥P"), "Presenter view"],
+      [kbd("⌥T / ⇧⌥T"), "Timer 5 min, pause / stop"],
+      [kbd("⌥1 / ⌥5"), "Timer +1 / +5 min"],
+      [kbd("⌥H"), "Private mode"],
+      [kbd("⌥R / ⇧⌥R"), "Reveal with / without authors"],
+      [kbd("⌥V"), "Vote / end vote"],
+      [kbd("⌥N"), "Next voter"],
+      [kbd("⌥-click"), "Take a vote back"],
       ["Hold Q", "Laser (L too, presenting)"],
       ["1 – 4", "Float +1 ✓ ? !"],
-      ["⌥C", "Celebrate"],
+      [kbd("⌥C"), "Celebrate"],
     ],
   ],
   // --- content ---
   [
     "Arrange",
     [
-      ["⌥G", "Tidy up into a grid"],
-      ["⌥F", "Arrange in frames"],
-      ["⌥M", "Mind map layout"],
-      ["⌥S / ⌥D", "Stack / spread"],
-      ["⌥K", "Cluster by topic"],
+      [kbd("⌥G"), "Tidy up into a grid"],
+      [kbd("⌥F"), "Arrange in frames"],
+      [kbd("⌥M"), "Mind map layout"],
+      [kbd("⌥S / ⌥D"), "Stack / spread"],
+      [kbd("⌥K"), "Cluster by topic"],
     ],
   ],
 ];
@@ -102,8 +103,9 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
               <span className="pb-2 text-steel">{title}</span>
               {rows.map(([k, what]) => (
                 <span key={k} className="flex justify-between gap-4 border-t border-line py-1.5 text-[13px]">
-                  <span className="text-soft">{what}</span>
-                  <span className="shrink-0 font-mono text-[12px] text-bone">{k}</span>
+                  {/* --- windows --- "Ctrl+Shift+Z" is longer than "⇧⌘Z": the keys may wrap, the label keeps its width */}
+                  <span className="min-w-[96px] text-soft">{what}</span>
+                  <span className="max-w-[60%] text-right font-mono text-[12px] text-bone">{k}</span>
                 </span>
               ))}
             </div>

@@ -24,12 +24,7 @@ fn home() -> PathBuf {
 
 /// Shown instead of a full path where it starts in the home folder.
 fn tilde(p: &Path) -> String {
-    let home = home();
-    match p.strip_prefix(&home) {
-        Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
-        Ok(_) => "~".into(),
-        Err(_) => p.display().to_string(),
-    }
+    crate::core::platform::display_with_home(p, &home()) // --- windows --- `~\Documents` on Windows
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,8 +144,8 @@ pub fn reveal_vault(state: State<'_, SlateState>, path: Option<String>) -> CmdRe
     if !target.exists() {
         return Err(CoreError::NotFound(format!("folder {}", target.display())));
     }
-    #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg("-R").arg(&target).status().map_err(|e| CoreError::Invalid(e.to_string()))?;
+    // --- windows --- Finder on macOS, Explorer on Windows
+    crate::core::platform::reveal(&target).map_err(|e| CoreError::Invalid(e.to_string()))?;
     Ok(())
 }
 
@@ -173,7 +168,7 @@ pub async fn recent_vaults(app: AppHandle) -> CmdResult<Vec<RecentVault>> {
         let state = app.state::<SlateState>();
         let current = state.vault().root().to_path_buf();
         let list = state.config.lock().unwrap_or_else(|p| p.into_inner()).recent_vaults.clone();
-        let demo = crate::config::default_demo_vault().canonicalize().ok();
+        let demo = crate::core::platform::canonicalize(&crate::config::default_demo_vault()).ok(); // --- windows ---
         Ok(list
             .into_iter()
             .map(|p| RecentVault {

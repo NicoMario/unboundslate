@@ -96,6 +96,7 @@ import {
   type Point,
   type View,
 } from "./model";
+import { isMac, kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels, F11 stage
 import { useSyncExternalStore } from "react"; // --- engine ---
 
 type Tool = "select" | "hand" | "sticky" | "text" | "frame" | "shape" | "line" | "pen" | "table" | "icon" | "comment";
@@ -1265,7 +1266,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     // --- stage v4 --- ⌃⌘F toggles the stage; Esc with nothing selected leaves it
-    if (e.ctrlKey && e.metaKey && k === "f") {
+    if ((e.ctrlKey && e.metaKey && k === "f") || (!isMac && e.key === "F11")) { // --- windows --- F11 there
       e.preventDefault();
       toggleStage();
       return;
@@ -1450,7 +1451,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               Agents view
             </button>
           )}
-          <button aria-pressed={stage} onClick={toggleStage} title="Stage: the board full screen without the app around it (⌃⌘F, Esc leaves)" className={stage ? "text-bone" : "hover:text-bone"}>
+          <button aria-pressed={stage} onClick={toggleStage} title={kbd("Stage: the board full screen without the app around it (⌃⌘F, Esc leaves)")} className={stage ? "text-bone" : "hover:text-bone"}>
             {stage ? "Leave stage" : "Stage"}
           </button>
         </div>
@@ -1694,7 +1695,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               <button onClick={() => flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1 / 1.2))} title="Zoom out (−)" aria-label="Zoom out" className="border-l border-line px-2.5 hover:text-bone">
                 −
               </button>
-              <button onClick={() => fit()} title="Fit the board (0) · ⇧2 zooms to the selection" className="w-14 border-l border-line text-center text-bone hover:text-signal">
+              <button onClick={() => fit()} title={kbd("Fit the board (0) · ⇧2 zooms to the selection")} className="w-14 border-l border-line text-center text-bone hover:text-signal">
                 <ZoomLabel camera={cam} />
               </button>
               <button onClick={() => flyTo((v) => zoomAround(v, size.w / 2, size.h / 2, 1.2))} title="Zoom in (+)" aria-label="Zoom in" className="border-l border-line px-2.5 hover:text-bone">

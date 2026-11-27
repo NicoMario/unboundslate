@@ -11,6 +11,7 @@ import { setThemeChoice, themeChoice, type ThemeChoice } from "../lib/theme";
 import { chooseFolder, homeFrom, nameProblem, shortAccount, switchVault, syncSentence, tildePath, vaultsApi, type FolderInfo, type LocationSuggestion } from "../lib/vaults";
 import { Mark } from "../components/TopBar";
 import { PrimaryButton, TextAction } from "../components/ui";
+import { titleBarInset } from "../lib/platform"; // --- windows --- no traffic-light inset there
 
 type Start = "new" | "existing" | "demo";
 
@@ -483,7 +484,7 @@ export function Onboarding() {
 
   return (
     <div className="flex h-full flex-col bg-void">
-      <header data-tauri-drag-region className="flex h-14 shrink-0 items-stretch border-b border-line pr-12 pl-[92px]">
+      <header data-tauri-drag-region className={`flex h-14 shrink-0 items-stretch border-b border-line pr-12 ${titleBarInset}`}>
         <div data-tauri-drag-region className="flex w-[72px] items-center">
           <Mark />
         </div>

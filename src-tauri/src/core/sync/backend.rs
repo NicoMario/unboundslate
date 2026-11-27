@@ -106,7 +106,7 @@ pub fn open_backend(cfg: &BackendConfig, secret: Option<String>, git_dir: &Path)
 
 pub fn expand_home(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
+        Some(rest) => crate::core::platform::home_dir().unwrap_or_default().join(rest), // --- windows --- %USERPROFILE%
         None => PathBuf::from(path),
     }
 }
@@ -164,7 +164,7 @@ impl SyncBackend for FolderBackend {
         // Temp name starts with a dot so folder sync tools skip half-written files.
         let tmp = crate::core::writelock::temp_path(&dest); // --- data safety --- unique per write
         std::fs::write(&tmp, data)?;
-        std::fs::rename(&tmp, &dest)?;
+        crate::core::platform::replace_file(&tmp, &dest)?; // --- windows ---
         Ok(())
     }
 

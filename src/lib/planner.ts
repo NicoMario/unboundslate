@@ -16,6 +16,7 @@ import type { ClientInfo, PrioritizedTask, TaskInput, TimeBlock } from "./api";
 import type { Conventions } from "./conventions";
 import { pathFor } from "./conventions";
 import { addDays, isoDate, parseLocal, shortDate, startOfDay, statusLabel } from "./format";
+import { kbd } from "./platform"; // --- windows --- Cmd/Ctrl labels
 
 export type Screen = "today" | "work" | "knowledge" | "canvas" | "calendar" | "agents" | "settings";
 export type AppAction =
@@ -126,13 +127,13 @@ const APP_ACTIONS: [RegExp, AppAction, string][] = [
   [/^(?:sync github|github sync|sync issues|github)$/, "github_sync", "Sync GitHub issues now"],
   // --- github sync ---
   [/^(?:sync now|sync vault|sync the vault|git sync|sync git|push|pull|jetzt synchronisieren|sync jetzt)$/, "git_sync", "Sync the vault now (GitHub and encrypted sync)"],
-  [/^(?:quick capture|capture window)$/, "quick_capture", "Open quick capture (⌥Space)"],
+  [/^(?:quick capture|capture window)$/, "quick_capture", kbd("Open quick capture (⌥Space)")],
   // --- conventions/ux ---
-  [/^(?:undo|rückgängig|rueckgaengig)$/, "undo", "Undo the last change (⌘Z)"],
-  [/^(?:back|zurück|zurueck)$/, "back", "Back to the previous page (⌘[)"],
-  [/^(?:today'?s note|todays note|today note|daily(?: note)?|journal|tagesnotiz|heute notiz)$/, "daily_note", "Open today's note (⌘⇧D)"], // --- editor ---
-  [/^(?:forward|vor|vorwärts)$/, "forward", "Forward (⌘])"],
-  [/^(?:switch|switcher|quick switcher|jump|go to page|help|hilfe|\?)$/, "quick_switcher", "Find a page by name (⌘O)"],
+  [/^(?:undo|rückgängig|rueckgaengig)$/, "undo", kbd("Undo the last change (⌘Z)")],
+  [/^(?:back|zurück|zurueck)$/, "back", kbd("Back to the previous page (⌘[)")],
+  [/^(?:today'?s note|todays note|today note|daily(?: note)?|journal|tagesnotiz|heute notiz)$/, "daily_note", kbd("Open today's note (⌘⇧D)")], // --- editor ---
+  [/^(?:forward|vor|vorwärts)$/, "forward", kbd("Forward (⌘])")],
+  [/^(?:switch|switcher|quick switcher|jump|go to page|help|hilfe|\?)$/, "quick_switcher", kbd("Find a page by name (⌘O)")],
   // --- import ---
   [/^import trello(?: board)?$/, "import_trello", "Import a Trello board: preview, then run"],
   [/^import jira(?: issues)?$/, "import_jira", "Import Jira issues: preview, then run"],

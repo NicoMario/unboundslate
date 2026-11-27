@@ -252,6 +252,7 @@ enum TemplateKind {
 fn file_name_for(title: &str) -> String {
     let cleaned: String = title.chars().map(|c| if "\\/:*?\"<>|#^[]".contains(c) { ' ' } else { c }).collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = super::platform::portable_stem(&cleaned, ""); // --- windows ---
     if cleaned.is_empty() {
         "Untitled".into()
     } else {

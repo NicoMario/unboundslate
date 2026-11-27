@@ -7,6 +7,7 @@ import { Pause, Play } from "lucide-react";
 import { PrimaryButton } from "../../components/ui";
 import { post, subscribe, type Command, type PresenterState } from "./session";
 import { clock, remainingMs, timerActive } from "./timer";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -56,7 +57,7 @@ export function Presenter() {
       if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") send({ cmd: "next" });
       else if (e.key === "ArrowLeft" || e.key === "PageUp") send({ cmd: "prev" });
       else if (e.key === "Escape") send({ cmd: "present", on: false });
-      else if (e.metaKey && e.key === "Enter") send({ cmd: "present", on: true });
+      else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") send({ cmd: "present", on: true });
       else return;
       e.preventDefault();
     };
@@ -107,7 +108,7 @@ export function Presenter() {
             <h1 className="m-0 text-[44px] leading-[1.1] font-light">{step.label}</h1>
             <section className="flex flex-col gap-2 border-t border-line pt-5">
               <span className="text-[13px] text-steel">Notes</span>
-              {step.notes?.trim() ? <p className="m-0 max-w-[62ch] text-[22px] leading-[1.45] font-light whitespace-pre-wrap text-soft">{step.notes}</p> : <p className="m-0 text-dim">No notes for this step. Add them in the outline (⌥O) on the board.</p>}
+              {step.notes?.trim() ? <p className="m-0 max-w-[62ch] text-[22px] leading-[1.45] font-light whitespace-pre-wrap text-soft">{step.notes}</p> : <p className="m-0 text-dim">{kbd("No notes for this step. Add them in the outline (⌥O) on the board.")}</p>}
             </section>
             <div className="mt-auto flex items-baseline gap-3 border-t border-line pt-4 text-steel">
               <span>Next</span>

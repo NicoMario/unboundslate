@@ -54,7 +54,12 @@ once_cell = "1"
 lopdf = "0.38"
 pulldown-cmark = { version = "0.13", default-features = false }
 ureq = { version = "3", features = ["json"] }
-keyring = { version = "3", features = ["apple-native"] }
+# --- windows --- one secret store: macOS Keychain, Windows Credential Manager
+# (each feature is used only on its own platform; without windows-native the
+# crate would fall back to an in-memory mock on Windows).
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+# --- windows --- canonical paths without the `\\?\` prefix on Windows (already in the tree)
+dunce = "1"
 sqlite-vec = "0.1.9"
 base64 = "0.22"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }

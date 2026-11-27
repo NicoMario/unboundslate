@@ -74,7 +74,7 @@ pub fn import(source: &Path, vault: &Vault, dest_folder: &str) -> CoreResult<Imp
     if !source.is_dir() {
         return Err(CoreError::NotFound(format!("OneNote export {}", source.display())));
     }
-    let source = source.canonicalize()?;
+    let source = crate::core::platform::canonicalize(source)?; // --- windows ---
     let dest = dest_folder.trim_matches('/');
     let dest = if dest.is_empty() { "onenote".to_string() } else { dest.to_string() };
     let mut report = ImportReport::default();
@@ -124,7 +124,7 @@ fn import_page(
                     return c[0].to_string();
                 }
                 let resource = path.parent().unwrap_or(source).join(&url);
-                match resource.canonicalize() {
+                match crate::core::platform::canonicalize(&resource) { // --- windows ---
                     Ok(res) if res.starts_with(source) && res.is_file() => {
                         let name = res.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                         let target_rel = format!("{asset_folder}/{name}");

@@ -7,6 +7,7 @@ import { api, errorMessage, type NodeSummary } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { TextAction } from "../components/ui";
 import { editorFiles, formatExample, type DailyConfig, type DailyNote } from "./files";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** Open (and if needed create) the daily note of `date` (default today). */
 export async function openDailyNote(date: string | null = null): Promise<void> {
@@ -56,7 +57,7 @@ export function DailyNav({ path }: { path: string }) {
       )}
       <span className="text-dim">{label(day.date)}</span>
       {day.date !== todayIso && (
-        <TextAction muted onClick={() => void openDailyNote(null)} title="Today's note (⌘⇧D)">
+        <TextAction muted onClick={() => void openDailyNote(null)} title={kbd("Today's note (⌘⇧D)")}>
           Today
         </TextAction>
       )}
@@ -118,7 +119,7 @@ export function DailySettings() {
           Today: <span className="selectable font-mono text-[13px] text-bone">{example}</span>
         </span>
         <span className="text-[13px] text-steel">
-          {cfg.source === "obsidian" ? "Read from Obsidian's daily notes settings." : "⌘⇧D opens it, or type “today's note” in the command line."}
+          {cfg.source === "obsidian" ? "Read from Obsidian's daily notes settings." : kbd("⌘⇧D opens it, or type “today's note” in the command line.")}
         </span>
         <TextAction
           disabled={!dirty}

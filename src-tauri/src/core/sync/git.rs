@@ -20,6 +20,7 @@ pub struct GitBackend {
 
 fn git(dir: Option<&Path>, args: &[&str]) -> CoreResult<String> {
     let mut cmd = Command::new("git");
+    crate::core::platform::background(&mut cmd); // --- windows ---
     if let Some(d) = dir {
         cmd.arg("-C").arg(d);
     }

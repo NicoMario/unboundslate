@@ -10,6 +10,7 @@ import { useComments } from "./store";
 import { usePanel } from "../notepanel/store";
 
 import "./comments.css";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const key = new PluginKey<DecorationSet>("us-comments");
 const REFRESH = "us-comments-refresh";
@@ -101,7 +102,7 @@ export const InlineComments = Extension.create({
   addKeyboardShortcuts() {
     return {
       "Mod-Alt-m": () => {
-        if (!commentOnSelection(this.editor)) window.dispatchEvent(new CustomEvent("us:notice", { detail: "Select the text to comment on, then ⌘⌥M." }));
+        if (!commentOnSelection(this.editor)) window.dispatchEvent(new CustomEvent("us:notice", { detail: kbd("Select the text to comment on, then ⌘⌥M.") }));
         return true;
       },
     };

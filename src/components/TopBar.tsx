@@ -3,6 +3,7 @@ import { useSlate } from "../lib/store";
 import { clockLabel } from "../lib/format";
 import type { Screen } from "../lib/planner";
 import { useNow } from "../lib/useNow";
+import { kbd, titleBarInset } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels, title bar inset
 
 const NAV: { id: Screen; label: string }[] = [
   { id: "today", label: "Today" },
@@ -25,12 +26,13 @@ export function Mark({ size = 20 }: { size?: number }) {
  * Navigation as one line of text, client scope and clock on the right.
  * The macOS traffic lights sit over the left edge (titleBarStyle: Overlay),
  * so the bar starts after them and the empty areas drag the window.
+ * --- windows --- Windows keeps its native title bar above the page: no inset.
  */
 export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
   const { screen, go, openSettings, conventionsHint, info } = useSlate();
   const now = useNow(15_000);
   return (
-    <header data-tauri-drag-region className="flex h-14 shrink-0 items-stretch border-b border-line pr-12 pl-[92px]">
+    <header data-tauri-drag-region className={`flex h-14 shrink-0 items-stretch border-b border-line pr-12 ${titleBarInset}`}>
       <div data-tauri-drag-region className="flex w-[72px] items-center">
         <Mark />
       </div>
@@ -69,7 +71,7 @@ export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
         <button
           onClick={() => go("settings")}
           aria-current={screen === "settings" || screen === "agents" ? "page" : undefined}
-          title="Settings (⌘,)"
+          title={kbd("Settings (⌘,)")}
           className={`-mb-px flex h-full items-center border-b transition-colors duration-150 ${
             screen === "settings" || screen === "agents" ? "border-bone text-bone" : "border-transparent text-steel hover:text-bone"
           }`}

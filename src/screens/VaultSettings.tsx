@@ -7,6 +7,7 @@ import { errorMessage } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { locationLabel, switchVault, syncSentence, vaultsApi, type CloudHealth, type RecentVault } from "../lib/vaults";
 import { TextAction } from "../components/ui";
+import { isMac } from "../lib/platform"; // --- windows --- Finder / Explorer wording
 import { DailySettings } from "../editor/daily"; // --- editor ---
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -215,7 +216,7 @@ export function CloudHealthSection() {
       {h.temp_files.length > 0 && (
         <section aria-label="Leftover temp files" className="flex flex-col">
           <span className="pb-2 text-steel">Leftover temp files</span>
-          <span className="max-w-[760px] pb-3 text-soft">Hidden files of a save that was interrupted (the app quit or the Mac lost power). The note itself is intact; these can be deleted in Finder (⌘⇧. shows hidden files).</span>
+          <span className="max-w-[760px] pb-3 text-soft">{isMac ? "Hidden files of a save that was interrupted (the app quit or the Mac lost power). The note itself is intact; these can be deleted in Finder (⌘⇧. shows hidden files)." : "Hidden files of a save that was interrupted (the app quit or the PC lost power). The note itself is intact; these can be deleted in Explorer (View → Show → Hidden items)."}</span>
           {h.temp_files.map((p) => (
             <span key={p} className="truncate border-t border-line py-2 font-mono text-[12px] text-soft" title={p}>
               {p}

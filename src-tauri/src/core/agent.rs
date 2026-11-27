@@ -1541,6 +1541,8 @@ impl Vault {
         // --- work (Trello/Jira) ---
         let mut v = self.schema_base()?;
         super::automation::extend_schema(&mut v);
+        // --- windows --- what this platform can do (OCR, secret store, shortcuts)
+        v["platform"] = super::platform::capabilities(self.recognizer_name());
         Ok(v)
     }
 

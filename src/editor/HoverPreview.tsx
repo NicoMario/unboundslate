@@ -64,7 +64,7 @@ export function useHoverPreview() {
   useEffect(() => {
     // ⌘ pressed while resting on a link: show now. Esc closes.
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Meta" && pending.current) show(pending.current);
+      if ((e.key === "Meta" || e.key === "Control") && pending.current) show(pending.current);
       if (e.key === "Escape") setShown(null);
     };
     window.addEventListener("keydown", key);

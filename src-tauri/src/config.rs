@@ -47,19 +47,12 @@ impl Default for AppConfig {
     }
 }
 
-/// `~/Library/Application Support/<id>` on macOS, `$XDG_CONFIG_HOME/<id>` elsewhere.
+/// `$UNBOUNDSLATE_CONFIG_DIR`, else `~/Library/Application Support/<id>` on
+/// macOS, `%APPDATA%\<id>` on Windows, `$XDG_CONFIG_HOME/<id>` elsewhere
+/// (--- windows --- see core/platform.rs).
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("UNBOUNDSLATE_CONFIG_DIR") {
-        return PathBuf::from(dir);
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    if cfg!(target_os = "macos") {
-        home.join("Library/Application Support").join(APP_ID)
-    } else if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        PathBuf::from(xdg).join(APP_ID)
-    } else {
-        home.join(".config").join(APP_ID)
-    }
+    use crate::core::platform;
+    platform::config_dir_with(platform::Os::current(), &platform::sys_env)
 }
 
 pub fn config_path() -> PathBuf {
@@ -108,7 +101,7 @@ impl AppConfig {
     }
 }
 
-/// The OS user's full name (macOS `id -F`), else the login name.
+/// The OS user's full name (macOS `id -F`), else the login name (`%USERNAME%` on Windows).
 pub fn os_user_name() -> String {
     #[cfg(unix)]
     if let Ok(out) = std::process::Command::new("id").arg("-F").output() {

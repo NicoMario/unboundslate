@@ -97,8 +97,9 @@ impl VaultWatcher {
 fn handle_path(vault: &Vault, path: PathBuf) {
     // macOS reports paths through /private/var while the canonical root may differ; normalize.
     // Deleted files cannot be canonicalized, so canonicalize their parent instead.
-    let path = path.canonicalize().unwrap_or_else(|_| {
-        match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
+    // --- windows --- dunce: the same spelling as the vault root (no `\\?\`).
+    let path = crate::core::platform::canonicalize(&path).unwrap_or_else(|_| {
+        match (path.parent().and_then(|p| crate::core::platform::canonicalize(p).ok()), path.file_name()) {
             (Some(parent), Some(name)) => parent.join(name),
             _ => path.clone(),
         }

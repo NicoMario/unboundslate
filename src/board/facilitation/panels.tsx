@@ -5,6 +5,7 @@ import { Eye, EyeOff, GripVertical } from "lucide-react";
 import { PrimaryButton } from "../../components/ui";
 import type { OutlineStep, VoteResult, VotingSession, SessionOptions } from "./model";
 import { KEYS } from "./chrome";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -85,7 +86,7 @@ export function OutlinePanel({
                       onMove(i, e.key === "ArrowUp" ? i - 1 : i + 1);
                     }
                   }}
-                  title="Go to this step · ⌥↑ ⌥↓ move it"
+                  title={kbd("Go to this step · ⌥↑ ⌥↓ move it")}
                   className="flex h-10 min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <span className={`font-mono text-[12px] ${on ? "text-bone" : "text-dim"}`}>{pad(i + 1)}</span>
@@ -216,7 +217,7 @@ export function VoteDialog({ selectedFrames, onStart, onCancel }: { selectedFram
           {choice(anonymous, setAnonymous, [[true, "Anonymous"], [false, "Named"]], "Anonymous or named")}
         </div>
         <div className="flex items-center justify-between gap-4 border-t border-line px-6 py-4">
-          <span className="text-[12px] text-steel">Click an item to vote · ⌥-click takes it back</span>
+          <span className="text-[12px] text-steel">{kbd("Click an item to vote · ⌥-click takes it back")}</span>
           <span className="flex items-center gap-5">
             <button onClick={onCancel} className="text-steel hover:text-bone">
               Cancel

@@ -63,7 +63,7 @@ flowchart LR
 | E1.3 | Drag & drop of PDFs and images into a note | ✅ | C3a: drop (Finder or browser) or paste any file; copied to `assets/`, embedded as `![[file]]` at the drop line; images resize (`![[x.png\|400]]`), PDFs show a first-page preview; OCR indexing in the background |
 | E1.3 | Text callouts on the page | ◐ | Notes are anchored to a point; free text boxes are missing |
 | E1.3 | Highlights to `## Extracted Highlights & Annotations` | ✅ | |
-| E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux, scanned PDFs without text layer not read |
+| E1.3 | OCR of handwriting into that section | ◐ | Apple Vision on macOS, strokes grouped into notes; no OCR on Windows/Linux (shown as a capability flag in `get_schema` and Settings, [platforms.md](platforms.md)), scanned PDFs without text layer not read |
 | E1.3 | Notebook → section group → section → page → subpage | ✅ | Notebooks view: folders as notebooks and sections, drag pages between sections |
 | E1.3 | Free text containers anywhere on a page | ◐ | Through the page's Canvas tab, not in the text view |
 | E1.3 | Apple Pencil / pen < 10 ms, iPad | ✗ | Pointer events with mouse/trackpad only; no iPad app |
@@ -148,6 +148,17 @@ flowchart LR
 | Canvas accessibility of canvas-drawn items (screen reader list, Tab between items) | ✗ | Items drawn on the scene canvas are invisible to VoiceOver; planned as an off-screen list of visible items |
 | 25 000+ file vaults | ◐ | Not measured |
 | Apple Silicon build, Keychain, global shortcut | ✅ | |
+| Windows 10/11 x64: core compiles, clippy clean | ✅ | `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` clean (checked from a Mac); CI on `windows-latest` ([platforms.md](platforms.md)) |
+| Windows: app runs, tests pass on Windows | ◐ | Not started on a PC yet; CI matrix (macOS + Windows) configured, first run pending |
+| Windows: secrets in Credential Manager | ◐ | `keyring` `windows-native` (before: in-memory mock on Windows); not exercised on a device |
+| Windows: OCR | ✗ | No recognizer; `get_schema → platform.ocr.available = false` and Settings say so. `Windows.Media.Ocr` planned |
+| Windows: folders, cloud folders, online-only files | ◐ | `%APPDATA%` / `%LOCALAPPDATA%`; OneDrive, Google Drive letter, Dropbox `info.json`, iCloud for Windows, UNC; unit-tested with injected paths and environment |
+| Portable file names (Windows rules on every OS), `/` in vault paths, CRLF byte-exact | ✅ | New names only; existing files stay editable; vault tests on every OS |
+| Atomic save on Windows (target held open by another program) | ◐ | Rename replaces; errors 5/32/33 retried ~1.3 s; logic unit-tested, not against a real lock |
+| Windows: Explorer reveal, links, Git without console windows | ◐ | `explorer /select`, `rundll32`, `CREATE_NO_WINDOW` |
+| Windows: Ctrl labels and handlers, F11 stage, Ctrl+Alt+Space capture, native title bar | ◐ | Labels unit-tested and checked in screenshots (`?platform=windows`); not seen in WebView2 yet |
+| Windows installer (NSIS + MSI, WebView2 bootstrapper) | ◐ | Configured in `tauri.windows.conf.json`, not built yet, unsigned |
+| Windows on ARM (arm64) | ✗ | Not built, not in CI |
 | Trackpad gestures | ✅ | Pinch and two-finger pan on the canvas |
 | iOS / iPadOS companion | ✗ | |
 | Offline first | ✅ | Changes made offline are queued and synced on reconnect (sync and calendar) |
@@ -235,3 +246,4 @@ The teardowns in [research/](research/) compared each area with the tool people 
 - The specification in this repository: [docs/spec/lastenheft_unboundslate_v2_ai_first.md](spec/lastenheft_unboundslate_v2_ai_first.md)
 - The code in this repository as of commit `32d98d3`.
 - No external studies, videos or web pages were used for the specification review. The section "Gaps found in the November 2026 research" is based on the teardowns in [research/](research/), which link every source.
+- The Windows rows (27 Nov 2026) rely on the Microsoft, Tauri and crate documentation listed in [platforms.md](platforms.md#sources).

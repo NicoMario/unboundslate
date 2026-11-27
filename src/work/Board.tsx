@@ -65,6 +65,7 @@ import { BoardPicker, type PickOption } from "./BoardPicker";
 import { useBoardDrag, useFlip, type DragState } from "./useBoardDrag";
 import { useWorkActions } from "./workActions";
 import { currentCycle, cycleLabel, cycleOf, cyclesFrom, nextCycleStart, rollover } from "./cycles";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 /** Separator between column and lane in a cell key (never in a name). */
 const SEP = "\u0001";
@@ -841,7 +842,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
               editing={editing === i.task.id}
               dragHandle={handle(i.task.id, id)}
               onFocus={(e) => {
-                if (e.shiftKey || e.metaKey) {
+                if (e.shiftKey || e.metaKey || e.ctrlKey) { // --- windows --- Ctrl+click there
                   setSelected((s) => {
                     const n = new Set(s);
                     if (n.has(i.task.id)) n.delete(i.task.id);
@@ -947,7 +948,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           aria-pressed={density === "compact"}
           onClick={() => setPrefs({ density: density === "compact" ? "comfortable" : "compact" })}
           className="hover:text-bone"
-          title="Density (⇧D)"
+          title={kbd("Density (⇧D)")}
         >
           {density === "compact" ? "Compact" : "Comfortable"}
         </button>

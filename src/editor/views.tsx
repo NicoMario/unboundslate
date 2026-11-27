@@ -11,6 +11,7 @@ import { formatLink, type LinkParts } from "./schema";
 import { CALLOUT_TYPES, calloutType } from "./callouts"; // --- editor ---
 import { hostOf } from "./host";
 import { FileCard, IMAGE_FILE, ImageEmbed, PDF_FILE, PdfCard, VIDEO_FILE, VideoEmbed } from "./media";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|heic)$/i;
 const DatabaseView = lazy(() => import("../database/DatabaseView").then((m) => ({ default: m.DatabaseView })));
@@ -71,7 +72,7 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
   const target = t?.target_id ? host.byId(t.target_id) : null;
   /** Path of an embedded file: known from the attachment, the index, or written as a path. */
   const filePath = attached?.path ?? target?.path ?? (a.target.includes("/") ? a.target : null);
-  const hover = (e: React.MouseEvent) => host.onHover?.({ reference: inner, rect: (e.currentTarget as HTMLElement).getBoundingClientRect(), immediate: e.metaKey });
+  const hover = (e: React.MouseEvent) => host.onHover?.({ reference: inner, rect: (e.currentTarget as HTMLElement).getBoundingClientRect(), immediate: e.metaKey || e.ctrlKey });
   const header = (
     <button type="button" className="embed-head" onClick={() => host.open(inner)} onMouseEnter={hover} onMouseLeave={() => host.onHover?.(null)}>
       ↪ {a.target}
@@ -174,7 +175,7 @@ function AudioEmbed({ target, vaultPath }: { target: string; vaultPath: string }
         <span className="font-mono text-[13px] text-steel">{formatStamp(recorder.elapsed()).slice(1, -1)}</span>
         {rec.status === "recording" && (
           <>
-            <span className="text-dim">⌘⏎ timestamp</span>
+            <span className="text-dim">{kbd("⌘⏎ timestamp")}</span>
             <button type="button" className="ml-auto text-bone hover:text-signal" onClick={stopRecording}>
               Stop
             </button>

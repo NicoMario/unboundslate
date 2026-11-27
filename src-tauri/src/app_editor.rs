@@ -56,8 +56,8 @@ pub fn reveal_attachment(state: State<'_, SlateState>, path: String) -> CmdResul
     if !abs.is_file() {
         return Err(CoreError::NotFound(path));
     }
-    #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg("-R").arg(&abs).status().map_err(|e| CoreError::Invalid(e.to_string()))?;
+    // --- windows --- Finder on macOS, Explorer on Windows
+    crate::core::platform::reveal(&abs).map_err(|e| CoreError::Invalid(e.to_string()))?;
     Ok(())
 }
 
@@ -100,10 +100,24 @@ pub fn daily_of(state: State<'_, SlateState>, path: String) -> CmdResult<Option<
 
 const CLOSE_TAB: &str = "us-close-tab";
 
+// --- windows ---
+/// The app menu on macOS. Windows gets none: a menu there is a File/Edit row
+/// inside the window, and the page handles Ctrl+W itself (src/App.tsx).
+pub fn with_app_menu<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    if cfg!(target_os = "macos") {
+        builder.menu(app_menu)
+    } else {
+        builder
+    }
+}
+
 pub fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
-    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    // --- windows --- only the macOS app menu has the app submenu with "About"
+    #[cfg(target_os = "macos")]
     let pkg = app.package_info();
-    let about = AboutMetadata { name: Some(pkg.name.clone()), version: Some(pkg.version.to_string()), ..Default::default() };
+    #[cfg(target_os = "macos")]
+    let about = tauri::menu::AboutMetadata { name: Some(pkg.name.clone()), version: Some(pkg.version.to_string()), ..Default::default() };
     let close_tab = MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?;
     Menu::with_items(
         app,

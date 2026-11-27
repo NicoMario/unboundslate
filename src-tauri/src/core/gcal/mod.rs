@@ -431,7 +431,7 @@ fn write_json<T: Serialize>(vault: &Vault, file: &str, value: &T) -> CoreResult<
     let abs = dir.join(file);
     let tmp = super::writelock::temp_path(&dir.join(file)); // --- data safety ---
     std::fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n")?;
-    std::fs::rename(tmp, abs)?;
+    crate::core::platform::replace_file(tmp, abs)?; // --- windows ---
     Ok(())
 }
 

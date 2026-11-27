@@ -124,7 +124,7 @@ pub async fn gitsync_device_start() -> CmdResult<DeviceStart> {
         let id = ghr::client_id().ok_or_else(|| CoreError::Invalid("no GitHub OAuth app is configured (UNBOUNDSLATE_GITHUB_CLIENT_ID); paste a token instead".into()))?;
         let code = ghr::RestDeviceFlow::default().start(&id)?;
         *DEVICE.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, code.device_code.clone(), Instant::now() + Duration::from_secs(code.expires_in)));
-        let _ = std::process::Command::new("open").arg(&code.verification_uri).status();
+        let _ = crate::core::platform::open_url(&code.verification_uri); // --- windows ---
         Ok(DeviceStart { user_code: code.user_code, verification_uri: code.verification_uri, interval: code.interval.max(5), expires_in: code.expires_in })
     })
     .await
@@ -246,7 +246,7 @@ pub fn gitsync_open(url: String) -> CmdResult<()> {
     if !url.starts_with("https://github.com/") {
         return Err(CoreError::Invalid("only github.com links are opened".into()));
     }
-    std::process::Command::new("open").arg(&url).status().map(|_| ()).map_err(CoreError::Io)
+    crate::core::platform::open_url(&url).map_err(CoreError::Io) // --- windows ---
 }
 
 /// Background: 2 min after the last change (when something is waiting),

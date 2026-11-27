@@ -1103,7 +1103,8 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
 fn contained_source(vault: &Vault, source: &str) -> Result<std::path::PathBuf, ToolError> {
     let p = std::path::Path::new(source);
     let abs = if p.is_absolute() { p.to_path_buf() } else { vault.root().join(p) };
-    let real = abs.canonicalize().map_err(|e| ToolError::Failed(format!("`{source}`: {e}")))?;
+    let real = crate::core::platform::canonicalize(&abs).map_err( // --- windows ---
+        |e| ToolError::Failed(format!("`{source}`: {e}")))?;
     if !real.starts_with(vault.root()) {
         return Err(ToolError::Failed(format!(
             "`{source}` is outside the vault. Agents can only preview exports inside the vault; copy the export into the vault or use the app's import dialog."

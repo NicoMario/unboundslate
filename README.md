@@ -31,7 +31,7 @@ UnboundSlate is a native desktop app (Rust and Tauri) that brings these together
 
 ## Project status
 
-UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md); an honest per-tool comparison (better / equal / worse) is in [docs/audit-2026-11-26.md](docs/audit-2026-11-26.md).
+UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; Windows 10/11 support is implemented and checked in CI but has not been run on a PC yet ([docs/platforms.md](docs/platforms.md)); builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md); an honest per-tool comparison (better / equal / worse) is in [docs/audit-2026-11-26.md](docs/audit-2026-11-26.md).
 
 ## Screenshots
 
@@ -99,15 +99,27 @@ Details: [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Requirements: macOS 11+ (Apple Silicon or Intel), Rust 1.89+, Node.js 20+.
+**macOS** 11+ (Apple Silicon or Intel): Xcode Command Line Tools (`xcode-select --install`), Rust 1.89+ (rustup), Node.js 20+.
 
 ```bash
 git clone <this repository>
 cd unboundslate
 npm install
 npm run tauri dev          # desktop app in development mode (first launch: onboarding)
-npm run tauri build        # release bundle in src-tauri/target/<target>/release/bundle/
+npm run tauri build        # .app and .dmg in src-tauri/target/release/bundle/
 ```
+
+**Windows** 10/11 (x64): Microsoft C++ Build Tools ("Desktop development with C++"), WebView2 Runtime (preinstalled on Windows 11), Rust 1.89+ (rustup, MSVC toolchain), Node.js 20+, and Git for Windows for Git sync.
+
+```powershell
+git clone <this repository>
+cd unboundslate
+npm install
+npm run tauri dev
+npm run tauri build        # NSIS installer and MSI in src-tauri\target\release\bundle\
+```
+
+Differences between the two (OCR is macOS-only for now; Ctrl instead of ⌘; quick capture is Ctrl+Alt+Space on Windows) and what is verified where: [docs/platforms.md](docs/platforms.md).
 
 On first launch the app asks where your files should live: a **new empty vault** (Documents or a detected iCloud Drive, Google Drive, OneDrive or Dropbox folder), an **existing folder** such as an Obsidian vault (opened in place without changing a note), or **sample data** with a fictional demo agency. Details: [docs/onboarding.md](docs/onboarding.md).
 
@@ -117,7 +129,7 @@ On first launch the app asks where your files should live: a **new empty vault**
 # Claude Code, stdio (development build)
 claude mcp add unboundslate -- "$PWD/src-tauri/target/debug/unboundslate-mcp" --vault "/path/to/vault"
 
-# Installed app
+# Installed app (macOS; on Windows the installed unboundslate.exe takes the same arguments)
 claude mcp add unboundslate -- /Applications/UnboundSlate.app/Contents/MacOS/unboundslate mcp --vault "/path/to/vault"
 
 # Headless HTTP server. Token: in the app under "Agents", or pass --token.
@@ -135,6 +147,8 @@ npm test                                            # UI logic (Vitest)
 npm run build                                       # production web build
 cd src-tauri && cargo test && cargo clippy --all-targets   # Rust core, MCP server, app
 ```
+
+CI (`.github/workflows/ci.yml`) runs the same checks on macOS and Windows for every pull request.
 
 ## Roadmap
 

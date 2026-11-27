@@ -461,7 +461,8 @@ pub fn file_safe(title: &str) -> String {
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = collapsed.trim_start_matches('.').trim();
     let short: String = trimmed.chars().take(120).collect();
-    let short = short.trim().to_string();
+    // --- windows --- no trailing dot or space, no reserved device name (`CON` → `CON_`)
+    let short = super::platform::portable_stem(short.trim(), "");
     if short.is_empty() {
         "Untitled".into()
     } else {
@@ -842,7 +843,7 @@ impl Vault {
         let path = meta.join(FILE);
         let tmp = meta.join(format!(".{FILE}.tmp-{}", std::process::id()));
         std::fs::write(&tmp, serde_json::to_string_pretty(&c)? + "\n")?;
-        std::fs::rename(&tmp, &path)?;
+        super::platform::replace_file(&tmp, &path)?; // --- windows ---
         // `.unboundslate/` is ignored as derived data; the conventions are not derived.
         let gi = meta.join(".gitignore");
         if let Ok(text) = std::fs::read_to_string(&gi) {

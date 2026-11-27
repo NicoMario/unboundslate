@@ -10,6 +10,7 @@ import { CommentsPanel } from "../comments/CommentsPanel";
 import { HistoryTimeline } from "../history/HistoryPanel";
 import { historyApi } from "../history/api";
 import { ToolsPanel } from "../extensions/ToolsPanel";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const LABELS: Record<Panel, string> = { links: "Links", outline: "Outline", history: "History", comments: "Comments", tools: "Tools" }; // --- editor --- outline
 
@@ -62,7 +63,7 @@ export function NoteHeaderActions() {
       <TextAction muted className="min-[1280px]:hidden" onClick={() => toggle("history")} title="Versions of this page">
         History
       </TextAction>
-      <TextAction muted className="min-[1280px]:hidden" onClick={() => toggle("comments")} title="Comments (⌘⌥M on a selection)">
+      <TextAction muted className="min-[1280px]:hidden" onClick={() => toggle("comments")} title={kbd("Comments (⌘⌥M on a selection)")}>
         Comments{open ? <span className="ml-1.5 font-mono text-[12px] text-dim">{open}</span> : null}
       </TextAction>
     </>

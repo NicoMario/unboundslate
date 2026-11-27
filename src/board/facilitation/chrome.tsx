@@ -5,17 +5,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pause, Play, X } from "lucide-react";
 import { REACTIONS } from "../mural";
 import { clock, remainingMs, timerActive, useTimer } from "./timer";
+import { kbd } from "../../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 export const KEYS = {
-  outline: "⌥O",
-  presenter: "⌥P",
-  present: "⌘⏎",
-  timer: "⌥T",
-  private: "⌥H",
-  reveal: "⌥R",
-  vote: "⌥V",
-  nextVoter: "⌥N",
-  celebrate: "⌥C",
+  outline: kbd("⌥O"),
+  presenter: kbd("⌥P"),
+  present: kbd("⌘⏎"),
+  timer: kbd("⌥T"),
+  private: kbd("⌥H"),
+  reveal: kbd("⌥R"),
+  vote: kbd("⌥V"),
+  nextVoter: kbd("⌥N"),
+  celebrate: kbd("⌥C"),
   laser: "hold Q",
 } as const;
 
@@ -167,17 +168,17 @@ export function SessionStrip({ left, top = 12, vote, onNextVoter, onEndVote, onO
         <div className="relative flex items-center gap-3 px-3" role="timer" aria-label={done ? "Time is up" : `Timer ${clock(rem)}${s.paused !== null ? ", paused" : ""}`}>
           {active ? (
             <>
-              <button onClick={() => (s.paused !== null ? s.resume() : s.pause())} aria-label={s.paused !== null ? "Resume the timer" : "Pause the timer"} title={`${s.paused !== null ? "Resume" : "Pause"} (⌥T)`} className="hover:text-bone">
+              <button onClick={() => (s.paused !== null ? s.resume() : s.pause())} aria-label={s.paused !== null ? "Resume the timer" : "Pause the timer"} title={`${s.paused !== null ? "Resume" : "Pause"} (${kbd("⌥T")})`} className="hover:text-bone">
                 {s.paused !== null ? <Play size={14} strokeWidth={1.5} /> : <Pause size={14} strokeWidth={1.5} />}
               </button>
               <span className={`w-[52px] text-center font-mono text-[15px] tabular-nums ${warn ? "text-amber" : s.paused !== null ? "text-steel" : "text-bone"}`}>{clock(rem)}</span>
-              <button onClick={() => s.add(1)} title="Add a minute (⌥1)" className="font-mono text-[12px] hover:text-bone">
+              <button onClick={() => s.add(1)} title={kbd("Add a minute (⌥1)")} className="font-mono text-[12px] hover:text-bone">
                 +1
               </button>
-              <button onClick={() => s.add(5)} title="Add five minutes (⌥5)" className="font-mono text-[12px] hover:text-bone">
+              <button onClick={() => s.add(5)} title={kbd("Add five minutes (⌥5)")} className="font-mono text-[12px] hover:text-bone">
                 +5
               </button>
-              <button onClick={s.stop} aria-label="Stop the timer" title="Stop (⇧⌥T)" className="hover:text-bone">
+              <button onClick={s.stop} aria-label="Stop the timer" title={kbd("Stop (⇧⌥T)")} className="hover:text-bone">
                 <X size={14} strokeWidth={1.5} />
               </button>
               <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-px bg-rule">
@@ -264,13 +265,13 @@ export function PresentBar({ index, total, label, hidden, onPrev, onNext, onDone
           →
         </button>
         <span className="flex items-center gap-4 border-l border-line px-4 text-[13px]">
-          <button aria-pressed={outlineOpen} onClick={onOutline} title="Outline and notes (⌥O)" className={outlineOpen ? "text-bone" : "hover:text-bone"}>
+          <button aria-pressed={outlineOpen} onClick={onOutline} title={kbd("Outline and notes (⌥O)")} className={outlineOpen ? "text-bone" : "hover:text-bone"}>
             Outline
           </button>
           <button aria-pressed={laser} onClick={onLaser} title="Laser (hold Q or L)" className={laser ? "text-bone" : "hover:text-bone"}>
             Laser
           </button>
-          <button onClick={onCelebrate} title="Celebrate (⌥C)" className="hover:text-bone">
+          <button onClick={onCelebrate} title={kbd("Celebrate (⌥C)")} className="hover:text-bone">
             Celebrate
           </button>
           <button onClick={onDone} title="Stop presenting (Esc)" className="text-bone hover:text-signal">

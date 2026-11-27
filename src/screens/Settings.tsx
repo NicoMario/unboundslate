@@ -19,6 +19,8 @@ import { ImportSection } from "./Import";
 import { Settings as CalendarSettings } from "../calendar/Settings";
 // --- onboarding ---
 import { VaultTab, CloudHealthSection } from "./VaultSettings";
+import { PlatformSection } from "./PlatformInfo"; // --- windows ---
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const TABS = [
   { id: "vault", label: "Vault" }, // --- onboarding ---
@@ -142,6 +144,7 @@ function HealthTab() {
       )}
       {/* --- onboarding --- conflict copies, online-only files, leftover temp files */}
       <CloudHealthSection />
+      <PlatformSection /> {/* --- windows --- OCR, secrets, shortcuts of this platform */}
     </div>
   );
 }
@@ -376,7 +379,7 @@ function ConventionsView() {
         <PrimaryButton onClick={() => void apply()} disabled={busy !== null || (!changed && conventions?.exists === true)}>
           {busy === "apply" ? "Applying" : conventions?.exists ? "Apply changes" : "Apply conventions"}
         </PrimaryButton>
-        <span className="text-steel">Writes .unboundslate/conventions.json and re-indexes. No note is changed; ⌘Z restores the previous rules.</span>
+        <span className="text-steel">{kbd("Writes .unboundslate/conventions.json and re-indexes. No note is changed; ⌘Z restores the previous rules.")}</span>
       </div>
     </div>
   );

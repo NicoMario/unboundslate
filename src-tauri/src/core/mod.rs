@@ -47,6 +47,11 @@ pub mod safe_save;
 mod safety_tests;
 pub mod secret_scan;
 pub mod writelock;
+// --- windows --- platform differences (folders, file names, links, capabilities)
+pub mod platform;
+pub mod cloud_windows;
+#[cfg(test)]
+mod platform_tests;
 // --- pages (Notion/OneNote) ---
 pub mod pages;
 // --- work (Trello/Jira) ---

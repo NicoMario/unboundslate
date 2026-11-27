@@ -14,6 +14,7 @@ import { rankedTasks, useSlate } from "../lib/store";
 import { Dot, PrimaryButton, TextAction } from "./ui";
 // --- C2-work --- board actions with their shortcuts
 import { runFirstWorkAction, WorkActionList } from "../work/WorkActionList";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 export function CommandLine() {
   const { openCommand, commandOpen } = useSlate();
@@ -31,7 +32,7 @@ export function CommandLine() {
         onFocus={() => !commandOpen && openCommand()}
         className="flex-1 bg-transparent text-[16px] text-bone outline-none placeholder:text-steel focus-visible:outline-none"
       />
-      <span className="font-mono text-[12px] text-steel">⌘K</span>
+      <span className="font-mono text-[12px] text-steel">{kbd("⌘K")}</span>
     </label>
   );
 }
@@ -336,7 +337,7 @@ export function CommandOverlay() {
                 Cancel
               </TextAction>
               <span className="flex-1" />
-              <span className="text-steel">Undo with ⌘Z until you quit</span>
+              <span className="text-steel">{kbd("Undo with ⌘Z until you quit")}</span>
             </div>
           </>
         )}

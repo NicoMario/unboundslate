@@ -428,7 +428,7 @@ impl Vault {
         if let Ok(text) = serde_json::to_string_pretty(s) {
             let tmp = super::writelock::temp_path(&dir.join(STATE_FILE)); // --- data safety ---
             if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(tmp, dir.join(STATE_FILE));
+                let _ = super::platform::replace_file(tmp, dir.join(STATE_FILE)); // --- windows ---
             }
         }
     }

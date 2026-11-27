@@ -19,6 +19,7 @@ import { closeAt, loadTabs, tabs, tabsStore, useTabs } from "../editor/tabs"; //
 import { NoteHeaderActions, NoteRail, NoteSession } from "../notepanel/NoteRail";
 import { usePanel } from "../notepanel/store";
 import { HistoryMain } from "../history/HistoryPanel";
+import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
 
 const TASK_TYPES = ["task", "story", "epic"];
 
@@ -536,7 +537,7 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
           </div>
           {mode === "source" ? (
             <PrimaryButton onClick={() => void saveSource()} disabled={!dirty || saving} className="mt-6 h-10 shrink-0 px-5 text-[14px]">
-              {saving ? "Saving" : "Save"} <span className="ml-2 font-mono text-[12px]">⌘S</span>
+              {saving ? "Saving" : "Save"} <span className="ml-2 font-mono text-[12px]">{kbd("⌘S")}</span>
             </PrimaryButton>
           ) : (
             isMarkdown && (

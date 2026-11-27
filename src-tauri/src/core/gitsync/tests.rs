@@ -279,6 +279,7 @@ fn offline_keeps_everything_and_reports_a_plain_error() {
 }
 
 #[test]
+#[cfg(unix)] // --- windows --- the stand-in hook needs an executable bit
 fn interrupted_push_is_retried_without_loss() {
     let r = bare();
     let (_d1, a) = vault();

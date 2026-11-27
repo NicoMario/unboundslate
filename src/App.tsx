@@ -19,6 +19,7 @@ import { useTabFocus } from "./components/useTabFocus";
 import { Onboarding } from "./screens/Onboarding";
 import { useStage } from "./board/stage"; // --- stage v4 ---
 import { startAppBench } from "./board/engine/appBench"; // --- engine ---
+import { isMac } from "./lib/platform"; // --- windows ---
 
 // The editor (TipTap, KaTeX) and the graph load with the Knowledge screen.
 const Knowledge = lazy(() => import("./screens/Knowledge").then((m) => ({ default: m.Knowledge })));
@@ -67,6 +68,12 @@ export default function App() {
       const s = useSlate.getState();
       if (s.onboarding) return; // --- onboarding --- no shell shortcuts until a vault is open
       const mod = e.metaKey || e.ctrlKey;
+      // --- windows --- no app menu catches Ctrl+W there: close the note tab (or the window) here
+      if (!isMac && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        void import("./editor/tabs").then((m) => m.closeTabOrWindow());
+        return;
+      }
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         s.closeSwitcher();

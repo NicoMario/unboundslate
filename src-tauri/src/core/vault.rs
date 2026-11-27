@@ -252,6 +252,8 @@ pub fn slugify(title: &str) -> String {
     let slug: String = slug.chars().take(80).collect();
     if slug.is_empty() {
         "untitled".into()
+    } else if super::platform::is_reserved_windows_name(&slug) {
+        format!("{slug}_") // --- windows --- `con.md` cannot exist on Windows
     } else {
         slug
     }
@@ -269,7 +271,7 @@ impl Vault {
     pub fn open_in(root: impl Into<PathBuf>, cache_base: &Path) -> CoreResult<Arc<Self>> {
         let root: PathBuf = root.into();
         std::fs::create_dir_all(&root)?;
-        let root = root.canonicalize()?;
+        let root = super::platform::canonicalize(&root)?; // --- windows --- no `\\?\` prefix
         let location = super::cloud::detect(&root);
         let state_dir = super::cloud::state_dir_for(&root, cache_base, location.as_ref());
         Self::open_at(root, state_dir, location)
@@ -319,7 +321,7 @@ impl Vault {
     pub fn open_ephemeral(root: impl Into<PathBuf>) -> CoreResult<Arc<Self>> {
         let root: PathBuf = root.into();
         std::fs::create_dir_all(&root)?;
-        let root = root.canonicalize()?;
+        let root = super::platform::canonicalize(&root)?; // --- windows ---
         let (events, _) = broadcast::channel(1024);
         // --- conventions/ux ---
         let conventions = std::sync::RwLock::new(Arc::new(super::conventions::Conventions::load(&root)));
@@ -347,6 +349,12 @@ impl Vault {
 
     fn recognizer(&self) -> Option<Arc<dyn super::ocr::TextRecognizer>> {
         self.recognizer.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    // --- windows ---
+    /// The text recognizer in use (`None`: no OCR on this platform or it is off).
+    pub fn recognizer_name(&self) -> Option<&'static str> {
+        self.recognizer().map(|r| r.name())
     }
 
     /// Read the handwriting on one asset's layer (new or changed strokes
@@ -423,7 +431,9 @@ impl Vault {
         {
             return Err(CoreError::PathEscape(rel.to_string()));
         }
-        let abs = self.root.join(rel_path);
+        // --- windows --- joined component by component, so `/` in `rel` is a
+        // separator even under a `\\?\` root (where Windows takes it literally).
+        let abs = rel.split('/').filter(|c| !c.is_empty() && *c != ".").fold(self.root.clone(), |p, c| p.join(c));
         self.ensure_contained(&abs, rel)?;
         Ok(abs)
     }
@@ -435,7 +445,7 @@ impl Vault {
     fn ensure_contained(&self, abs: &Path, rel: &str) -> CoreResult<()> {
         let mut p: &Path = abs;
         loop {
-            match std::fs::canonicalize(p) {
+            match super::platform::canonicalize(p) { // --- windows --- same spelling as the root
                 Ok(real) => {
                     return if real.starts_with(&self.root) {
                         Ok(())
@@ -472,6 +482,7 @@ impl Vault {
         if std::fs::symlink_metadata(&abs).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
             return Err(CoreError::PathEscape(format!("{rel} is a symbolic link; edit the file it points to instead")));
         }
+        super::platform::check_new_path(&self.root, rel, &abs)?; // --- windows --- portable new names
         Ok(abs)
     }
 

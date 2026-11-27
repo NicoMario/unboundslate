@@ -34,7 +34,7 @@ fn atomic_json(path: &std::path::Path, value: &serde_json::Value) -> CoreResult<
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string_pretty(value)? + "\n")?;
-    std::fs::rename(&tmp, path)?;
+    super::platform::replace_file(&tmp, path)?; // --- windows ---
     Ok(())
 }
 

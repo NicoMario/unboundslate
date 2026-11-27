@@ -13,6 +13,22 @@ npm run dev            # UI only: http://localhost:1420/preview.html?screen=toda
 npm run mcp -- --vault ./my-vault --http --port 4317   # headless MCP/REST server
 ```
 
+### Windows developer build
+
+Use 64-bit Windows with Git for Windows, Node.js, the Rust MSVC toolchain, the Visual Studio Desktop development with C++ workload and a Windows SDK, and the Microsoft Edge WebView2 Runtime. See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows) for setup.
+
+In PowerShell at the repository root:
+
+```powershell
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+}
+npm ci
+npm run tauri dev
+```
+
+For local testing, choose a disposable vault on the onboarding screen. Vision OCR and macOS Keychain integrations require macOS.
+
 ## Test gates
 
 Every pull request must pass all of these:

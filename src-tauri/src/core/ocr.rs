@@ -301,6 +301,7 @@ mod tests {
     }
 
     /// Block capitals drawn as strokes, like a pen would.
+    #[cfg(target_os = "macos")]
     fn letters(word: &str, x0: f32, y0: f32, size: f32) -> Vec<String> {
         let mut out = Vec::new();
         let mut x = x0;

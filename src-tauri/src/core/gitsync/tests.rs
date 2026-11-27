@@ -287,6 +287,7 @@ fn interrupted_push_is_retried_without_loss() {
     // The remote refuses the next push (a hook standing in for a dropped connection).
     let hook = r.path.join("hooks/pre-receive");
     std::fs::write(&hook, "#!/bin/sh\necho 'simulated interruption' >&2\nexit 1\n").unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     write(&a, "notes/plan.md", &note(&["changed", "before", "the", "push"]));
     assert!(a.git_sync_once(&ctx("Studio")).is_err());

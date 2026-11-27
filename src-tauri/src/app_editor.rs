@@ -101,8 +101,12 @@ pub fn daily_of(state: State<'_, SlateState>, path: String) -> CmdResult<Option<
 const CLOSE_TAB: &str = "us-close-tab";
 
 pub fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
-    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    #[cfg(target_os = "macos")]
+    use tauri::menu::AboutMetadata;
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+    #[cfg(target_os = "macos")]
     let pkg = app.package_info();
+    #[cfg(target_os = "macos")]
     let about = AboutMetadata { name: Some(pkg.name.clone()), version: Some(pkg.version.to_string()), ..Default::default() };
     let close_tab = MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?;
     Menu::with_items(

@@ -88,6 +88,7 @@ Desktop shell and core (Rust)
   Apache-2.0 or BSD-3-Clause)
 - chacha20poly1305, argon2, hmac, sha2 (RustCrypto, MIT or Apache-2.0)
 - keyring (MIT or Apache-2.0)
+- dunce, for Windows paths passed to Git (CC0-1.0, MIT-0, or Apache-2.0)
 - webpki-roots (CDLA-Permissive-2.0)
 
 User interface (npm)

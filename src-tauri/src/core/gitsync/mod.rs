@@ -763,7 +763,7 @@ impl Vault {
         let fast_forward = head.as_ref().is_none_or(|h| g.is_ancestor(h, &theirs));
         let before = head.clone();
         if fast_forward {
-            let o = g.raw(&["merge", "--ff-only", "--quiet", &theirs], git::LOCAL_TIMEOUT)?;
+            let o = g.raw_with_identity(&["merge", "--ff-only", "--quiet", &theirs], git::LOCAL_TIMEOUT)?;
             if !o.ok {
                 return Err(CoreError::Invalid(git::explain("merge", &o.stderr)));
             }
@@ -785,7 +785,7 @@ impl Vault {
             args.push("--allow-unrelated-histories");
         }
         args.push(theirs);
-        let o = g.raw(&args, git::LOCAL_TIMEOUT)?;
+        let o = g.raw_with_identity(&args, git::LOCAL_TIMEOUT)?;
         if !g.git_dir_has("MERGE_HEAD") {
             // git refused before starting (e.g. a file changed meanwhile).
             let _ = std::fs::remove_file(&marker);

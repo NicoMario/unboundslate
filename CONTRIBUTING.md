@@ -29,6 +29,8 @@ npm run tauri dev
 
 For local testing, choose a disposable vault on the onboarding screen. Vision OCR and macOS Keychain integrations require macOS.
 
+Stop the PowerShell development command before running Rust tests so Cargo can replace the Windows executable.
+
 ## Test gates
 
 Every pull request must pass all of these:

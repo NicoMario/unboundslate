@@ -788,7 +788,7 @@ mod tests {
         let text = note_text(&v, &rel);
         assert!(text.contains("title: Acme sync (Google)") && text.contains("location: Room 4.12") && text.contains("start: 2026-11-25T11:00"), "{text}");
         let trash = v.root().join(".unboundslate/trash");
-        assert!(walkdir::WalkDir::new(&trash).into_iter().filter_map(Result::ok).any(|e| e.path().to_string_lossy().ends_with(&rel)), "local copy kept");
+        assert!(walkdir::WalkDir::new(&trash).into_iter().filter_map(Result::ok).any(|e| e.path().ends_with(&rel)), "local copy kept");
         // In sync afterwards.
         let again = v.calendar_sync_account(&g, ME, now()).unwrap();
         assert!(again.pushed.is_empty() && again.conflicts.is_empty(), "{again:?}");

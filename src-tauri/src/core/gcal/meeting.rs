@@ -323,7 +323,9 @@ mod tests {
 
         // Action items → tasks in the client's board, once.
         let now = chrono::NaiveDate::from_ymd_opt(2026, 11, 26).unwrap().and_hms_opt(15, 0, 0).unwrap();
-        let edited = text.replace("- [ ] \n", "- [ ] Send escalation matrix fri 30m\n- [ ] Ask about pilot shops\n");
+        assert!(text.lines().any(|line| line == "- [ ] "), "action item placeholder missing");
+        let eol = crate::core::frontmatter::detect_eol(&text);
+        let edited = text.replacen("- [ ] ", &format!("- [ ] Send escalation matrix fri 30m{eol}- [ ] Ask about pilot shops"), 1);
         std::fs::write(dir.path().join(&note.path), &edited).unwrap();
         v.index_file(&dir.path().join(&note.path)).unwrap();
         let made = v.sync_meeting_tasks(&note.id, now).unwrap();

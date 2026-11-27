@@ -89,9 +89,11 @@ impl Git {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(git_binary());
+        #[cfg(test)]
+        crate::core::test_git::isolate_config(&mut cmd);
         cmd.arg("-C").arg(&self.dir);
-        // No pager, no colours, stable messages, no fsmonitor daemons.
-        for c in ["core.pager=cat", "color.ui=false", "core.quotepath=false", "advice.detachedHead=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30"] {
+        // Preserve vault bytes across machines with different Git line-ending defaults.
+        for c in ["core.autocrlf=false", "core.pager=cat", "color.ui=false", "core.quotepath=false", "advice.detachedHead=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30"] {
             cmd.arg("-c").arg(c);
         }
         cmd.args(args);
@@ -178,20 +180,26 @@ impl Git {
         }
     }
 
-    /// `git commit` with the user's identity, or the fallback one when the
-    /// user has none configured. Hooks and signing are skipped: this runs
-    /// unattended in the background and must never wait for a pinentry.
-    pub fn commit(&self, message: &str, extra: &[&str]) -> CoreResult<()> {
+    /// Git requires an identity for commits and for starting a merge, even
+    /// when the merge is a fast-forward or uses `--no-commit`.
+    pub(super) fn raw_with_identity(&self, args: &[&str], timeout: Duration) -> CoreResult<Output> {
         let has_identity = self.raw(&["config", "user.email"], LOCAL_TIMEOUT).map(|o| o.ok && !o.text().trim().is_empty()).unwrap_or(false);
+        if has_identity {
+            return self.raw(args, timeout);
+        }
         let name = format!("user.name={}", self.fallback_identity.0);
         let email = format!("user.email={}", self.fallback_identity.1);
-        let mut args: Vec<&str> = vec!["-c", "commit.gpgsign=false"];
-        if !has_identity {
-            args.extend(["-c", &name, "-c", &email]);
-        }
-        args.extend(["commit", "--quiet", "--no-verify", "-m", message]);
+        let mut configured = vec!["-c", name.as_str(), "-c", email.as_str()];
+        configured.extend_from_slice(args);
+        self.raw(&configured, timeout)
+    }
+
+    /// Hooks and signing are skipped for unattended commits.
+    pub fn commit(&self, message: &str, extra: &[&str]) -> CoreResult<()> {
+        let mut args = vec!["-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", message];
         args.extend(extra);
-        self.run(&args).map(|_| ())
+        let o = self.raw_with_identity(&args, LOCAL_TIMEOUT)?;
+        if o.ok { Ok(()) } else { Err(CoreError::Invalid(explain("commit", &o.stderr))) }
     }
 
     pub fn rev(&self, name: &str) -> Option<String> {

@@ -16,10 +16,15 @@ struct Remote {
 fn bare() -> Remote {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("remote.git");
-    let o = std::process::Command::new(git::git_binary()).args(["init", "--quiet", "--bare"]).arg(&path).output().unwrap();
-    assert!(o.status.success());
-    std::process::Command::new(git::git_binary()).arg("-C").arg(&path).args(["symbolic-ref", "HEAD", "refs/heads/main"]).output().unwrap();
+    init_bare(&path);
     Remote { _dir: dir, path }
+}
+
+fn init_bare(path: &std::path::Path) {
+    let mut cmd = std::process::Command::new(git::git_binary());
+    crate::core::test_git::isolate_config(&mut cmd);
+    let o = cmd.args(["init", "--quiet", "--bare", "--initial-branch=main"]).arg(path).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
 
 fn ctx(host: &str) -> SyncContext {
@@ -60,7 +65,7 @@ fn files_of(v: &Vault) -> Vec<String> {
         .into_iter()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().strip_prefix(v.root()).unwrap().to_string_lossy().to_string())
+        .map(|e| v.rel_path(e.path()).unwrap())
         .filter(|p| (!p.starts_with(".git/") && !p.starts_with(".unboundslate/")) || KEPT_META_FILES.iter().any(|k| p == &format!(".unboundslate/{k}")))
         .collect();
     out.sort();
@@ -139,6 +144,29 @@ fn second_mac_joins_and_edits_on_both_sides_merge_cleanly() {
     assert_eq!(files_of(&a), files_of(&b));
     for s in [a.git_sync_status(), b.git_sync_status()] {
         assert_eq!((s.ahead, s.behind, s.waiting), (0, 0, 0), "{s:?}");
+    }
+}
+
+#[test]
+fn sync_preserves_lf_and_crlf_bytes_with_autocrlf_configured() {
+    let r = bare();
+    let (_d1, a) = vault();
+    let (_d2, b) = vault();
+    for v in [&a, &b] {
+        let git = Git::new(v.root());
+        git.run(&["init", "--quiet"]).unwrap();
+        git.run(&["config", "--local", "core.autocrlf", "true"]).unwrap();
+    }
+    let files = [("lf.md", "# LF\n\ncontents\n"), ("crlf.md", "# CRLF\r\n\r\ncontents\r\n")];
+    for (path, text) in files {
+        write(&a, path, text);
+    }
+    setup(&a, &r, "Studio");
+    setup(&b, &r, "Air");
+    let remote = Git::new(&r.path);
+    for (path, text) in files {
+        assert_eq!(remote.bytes(&["show", &format!("main:{path}")]).unwrap(), text.as_bytes(), "{path}");
+        assert_eq!(read(&b, path), text, "{path}");
     }
 }
 
@@ -572,7 +600,7 @@ impl github::RepoApi for FakeGithub {
             return Err(crate::core::CoreError::Invalid("GitHub refused the request (422): a repository with this name probably exists already".into()));
         }
         let path = self.dir.path().join(format!("{name}.git"));
-        std::process::Command::new(git::git_binary()).args(["init", "--quiet", "--bare"]).arg(&path).output().unwrap();
+        init_bare(&path);
         self.created.lock().unwrap().push((name.into(), private));
         Ok(github::RepoInfo {
             full_name: format!("alex-morgan/{name}"),

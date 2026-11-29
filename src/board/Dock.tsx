@@ -97,7 +97,7 @@ export function Dock({ tool, panel, stickyColor, pen, onTool, onPanel, onStickyC
         <Btn label="Text" keys="T" active={tool === "text"} onClick={() => onTool("text")}>
           <Type {...ic} />
         </Btn>
-        <Btn label="Shapes" keys="R" active={tool === "shape"} expanded={panel === "shapes"} onClick={() => { onTool("shape"); onPanel(panel === "shapes" ? null : "shapes"); }}>
+        <Btn label="Object library" keys="R" active={tool === "shape"} expanded={panel === "shapes"} onClick={() => { onTool("shape"); onPanel(panel === "shapes" ? null : "shapes"); }}>
           <Square {...ic} />
         </Btn>
         <Btn label="Line and arrow" keys="L" active={tool === "line"} onClick={() => onTool("line")}>

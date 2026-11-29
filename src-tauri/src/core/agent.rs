@@ -1609,7 +1609,7 @@ impl Vault {
             },
             "canvas": {
                 "node_types": ["sticky", "text", "frame", "shape", "card", "file", "image", "table", "icon", "link", "line", "ink"],
-                "shapes": {"rect": "process", "rounded": "process", "terminator": "start/end", "decision": "decision", "parallelogram": "input/output", "database": "data store", "document": "document", "service": "predefined process", "hexagon": "preparation", "trapezoid": "manual operation", "circle": "connector", "actor": "actor", "cloud": "external system", "callout": "comment", "triangle": "marker", "star": "marker", "arrow": "marker"},
+                "shapes": {"rect": "process", "rounded": "process", "terminator": "start/end", "decision": "decision", "parallelogram": "input/output", "database": "data store", "document": "document", "service": "predefined process", "hexagon": "preparation", "trapezoid": "manual operation", "circle": "connector", "actor": "actor", "cloud": "external system", "callout": "comment", "triangle": "marker", "star": "marker", "arrow": "marker", "delay": "delay", "handoff": "handoff", "component": "service", "queue": "queue"},
                 "style": {"stroke": "#hex or colour preset", "strokeWidth": "1-12", "dash": "solid | dashed | dotted", "fill": "#hex, preset or none", "textColor": "#hex", "fontSize": "number", "align": "left | center | right", "route (connectors)": "curved | straight | elbow", "width (connectors)": "1-8"},
                 "tables": "cells: rows of strings, first row is the header",
                 "lines": "free lines (points relative to x/y) whose ends touch two items count as a connection",

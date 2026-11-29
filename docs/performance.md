@@ -133,6 +133,8 @@ Mean / p95 frame interval in ms (dropped frames in brackets). Idle p95 (calibrat
 
 Budgets: 10k pan and zoom p95 ≤ 16.7 ms (60 fps) — **met** (p95 equals the idle calibration of the harness, 17–18 ms, in the app and in Playwright); 25k p95 ≤ 25 ms — **met** (17–18 ms); first paint of 10k ≤ 1 s — **met** (83 ms in the app, 155 ms in Playwright); 200-item drag ≥ 50 fps — **met** (60 fps, no dropped frame in the app). The DOM under the board went from 9,000–78,000 elements to 15.
 
+The [material-library rerun](canvas-stage.md#visual-acceptance-and-renderer-budgets) records the newer object renderer on the same mixed workload, including the native 10k zoom p95 of 20 ms and the 25k zoom p95 of 19 ms. The table above is the original engine-v4 measurement.
+
 ### How to run the benchmark
 
 ```bash

@@ -61,7 +61,9 @@ export function lodLevel(s: number, prev: Level | undefined): Level {
 /** Bitmap scale for an item: exact at rest, √2 buckets while zooming. */
 export function bitmapScale(s: number, zooming: boolean): number {
   if (!zooming) return s;
-  return Math.pow(2, Math.ceil(Math.log2(s) * 2 - 1e-9) / 2);
+  // A moving close-up can reuse a 2× drawing. The settle frame restores
+  // native resolution without allocating multi-megapixel notes mid-pinch.
+  return Math.min(2, Math.pow(2, Math.ceil(Math.log2(s) * 2 - 1e-9) / 2));
 }
 
 export interface OverlayState {
@@ -231,7 +233,7 @@ export class Renderer {
       this.zoomingUntil = t0 + 160;
       this.lastK = k;
     }
-    const zooming = t0 < this.zoomingUntil;
+    const zooming = moving && t0 < this.zoomingUntil;
     const st: RenderStats = { visible: 0, full: 0, greek: 0, block: 0, edges: 0, rasterised: 0, cacheMB: 0, ms: 0 };
     this.pending = false;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -282,7 +284,9 @@ export class Renderer {
       st.visible++;
       const s = Math.min(n.width, n.height) * k;
       if (s < 0.4) continue;
-      const lv = n.type === "line" || n.type === "ink" ? 2 : lodLevel(s, this.levels.get(n.id));
+      // A shallow heading can still have comfortably legible lettering at fit zoom.
+      const readableText = n.type === "text" && (n.style?.fontSize ?? 16) * k >= 9;
+      const lv = readableText || n.type === "line" || n.type === "ink" ? 2 : lodLevel(s, this.levels.get(n.id));
       this.levels.set(n.id, lv);
       if (lv === 0) {
         st.block++;

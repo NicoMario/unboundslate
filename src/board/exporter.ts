@@ -87,6 +87,7 @@ async function options(doc: CanvasDoc, vault: string, live: Map<string, NodeSumm
     liveTitle: (r) => live.get(r)?.title,
     css: withFont ? await embeddedFont() : undefined,
     palette: themePalette(),
+    background: getComputedStyle(document.documentElement).getPropertyValue("--stage").trim() || undefined,
   };
 }
 

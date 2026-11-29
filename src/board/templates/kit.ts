@@ -141,6 +141,10 @@ export class Kit {
     return id;
   }
 
+  line(x: number, y: number, dx: number, dy: number) {
+    this.nodes.push({ id: this.gen("line"), type: "line", x, y, width: Math.max(1, Math.abs(dx)), height: Math.max(1, Math.abs(dy)), points: [[Math.max(0, -dx), Math.max(0, -dy)], [Math.max(0, dx), Math.max(0, dy)]] });
+  }
+
   link(from: string, to: string, o: { label?: string; fromSide?: Side; toSide?: Side; curved?: boolean } = {}) {
     this.edges.push({ id: this.gen("edge"), fromNode: from, toNode: to, label: o.label, fromSide: o.fromSide, toSide: o.toSide, style: o.curved ? undefined : { route: "elbow" } });
   }

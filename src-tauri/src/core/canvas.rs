@@ -362,6 +362,10 @@ pub fn shape_role(shape: &str) -> Option<&'static str> {
         "document" => "document",
         "service" | "predefined" => "predefined process",
         "hexagon" => "preparation",
+        "delay" => "delay",
+        "handoff" => "handoff",
+        "component" => "service",
+        "queue" => "queue",
         "trapezoid" => "manual operation",
         "circle" => "connector",
         "actor" => "actor",
@@ -698,6 +702,13 @@ mod tests {
             label: label.map(Into::into),
             color: None,
             extra: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn material_shapes_keep_distinct_topology_roles() {
+        for (shape, role) in [("service", "predefined process"), ("component", "service"), ("delay", "delay"), ("handoff", "handoff"), ("queue", "queue")] {
+            assert_eq!(shape_role(shape), Some(role));
         }
     }
 

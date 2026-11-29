@@ -25,8 +25,11 @@ import { api, errorMessage, inTauri, type BoardDoc, type CanvasDoc, type CanvasE
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry } from "../components/ui";
-import { DRAG_MIME, IconPalette, ShapePalette } from "./Library";
+import { DRAG_MIME, IconPalette } from "./Library";
 import { StyleBar } from "./StyleBar";
+// --- canvas materials --- searchable objects and editable assemblies share one placement path
+import { MATERIAL_MIME, MaterialPalette } from "./MaterialPalette";
+import { materialById, placeMaterial, rememberMaterial } from "./materials";
 import { shapeDef } from "./shapes";
 // --- content --- templates v2, auto-layout, AI board actions, live agent edits
 import { clearPrompt, placeTemplate, templateCanvas, type BoardTemplate, type TemplateMeta } from "./templates";
@@ -224,7 +227,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const [editing, setEditing] = useState<string | null>(null);
   const [editingEdge, setEditingEdge] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
-  const [shapeKind, setShapeKind] = useState("rect");
+  // --- canvas materials --- keep the palette choice separate from legacy shape creation
+  const [materialId, setMaterialId] = useState("rect");
+  const shapeKind = shapeDef(materialId).kind;
   const [iconName, setIconName] = useState("database");
   // --- stage v4 --- colour of new stickies and the full-screen stage
   const [stickyColor, setStickyColor] = useState("3");
@@ -476,6 +481,30 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (edit) setEditing(edit);
   };
 
+  // --- canvas materials --- a single undo step, including ordinary connectors
+  const insertMaterial = (id: string, p: Point) => {
+    const m = materialById.get(id);
+    if (!m) return;
+    const used = taken();
+    const { nodes, edges } = placeMaterial(m, p, prefix => {
+      const next = newId(prefix, used);
+      used.add(next);
+      return next;
+    });
+    for (const n of nodes) if (n.type === "sticky") {
+      if (fac.privateMode) n.hidden = true;
+      if (me && me !== "Me" && nodes.length === 1) n.author = me;
+    }
+    const single = nodes.length === 1 ? nodes[0] : null;
+    addNodes(nodes, edges, single && m.id !== "dot" ? single.id : undefined);
+    if (m.family === "Walls") {
+      setSel(new Set());
+      flyTo(fitView(bounds(nodes), size.w, size.h, 80, 1));
+    }
+    rememberMaterial(m);
+    setPanel(null);
+  };
+
   const mindmap = (mode: "child" | "sibling") => {
     const [id] = [...sel];
     const node = id ? byId.get(id) : null;
@@ -693,6 +722,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       // --- conventions/ux --- keep the browser from moving focus back to the
       // board on mousedown: the new item's editor must receive the typing.
       e.preventDefault();
+      // --- canvas materials --- the library occupies the existing shape tool slot
+      if (tool === "shape") {
+        insertMaterial(materialId, p);
+        if (!e.shiftKey) setTool("select");
+        return;
+      }
       const n = createNode(tool, p);
       addNodes([n], [], n.type === "group" || n.type === "table" ? undefined : n.id);
       if (!e.shiftKey) setTool("select");
@@ -1466,13 +1501,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           {panel && panel !== "export" && panel !== "facilitate" && panel !== "arrange" && panel !== "templates" && (
             <div data-overlay="" className="absolute bottom-20 left-1/2 z-30 -translate-x-1/2">
               {panel === "shapes" && (
-                <ShapePalette
-                  active={tool === "shape" ? shapeKind : null}
+                <MaterialPalette
+                  active={tool === "shape" ? materialId : null}
+                  onClose={() => { setPanel(null); refocus(); }}
                   onPick={(k) => {
-                    setShapeKind(k);
+                    setMaterialId(k);
                     setTool("shape");
                     setPanel(null);
-                    refocus();
+                    root.current?.focus({ preventScroll: true });
                   }}
                 />
               )}
@@ -1497,8 +1533,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               pen={pen}
               onTool={(t) => {
                 setTool(t);
-                if (t !== "shape" && t !== "icon") setPanel(null);
-                refocus();
+                // --- canvas materials --- the opening palette owns keyboard focus
+                if (t !== "shape" && t !== "icon") { setPanel(null); refocus(); }
               }}
               onPanel={(p) => setPanel(p)}
               onStickyColor={(c) => {
@@ -1526,13 +1562,16 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           onKeyUp={(e) => e.key === " " && (space.current = false)}
           onPaste={onPaste}
           onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(DRAG_MIME) || e.dataTransfer.types.includes("Files")) e.preventDefault();
+            if (e.dataTransfer.types.includes(MATERIAL_MIME) || e.dataTransfer.types.includes(DRAG_MIME) || e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}
           onDrop={(e) => {
             const p = world(e);
             const item = e.dataTransfer.getData(DRAG_MIME);
             e.preventDefault();
-            if (item) {
+            // --- canvas materials --- drag uses the same geometry and assigns fresh ids
+            const material = e.dataTransfer.getData(MATERIAL_MIME);
+            if (material) insertMaterial(material, p);
+            else if (item) {
               const it = JSON.parse(item) as { kind: "shape" | "icon"; shape?: string; icon?: string };
               const n = it.kind === "shape" ? createNode("shape", p, { shape: it.shape, ...(() => { const [w, h] = shapeDef(it.shape).size; return { width: w, height: h, x: snap(p.x - w / 2), y: snap(p.y - h / 2) }; })() }) : createNode("icon", p, { icon: it.icon });
               addNodes([n], [], n.type === "shape" ? n.id : undefined);

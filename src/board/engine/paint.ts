@@ -6,6 +6,7 @@
 import type { CanvasEdge, CanvasNode, Dash } from "../../lib/api";
 import { colorOf, type EdgeGeometry } from "../model";
 import { rotationOf } from "../mural";
+import { shapeInk, shapeLabel } from "../shapeLabel";
 import { shapeDef } from "../shapes";
 import { INK, INK_SOFT, paperOf, stickyLayout } from "../stage";
 import { baselineIn, font, MONO_STACK, measureWidth, truncate, wrapLines } from "./text";
@@ -272,19 +273,20 @@ export function paintShape(g: CanvasRenderingContext2D, n: CanvasNode, env: Pain
   g.restore();
   const text = n.text ?? "";
   if (text) {
-    const size = st.fontSize ?? 14;
-    const weight = st.bold ? 500 : 400;
-    const lh = size * 1.375;
-    const maxW = n.width * 0.86;
-    const ls = wrapLines(text, size, maxW, weight);
-    const block = ls.length * lh;
-    const actor = n.shape === "actor";
-    const top = actor ? n.y + n.height - block + 28 : n.y + (n.height - block) / 2;
-    g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : P.bone;
-    setFont(g, size, weight);
-    const align = st.align && st.align !== "center" ? st.align : "center";
-    const ax = align === "center" ? n.x + n.width / 2 : align === "right" ? n.x + n.width / 2 + maxW / 2 : n.x + n.width / 2 - maxW / 2;
-    lines(g, ls, ax, top, size, lh, weight, align as CanvasTextAlign);
+    const L = shapeLabel(n);
+    const lh = L.size * 1.25;
+    const top = n.y + L.top + (L.height - L.lines.length * lh) / 2;
+    const align = st.align ?? "center";
+    const left = n.x + L.left;
+    const ax = left + (align === "center" ? L.width / 2 : align === "right" ? L.width : 0);
+    g.save();
+    g.beginPath();
+    g.rect(left, n.y + L.top, L.width, L.height);
+    g.clip();
+    g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : shapeInk(n.shape, fill, P.bone);
+    setFont(g, L.size, L.weight);
+    lines(g, L.lines, ax, top, L.size, lh, L.weight, align);
+    g.restore();
   }
 }
 
@@ -501,7 +503,8 @@ export function paintFace(g: CanvasRenderingContext2D, n: CanvasNode, env: Paint
     g.clip();
     g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : P.bone;
     setFont(g, size, st.bold ? 500 : 400);
-    lines(g, wrapLines(plainMarkdown(n.text || "Text"), size, w, 400), x, y, size, size * 1.5, 400);
+    const weight = st.bold ? 500 : 400;
+    lines(g, wrapLines(plainMarkdown(n.text || "Text"), size, w, weight), x, y, size, size * (st.fontSize ? 1.25 : 1.5), weight);
     g.restore();
     return;
   }

@@ -85,7 +85,7 @@ flowchart LR
 | E2.2 | Author shown on stickies | ✅ | Filled from the display name |
 | E2.2 | Emoji reactions, tagging | ✅ | Monochrome reactions (+1, ✓, ?, !) and sticky tags, read by agents |
 | E2.2 | Automatic clustering by colour, tag or frame | ✅ | Cluster by topic on the device (local model or TF-IDF + k-means) with preview, labelled frames, one undo; MCP `cluster_board` ([canvas.md](canvas.md#templates-layout-and-ai-actions-v4)). Colour and frame clusters in the topology |
-| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
+| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 21 shapes with process and system roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
 | E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 25 templates in 7 categories with facilitation scripts, own templates in the vault, tables, 194 icons, images via paste / drop / picker with OCR |
 | E2.2 | Frames as slides, outline | ✅ | Outline with custom order, facilitator notes and hidden steps; animated camera ([canvas.md](canvas.md#facilitation-v4)) |
 | E2.2 | Follow-me mode | ✗ | Needs real-time collaboration; the `summon` / `follow` messages exist (`facilitation/session.ts`) for that layer |
@@ -143,7 +143,7 @@ flowchart LR
 | Area | Status | Notes |
 | --- | --- | --- |
 | Cold start < 800 ms, note switch < 30 ms, RAM < 250 MB | ◐ | Not measured |
-| 60 FPS with 3 000+ canvas elements | ✅ | Rendering engine v4: 10,000 items pan, pinch zoom and 200-item drag at 60 fps (p95 17–18 ms) in the real app window (WKWebView, DPR 2) and Playwright WebKit; 25,000 items p95 17–18 ms; first frame of 10k 83 ms (docs/performance.md § Board rendering) |
+| 60 FPS with 3 000+ canvas elements | ◐ | Material-wall measurements in the native 2× window: 10k first paint 83 ms, 200-item drag 60 fps, pan p95 18–19 ms, zoom p95 20 ms. The strict 16.7 ms interval remains open ([canvas-stage.md](canvas-stage.md#visual-acceptance-and-renderer-budgets)). |
 | Canvas motion: eased zoom, drag inertia, native pinch, zoom 2 %–800 % | ✅ | `flyTo` ease-out 200 ms for buttons, keys, fit, selection, frames; hand / Space fling with friction; ctrl-wheel and WebKit gesture events (engine/camera.ts, input.ts) |
 | Canvas accessibility of canvas-drawn items (screen reader list, Tab between items) | ✗ | Items drawn on the scene canvas are invisible to VoiceOver; planned as an off-screen list of visible items |
 | 25 000+ file vaults | ◐ | Not measured |
@@ -183,8 +183,9 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 ([canvas-stage.md](canvas-stage.md)); shapes, connectors and frames not yet restyled |
-| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✅ | Rendering engine v4: p95 18 ms at 10k and 25k items in the real WebKit window ([performance.md](performance.md#board-rendering)); not yet measured in WebView2 on Windows |
+| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 ([canvas-stage.md](canvas-stage.md)); material-library shapes and paper implemented; connector routing and facilitation tracked separately |
+| Workshop object library and example walls | ✅ | Three paper formats, 21 shapes, six editable assemblies, three complete walls, bilingual search, device-local recents and matched text layout in export ([canvas-stage.md](canvas-stage.md#object-library-and-workshop-walls)) |
+| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ◐ | Native 25k pan/zoom p95 18–19 ms and 59.9 fps dragging 200 items. The 10k p95 target and native Windows measurements remain open ([canvas-stage.md](canvas-stage.md#visual-acceptance-and-renderer-budgets)). |
 | Presentation outline with custom order, notes, hidden steps | ✅ | C1-facilitation: `outline` extension, drag to reorder, notes, hide until revealed, eased camera (≤ 540 ms), `03 / 08` progress; agents read `## Outline` |
 | Timer pause, +1/+5 min, end chime, focus sound | ✅ | C1-facilitation: WebAudio chime and focus sound (off by default), no audio files |
 | Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | C1-facilitation: all settings, live counter, results panel, Select top N, Markdown to board/clipboard, `## Voting sessions` for agents. Missing: CSV, voting from participants' own devices |

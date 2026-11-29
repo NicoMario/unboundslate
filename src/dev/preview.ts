@@ -11,7 +11,8 @@ import { plan } from "../lib/planner";
 // --- work (Trello/Jira) ---
 import { workMock } from "./preview-work";
 // --- calendar ---
-import { calendarMock } from "./calendarMock";
+import { planningMock } from "./preview-planning"; // --- work planning ---
+import { calendarMock, loadCalendarFixture } from "./calendarMock";
 // --- onboarding ---
 import { onboardingInfo, onboardingMock, onboardingPreview } from "./preview-onboarding";
 import { contentMock } from "./preview-content"; // --- content ---
@@ -32,6 +33,10 @@ const fixturesUrl = new URLSearchParams(location.search).get("fixtures");
 const fx = (fixturesUrl ? await (await fetch(fixturesUrl)).json() : fixtures) as unknown as Any;
 const importFixtures = importFixtureData as unknown as Any;
 const params = new URLSearchParams(location.search);
+
+// --- work planning --- accept a copied planning vault through the existing fixture loader.
+if (params.get("view") === "planning") localStorage.setItem("us-work-view", "planning");
+if (fixturesUrl) loadCalendarFixture(fx);
 
 // Optional fixed clock: ?now=YYYY-MM-DDTHH:MM (local time).
 const nowParam = params.get("now");
@@ -167,6 +172,9 @@ mockWindows("main");
 mockIPC((cmd, args) => {
   const a = (args ?? {}) as Any;
   if (cmd.startsWith("plugin:event|")) return 0;
+  // --- work planning --- in-memory review, capacity and undo
+  const decision = planningMock(cmd, a, fx, blocksFor);
+  if (decision !== undefined) return decision;
   // --- calendar ---
   const cal = calendarMock(cmd, a, fx, blocksFor);
   if (cal !== undefined) return cal;

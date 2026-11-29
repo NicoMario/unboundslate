@@ -81,6 +81,8 @@ pub mod extensions;
 pub mod history;
 // --- C2-work ---
 pub mod work_board;
+pub mod cycle_plan;
+pub mod planning_edits;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

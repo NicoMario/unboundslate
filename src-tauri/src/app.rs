@@ -1264,6 +1264,10 @@ pub fn run() {
             history::extension_set_enabled,
             history::extension_apply_edit,
             // --- C2-work ---
+            // --- work planning --- shared decision report and reviewed file edits
+            work_board::cycle_plan,
+            work_board::planning_cycles,
+            work_board::edit_plan,
             work_board::work_board_prefs,
             work_board::save_work_board_prefs,
             work_board::work_views,

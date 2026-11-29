@@ -16,10 +16,13 @@ const Gantt = lazy(() => import("../work/Gantt").then((m) => ({ default: m.Gantt
 const Matrix = lazy(() => import("../work/Matrix").then((m) => ({ default: m.Matrix })));
 const Automations = lazy(() => import("../work/Automations").then((m) => ({ default: m.Automations })));
 
-type View = "outline" | "board" | "gantt" | "table" | "matrix" | "automations";
+const Planning = lazy(() => import("../work/planning/Planning").then(m => ({ default: m.Planning })));
+
+type View = "planning" | "outline" | "board" | "gantt" | "table" | "matrix" | "automations";
 const VIEWS: { id: View; label: string }[] = [
   { id: "outline", label: "Outline" },
   { id: "board", label: "Board" },
+  { id: "planning", label: "Planning" },
   { id: "gantt", label: "Gantt" },
   { id: "table", label: "Table" },
   { id: "matrix", label: "Matrix" },
@@ -36,7 +39,8 @@ export function Work() {
   const [showDone, setShowDone] = useState(() => localStorage.getItem("us-show-done") === "1");
   // --- lead/work-layout --- Board and Gantt get the full width: no object tree,
   // a compact header, and the task details as a column you open with `i`.
-  const wide = view === "board" || view === "gantt";
+  const planning = view === "planning";
+  const wide = view === "board" || view === "gantt" || planning;
   const [details, setDetails] = useState(() => localStorage.getItem("us-work-details") === "1");
   const toggleDetails = () =>
     setDetails((d) => {
@@ -44,7 +48,7 @@ export function Work() {
       return !d;
     });
   useEffect(() => {
-    if (!wide) return;
+    if (!wide || planning) return;
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
       if (e.key !== "i" || e.metaKey || e.ctrlKey || e.altKey || s.commandOpen || s.switcherOpen || s.screen !== "work") return;
@@ -54,7 +58,7 @@ export function Work() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [wide]);
+  }, [wide, planning]);
 
   const items = useMemo(() => (project ? work.filter((t) => (t.task.project ?? "") === project) : work), [work, project]);
   const open = items.filter((i) => !i.done);
@@ -79,7 +83,7 @@ export function Work() {
     <div
       className={
         wide
-          ? `grid min-h-0 flex-1 ${details ? "grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-cols-[minmax(0,1fr)_360px]" : "grid-cols-[minmax(0,1fr)]"}`
+          ? `grid min-h-0 flex-1 ${details && !planning ? "grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-cols-[minmax(0,1fr)_360px]" : "grid-cols-[minmax(0,1fr)]"}`
           : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[208px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[232px_minmax(0,1fr)_360px]"
       }
     >
@@ -94,10 +98,10 @@ export function Work() {
       <main className={`flex min-w-0 flex-col overflow-y-auto px-8 min-[1440px]:px-10 ${wide ? "gap-5 py-6" : "gap-7 py-8"}`}>
         <div className="flex items-end justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
-            <span className="text-steel">{crumbs}</span>
-            <h1 className={`m-0 truncate font-light tracking-[-0.035em] ${wide ? "text-[28px]" : "text-[40px]"}`}>{heading}</h1>
+            <span className="text-steel">{planning ? scope ?? "All clients" : crumbs}</span>
+            <h1 className={`m-0 truncate font-light tracking-[-0.035em] ${wide ? "text-[28px]" : "text-[40px]"}`}>{planning ? "Cycle planning" : heading}</h1>
           </div>
-          <div className="flex shrink-0 gap-9">
+          {!planning && <div className="flex shrink-0 gap-9">
             <Telemetry size="md" value={open.length} label="open" />
             <Telemetry size="md" value={blocked} label="blocked" tone={blocked ? "amber" : undefined} />
             {late ? (
@@ -107,7 +111,7 @@ export function Work() {
             ) : (
               <Telemetry size="md" value={nextDue ?? "–"} unit={nextDue !== undefined ? "d" : undefined} label="to next deadline" />
             )}
-          </div>
+          </div>}
         </div>
 
         <div className="flex items-end gap-8">
@@ -122,12 +126,12 @@ export function Work() {
               options={VIEWS}
             />
           </div>
-          {wide && (
+          {wide && !planning && (
             <button aria-pressed={details} onClick={toggleDetails} title="Task details (i)" className={`pb-2.5 ${details ? "text-bone" : "text-steel hover:text-bone"}`}>
               Details
             </button>
           )}
-          {view !== "matrix" && view !== "automations" && done > 0 && (
+          {!planning && view !== "matrix" && view !== "automations" && done > 0 && (
             <button
               aria-pressed={showDone}
               onClick={() => {
@@ -141,7 +145,7 @@ export function Work() {
           )}
         </div>
 
-        {view === "automations" ? (
+        {planning ? <Suspense fallback={null}><Planning key={scope ?? ""}/></Suspense> : view === "automations" ? (
           <Suspense fallback={null}>
             <Automations />
           </Suspense>
@@ -158,7 +162,7 @@ export function Work() {
         )}
       </main>
 
-      {(!wide || details) && <Inspector item={selected} all={work} />}
+      {!planning && (!wide || details) && <Inspector item={selected} all={work} />}
     </div>
   );
 }

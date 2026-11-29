@@ -114,7 +114,8 @@ flowchart LR
 | E3.2 | Board filter bar and saved views in the vault | ✅ | `.unboundslate/views/*.json`; no AND/OR builder |
 | E3.2 | Swimlanes by client, assignee, epic, priority (collapsible) | ✅ | Dropping into another epic lane does not change the parent |
 | E3.2 | Checkbox tasks from notes on the board | ◐ | Tick/untick (one byte) and "+ Add card" into an inbox note; moving them to non-done columns is refused |
-| E3.2 | Cycles | ◐ | Two-week cycles as files in `cycles/`, filter, rollover as one reviewed change; no burn-up, capacity or cooldown |
+| E3.2 | Inbox → ranked backlog → cycle scope and blocker review | ✅ | Reviewed multi-file edits with one undo, ranked capacity forecast, milestone chains and read-only `get_cycle_plan`. Synthetic acceptance includes reopening the vault. [Work planning](work.md#cycle-planning) |
+| E3.2 | Cycles | ◐ | Two-week cycle files, reviewed rollover, working-hours capacity and task reservation credits. Burn-up and cooldown remain open. |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
 | E3.2 | Gantt milestones | ✅ | Diamonds, part of the critical path |
 | E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups, calendar and timeline views and two-way relations; the task table itself still has fixed columns |
@@ -211,7 +212,7 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Filter bar on the board, saved views as vault files | ✅ | `f` or `/`; views in `.unboundslate/views/`; column setup still per machine |
 | Checkbox lines from notes as first-class tasks | ◐ | Shown and ticked on the board (one line changed); other edits of checkbox tasks refused |
 | Triage inbox and AI triage suggestions | ✗ | |
-| Cycles / sprints with rollover and capacity | ◐ | Cycles as files, current-cycle filter, rollover as dry run; no capacity, cooldown or burn-up |
+| Cycles / sprints with rollover and capacity | ◐ | Cycle files, current-cycle filter, reviewed rollover and calendar-based capacity. Cooldown and burn-up remain open. |
 | Query language over frontmatter (JQL-like) | ✗ | |
 | Time-in-status history, insights, project health updates | ✗ | |
 

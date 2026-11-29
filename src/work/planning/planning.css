@@ -1,0 +1,321 @@
+.planning {
+  color: var(--color-bone);
+  width: 100%;
+  max-width: 1640px;
+  align-self: center;
+}
+.planning :is(button, select, input):focus-visible,
+.planning summary:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+.planning :is(select, input:not([type="checkbox"])) {
+  color: var(--color-bone);
+  background: var(--color-void);
+  border: 1px solid var(--color-edge);
+  padding: 6px 9px;
+  min-width: 0;
+}
+.planning button:not(:disabled),
+.planning select,
+.planning summary {
+  cursor: pointer;
+}
+.planning button:hover {
+  color: var(--color-signal);
+}
+.planning button:disabled {
+  opacity: 0.55;
+}
+.plan-cyclebar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 0 0 20px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.plan-cyclebar label,
+.plan-kicker {
+  display: block;
+  font-size: 12px;
+  color: var(--color-steel);
+  margin-bottom: 5px;
+}
+.plan-cyclebar select {
+  font-size: 16px;
+}
+.plan-cyclebar .plan-link {
+  margin-left: 14px;
+}
+.plan-balance {
+  display: grid;
+  text-align: right;
+}
+.plan-balance strong {
+  font-size: clamp(22px, 2vw, 33px);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+}
+.plan-balance span,
+.plan-muted {
+  color: var(--color-steel);
+}
+.plan-warning,
+.plan-blocked {
+  color: var(--color-amber);
+}
+.plan-link {
+  color: var(--color-signal);
+  text-align: left;
+}
+.plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+}
+.plan-list {
+  min-width: 0;
+  padding: 20px 28px 24px 0;
+}
+.plan-list nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.plan-list nav button {
+  padding: 5px 11px;
+  color: var(--color-steel);
+  border: 1px solid transparent;
+}
+.plan-list nav button[aria-pressed="true"] {
+  background: var(--color-carbon);
+  color: var(--color-bone);
+  border-color: var(--color-edge);
+}
+.plan-list nav span {
+  font: 11px var(--font-mono);
+  padding-left: 3px;
+}
+.plan-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 21px 0 12px;
+  gap: 12px;
+}
+.plan-list-head h2,
+.plan-detail h3 {
+  font-weight: 450;
+  font-size: 22px;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  margin: 0;
+}
+.plan-rows {
+  border-top: 1px solid var(--color-rule);
+}
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 8px 8px 8px 5px;
+  border-bottom: 1px solid var(--color-line);
+  min-height: 51px;
+}
+.plan-row[data-selected="true"] {
+  background: var(--color-carbon);
+  box-shadow: inset 2px 0 var(--color-signal);
+}
+.plan-row input {
+  accent-color: var(--color-signal);
+  margin-left: 3px;
+}
+.plan-row-title {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  display: grid;
+}
+.plan-row-title strong {
+  font-weight: 500;
+}
+.plan-row-title small,
+.plan-file,
+.plan-diff small {
+  font-size: 12px;
+  color: var(--color-steel);
+}
+.plan-estimate {
+  font: 12px var(--font-mono);
+  color: var(--color-soft);
+}
+.plan-blocked {
+  font-size: 12px;
+}
+.plan-detail {
+  min-width: 0;
+  border-left: 1px solid var(--color-rule);
+  padding: 25px 0 24px 28px;
+}
+.plan-detail p {
+  margin: 9px 0 12px;
+}
+.plan-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-soft);
+}
+.plan-line span:last-child {
+  font: 13px var(--font-mono);
+  white-space: nowrap;
+  color: var(--color-bone);
+}
+.plan-space {
+  height: 12px;
+}
+.plan-sources {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--color-steel);
+}
+.plan-sources :is(div, button) {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.plan-detail h4 {
+  margin: 16px 0 5px;
+  font-weight: 550;
+}
+.plan-trace {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+}
+.plan-trace span,
+.plan-chain button {
+  color: var(--color-signal);
+}
+.plan-file {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.plan-button,
+.plan-primary {
+  border: 1px solid var(--color-edge);
+  padding: 7px 12px;
+}
+.planning .plan-primary {
+  color: var(--color-void);
+  background: var(--color-bone);
+  border-color: var(--color-bone);
+  font-weight: 550;
+}
+.planning .plan-primary:hover {
+  opacity: 0.85;
+}
+.plan-form {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+}
+.plan-form label {
+  display: grid;
+  gap: 4px;
+  color: var(--color-steel);
+  font-size: 12px;
+}
+.plan-form :is(select, input) {
+  font-size: 14px;
+  width: 100%;
+}
+.plan-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.plan-diff {
+  margin: 14px 0;
+}
+.plan-diff small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.plan-diff pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: var(--color-carbon);
+  font-size: 12px;
+  user-select: text;
+}
+.plan-empty {
+  padding: 22px 0;
+  color: var(--color-steel);
+}
+.plan-capture,
+.plan-inline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+}
+.plan-capture input {
+  flex: 1;
+}
+@media (max-width: 1100px) {
+  .plan-list {
+    padding-right: 16px;
+  }
+  .plan-detail {
+    padding-left: 18px;
+  }
+  .plan-row {
+    gap: 8px;
+  }
+}
+@media (max-width: 800px) {
+  .plan-layout {
+    grid-template-columns: 1fr;
+  }
+  .plan-detail {
+    padding: 16px 0;
+    border-left: 0;
+    border-top: 1px solid var(--color-rule);
+  }
+  .plan-list {
+    padding-right: 0;
+  }
+}
+
+.plan-totals {
+  display: grid;
+  justify-items: end;
+}
+.plan-facts {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 5px;
+  color: var(--color-soft);
+  font-size: 12px;
+}
+.plan-facts button {
+  text-decoration: underline;
+  text-decoration-color: var(--color-edge);
+  text-underline-offset: 3px;
+}
+
+.plan-detail > .plan-button + .plan-link {
+  display: block;
+  margin-top: 10px;
+}

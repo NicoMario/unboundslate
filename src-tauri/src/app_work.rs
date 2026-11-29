@@ -30,3 +30,28 @@ pub fn save_work_view(state: State<'_, SlateState>, name: String, view: serde_js
 pub fn delete_work_view(state: State<'_, SlateState>, slug: String) -> CmdResult<()> {
     state.vault().delete_work_view(&slug)
 }
+
+// --- work planning --- desktop entry points for the cycle ledger and reviewed edits
+#[tauri::command]
+pub fn cycle_plan(
+    state: State<'_, SlateState>,
+    query: crate::core::cycle_plan::PlanQuery,
+) -> CmdResult<serde_json::Value> {
+    state.vault().cycle_plan(&query)
+}
+
+#[tauri::command]
+pub fn edit_plan(
+    state: State<'_, SlateState>,
+    edits: Vec<crate::core::planning_edits::PlanningEdit>,
+    reviewed: Option<String>,
+) -> CmdResult<serde_json::Value> {
+    state.vault().edit_plan(&edits, reviewed.as_deref())
+}
+
+#[tauri::command]
+pub fn planning_cycles(
+    state: State<'_, SlateState>,
+) -> CmdResult<Vec<crate::core::index::NodeSummary>> {
+    state.vault().planning_cycles()
+}

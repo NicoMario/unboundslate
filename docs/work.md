@@ -272,7 +272,7 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 - **The optimistic overlay covers the board only.** The Inspector, Outline and Table show the vault after the next read (milliseconds later).
 - **Checkbox tasks are tick-only on the board.** Renaming, dates, assignee and other columns are refused with a message; edit the line in the note. With checkbox capture on, new lines appear on the board only when the vault's conventions count checkboxes.
 - **Swimlanes by epic do not change parents** on a drop between lanes.
-- **Cycles** have no capacity, cooldown or burn-up; a cycle file's own frontmatter is not read (a cycle always lasts 14 days).
+- **Cycles** last 14 days. Work → Planning explains calendar capacity. Cooldown and burn-up remain open.
 - **The column configuration** (status columns and grouping) is still per machine, as before; everything else in this section is per vault.
 - **The drop timing** was measured in a headless browser without a GPU; the desktop WebView is usually faster.
 
@@ -287,3 +287,76 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 - FLIP animations: Paul Lewis, “FLIP Your Animations” https://aerotwist.com/blog/flip-your-animations/
 - Obsidian Tasks emoji format: https://publish.obsidian.md/tasks/Reference/Task+Formats/Tasks+Emoji+Format; Dataview inline fields: https://blacksmithgu.github.io/obsidian-dataview/annotation/add-metadata/
 - No YouTube videos were used.
+
+## Cycle planning
+
+### Before
+
+Board already sorted tasks by fractional rank, saved filters in the vault and offered a reviewed rollover for open work in ended cycles. Outline read parent relations. Gantt showed dependency links and a calendar-day schedule. Calendar knew about working hours and task reservations. Checking whether a cycle was overcommitted required comparing these views by hand.
+
+### Now
+
+Open **Work → Planning**. Pick a 14-day cycle or create one by start date. The queue, Board, Outline and Calendar refer to the same task IDs. A client selection filters visible tasks. The capacity calculation covers the shared calendar and every client's commitments, with other clients' estimates shown as a total. Scoped reports omit calendar file paths and event metadata.
+
+| Decision | Operation |
+| --- | --- |
+| Triage new work | Capture in Inbox or use the existing capture command. Select a task or check several. Set client, epic and minutes, then choose backlog, defer or commit. Review lists the affected files and their diffs. Apply records one undoable action. |
+| Order and commit | Backlog uses Board's manual rank and priority fallback. Select a task to move it to the top or commit it to the selected cycle. Deferred work can re-enter the backlog the same way. |
+| Make room | Click the capacity balance to see the arithmetic and source files. When one independent task can cover the gap, the calculation offers a reviewed move into the next non-overlapping cycle. Any task can also be moved manually. Its calendar reservation keeps its date. |
+| Trace the impact | Click **Blocked** beside a commitment. Follow the direct prerequisite or a successor to its file and milestone. Review completion on the prerequisite. Other open prerequisites continue to appear after the change. |
+| Work by keyboard | Tab to a row. Use ↑/↓ or K/J to move, X for multiple selection, Enter to select, and → to enter the detail panel. Native selects and buttons support the remaining decisions. The app's Undo shortcut and the toast revert a batch. |
+
+```mermaid
+flowchart LR
+    Inbox -->|review client, epic, minutes| Backlog
+    Inbox --> Deferred
+    Deferred --> Backlog
+    Backlog -->|rank and cycle in Markdown| Commitments
+    Commitments --> Ledger
+    Calendar[Calendar notes and working hours] --> Ledger
+    Commitments --> Graph[Open prerequisite and milestone links]
+    Ledger --> Read[Planning and get_cycle_plan]
+    Graph --> Read
+    Read --> Preview[Review affected files]
+    Preview --> Apply[Apply under vault lock]
+    Apply --> Journal[Audit and undo]
+```
+
+The ledger clips timed busy events and legacy blocks to configured working days and hours, then merges their intervals. Duplicate reservations for the same task earn one credit. A minute shared with an ordinary meeting or a different task earns none. Credit is capped at that task's estimate. Free and all-day entries follow Calendar's scheduling convention. The calculation is in local wall-clock minutes.
+
+```text
+free       = working minutes − union of busy minutes
+to place   = estimated commitments − usable task reservation credits
+balance    = free − to place
+```
+
+**Read over MCP.** Use `list_nodes` to locate the dated cycle note, then call `get_cycle_plan` with its vault-relative path and optional client. Each commitment includes its ID and file, known estimate, reservation credit, direct blocker status, milestone paths and unfunded minutes in rank order. The dependency map resolves each hop. `scope_option`, when present, gives a one-task alternative, its balance and arguments for a `write_note` dry run. After approval, a write-enabled agent can apply that edit and undo it with the returned action ID through `undo_agent_change`. The read-only server can answer the planning question independently.
+
+```json
+{"cycle":"cycles/2026-11-30.md","client":"Acme Corp"}
+```
+
+**Reproduce the acceptance case.** Open a disposable copy of the [planning vault](../src-tauri/tests/fixtures/cycle-planning/) and select the cycle beginning 30 November 2026. It contains two clients, two epics, two dated cycle notes, twelve tasks and a delivery milestone.
+
+| Evidence | First cycle |
+| --- | --- |
+| Working hours | Ten weekdays × 8 h 30 min = 85 h |
+| Meetings | 09:00–13:00 and 12:00–14:00 on Monday occupy 5 h |
+| Reserved work | Tuesday's 09:00–11:00 block belongs to `activate`. Total busy time is 7 h. Free time is 78 h. |
+| Commitments | Six estimates total 84 h. Subtract 2 h reserved for `activate` to get 82 h still to place. `exceptions` has an unknown estimate. |
+| Forecast | 78 − 82 = **−4 h**. In rank order the four hours for `guide` fall beyond capacity. |
+| Dependency evidence | `approval` blocks `activate` and `verify`. Both lead to the milestone `launch`. |
+| One scope change | Move **Polish the field guide** into the 14 December cycle. The first cycle has 80 h estimated, 78 h outstanding and 78 h free. The known estimates fit exactly. The missing estimate and approval keep delivery open. The second cycle has 7 h estimated and no calendar entries. |
+
+The native acceptance test reopens the vault, checks Board membership, backlog fields, linked calendar block and MCP results, then restores the original task bytes with Undo. It also covers stale reviews, overlapping reservations, scoped redaction, bulk triage and resolving the shared approval. Run `cargo test --manifest-path src-tauri/Cargo.toml --test cycle_planning`. For a browser preview, use the existing fixture generator on a disposable copy and open `preview.html?screen=work&view=planning&fixtures=/planning.json&now=2026-11-30T08:00` on port 1525 with the generated JSON served at that URL.
+
+### Watch out for
+
+- This is a whole-cycle budget for one shared work calendar. The rank forecast allocates free time to known estimates in order. A missing estimate keeps the answer open. Earned progress, elapsed time, holidays recorded as all-day events, individual staff calendars and Calendar's optional scheduling buffer are outside this calculation.
+- The dependency graph represents open links already recorded in task files. A status-only blocker has no inferred cause. Milestone paths establish exposure. A slip date requires additional scheduling assumptions. A scoped-out prerequisite appears anonymously.
+- With no calendar entries, working hours provide a provisional upper bound. A capture without a dated cycle enters Inbox. Existing unassigned tasks with backlog status still appear in Backlog. Milestones use zero duration. Container epics, initiatives and inline note checkboxes keep their existing Outline and Board behavior.
+- Saved Board views retain their own filters and display settings. Planning shares ranks, relations and cycle membership. Its Inbox, Backlog, Cycle and Deferred queues have fixed meanings. Board rollover remains available for ended cycles.
+
+### Sources
+
+[Work automation](work-automation.md), [Calendar](calendar.md), [Jira research](research/jira.md), [synthetic acceptance](../src-tauri/tests/cycle_planning.rs). No additional external sources.

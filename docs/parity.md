@@ -171,7 +171,10 @@ flowchart LR
 | Importers: OneNote incl. handwriting and PDFs | ◐ | HTML export with hierarchy and attachments; no handwriting, no Graph API |
 | Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
 | Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
-| Signed and notarised app | ✗ | |
+| Signed and notarised app | ✗ | Releases are ad-hoc signed (macOS) and unsigned (Windows) on purpose ([releases.md](releases.md)) |
+| Downloadable release (macOS dmg, Windows installers, CLI zips) | ◐ | Draft pre-release workflow `release.yml`; macOS bundle built and ad-hoc signed locally; not yet run on GitHub, Windows and Intel builds unverified ([releases.md](releases.md)) |
+| Command-line tool `unboundslate-cli` (serve, mcp, import, conventions, check) | ✅ | Console program on every OS, shipped in the app and as a zip ([releases.md](releases.md#the-command-line-tool)) |
+| The app in a browser (`unboundslate-cli serve`) | ◐ | Real vault through the app's own IPC router, local only, session cookie; all main screens checked in WebKit and Chrome. No presenter window or workshop wall, no global capture ([releases.md](releases.md#browser-mode-unboundslate-cli-serve)) |
 | Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | The [screenshot gallery](../README.md#screenshots) uses fictional data. CC BY-SA canvases are credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
 
 ### Tools outside the specification

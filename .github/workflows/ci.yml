@@ -1,5 +1,5 @@
 # Checks on macOS and Windows: types, frontend tests and build, clippy and
-# Rust tests. No release, no signing. See docs/platforms.md.
+# Rust tests. Release bundles are built by release.yml (docs/releases.md).
 name: CI
 
 on:

@@ -15,5 +15,9 @@ fn main() {
     if args.first().map(String::as_str) == Some("conventions") {
         std::process::exit(unboundslate_lib::cli::run_conventions(args));
     }
+    // --- web --- `unboundslate serve`: the UI in the browser (see unboundslate-cli)
+    if args.first().map(String::as_str) == Some("serve") {
+        std::process::exit(unboundslate_lib::app::web::run_serve(args));
+    }
     unboundslate_lib::run();
 }

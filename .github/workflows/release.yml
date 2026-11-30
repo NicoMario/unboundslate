@@ -1,0 +1,144 @@
+# Builds the downloadable app for macOS (Apple Silicon and Intel) and Windows
+# (x64) and attaches it to a DRAFT pre-release. Nothing is public until a
+# maintainer publishes the draft on GitHub. Builds are not signed with a
+# Developer ID and not notarised: macOS bundles are ad-hoc signed
+# (tauri.conf.json → bundle.macOS.signingIdentity "-"), Windows installers are
+# unsigned. See docs/releases.md.
+#
+# Start it from the Actions tab ("Run workflow") or by pushing a tag v<version>.
+# The version comes from src-tauri/tauri.conf.json; package.json and
+# src-tauri/Cargo.toml must carry the same version.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that all versions agree
+        id: version
+        run: |
+          set -euo pipefail
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "tauri.conf.json=$conf package.json=$pkg Cargo.toml=$cargo"
+          if [ "$conf" != "$pkg" ] || [ "$conf" != "$cargo" ]; then
+            echo "::error::Versions differ; set the same version in all three files." && exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$conf" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match version v$conf." && exit 1
+          fi
+          echo "version=$conf" >> "$GITHUB_OUTPUT"
+
+      # One draft for all three builds. A re-run reuses the existing draft.
+      - name: Create or reuse the draft
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                 --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            gh release create "$tag" --draft --prerelease \
+              --title "UnboundSlate $VERSION (Preview)" \
+              --notes-file .github/release-notes.md \
+              --target "$GITHUB_SHA"
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                   --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macOS (Intel)
+            os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: Windows (x64)
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-${{ matrix.target }}
+
+      # No APPLE_* or TAURI_SIGNING_* secrets on purpose: unsigned preview.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          releaseId: ${{ needs.draft.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+      # The command-line tool on its own (it is also inside the app bundle):
+      # unboundslate-cli serve | mcp | import | conventions | check.
+      - name: Attach the command-line tool
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.draft.outputs.version }}
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target }}" in
+            aarch64-apple-darwin) dir=src-tauri/target/aarch64-apple-darwin/release; exe=unboundslate-cli; label=macos-aarch64 ;;
+            x86_64-apple-darwin)  dir=src-tauri/target/x86_64-apple-darwin/release;  exe=unboundslate-cli; label=macos-x64 ;;
+            *)                    dir=src-tauri/target/release;                       exe=unboundslate-cli.exe; label=windows-x64 ;;
+          esac
+          name="unboundslate-cli_${VERSION}_${label}.zip"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path '$dir/$exe','LICENSE','NOTICE' -DestinationPath '$name'"
+          else
+            zip -q -j "$name" "$dir/$exe" LICENSE NOTICE
+          fi
+          gh release upload "v$VERSION" "$name" --clobber

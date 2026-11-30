@@ -33,6 +33,7 @@ Every area doc is a changelog with the sections *Before*, *Now*, *Watch out for*
 ## Platform and performance
 
 - [platforms.md](platforms.md) — platform support: macOS and Windows, CI, per-platform gaps.
+- [releases.md](releases.md) — downloadable builds (unsigned), the command-line tool and the app in the browser (`unboundslate-cli serve`).
 - [performance.md](performance.md) — budgets, measurements and how to run the benchmarks (vault and board).
 
 ## Research

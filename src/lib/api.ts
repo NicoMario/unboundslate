@@ -1,4 +1,5 @@
 // Typed bridge to the Rust core (Tauri commands + events).
+import "./webBridge"; // --- web --- installs the browser IPC bridge before `inTauri` is read
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { joinVaultFile } from "./platform"; // --- windows ---
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";

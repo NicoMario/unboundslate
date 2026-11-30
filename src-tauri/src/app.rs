@@ -62,6 +62,9 @@ mod board_ai;
 // --- windows --- platform capabilities for the UI
 #[path = "app_platform.rs"]
 mod platform_cmd;
+// --- web --- `unboundslate-cli serve`: the UI in a browser
+#[path = "app_web.rs"]
+pub mod web;
 
 pub struct SlateState {
     vault: SharedVault,
@@ -1046,7 +1049,10 @@ pub fn run() {
         .setup(|app| {
             // --- onboarding --- no vault chosen (or it is gone): the UI shows the
             // onboarding over an empty placeholder; the demo is only written on request.
-            let cfg = AppConfig::load();
+            let mut cfg = AppConfig::load();
+            if let Some(v) = web::vault_override() {
+                cfg.vault_path = Some(v); // --- web --- `serve --vault`
+            }
             let path = cfg.vault_path.clone().filter(|p| p.is_dir());
             let missing = cfg.vault_path.clone().filter(|p| !p.is_dir());
             let initial = match &path {
@@ -1068,7 +1074,9 @@ pub fn run() {
                 activate_vault(app.handle(), path)?;
             }
             #[cfg(desktop)]
-            register_capture_shortcut(app.handle())?;
+            if !web::active() {
+                register_capture_shortcut(app.handle())?; // --- web --- no global shortcut in serve mode
+            }
             start_github_loop(app.handle());
             // --- sync ---
             start_sync_loop(app.handle());
@@ -1079,9 +1087,13 @@ pub fn run() {
             // --- light mode --- the main window starts hidden and the page shows it
             // after its first frame in the chosen theme (src/lib/theme.ts); this is
             // the fallback should the page never get that far.
+            web::setup(app)?; // --- web --- serve mode: hidden windows, local server
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(3));
+                if web::active() {
+                    return; // --- web --- the windows stay hidden
+                }
                 if let Some(win) = handle.get_webview_window("main") {
                     if !win.is_visible().unwrap_or(true) {
                         let _ = win.show();

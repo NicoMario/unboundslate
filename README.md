@@ -123,6 +123,17 @@ flowchart LR
 
 [Architecture and storage formats](docs/architecture.md).
 
+## Download
+
+Preview builds for macOS (Apple Silicon and Intel) and Windows (experimental), plus the command-line tool, are on the [Releases page](https://github.com/NicoMario/unboundslate/releases). They are **not signed** with an Apple Developer ID or a Windows certificate: macOS asks once (System Settings → Privacy & Security → *Open Anyway*), Windows SmartScreen once (*More info → Run anyway*). Try them with the sample data or a copy of a vault.
+
+```bash
+unboundslate-cli serve --vault ~/Notes   # the full app in your browser, local only
+unboundslate-cli --help                  # mcp, import, conventions, check
+```
+
+How releases are built, what is checked and what is open: [docs/releases.md](docs/releases.md).
+
 ## Getting started
 
 **macOS** 11+ (Apple Silicon or Intel): Xcode Command Line Tools (`xcode-select --install`), Rust 1.89+ (rustup), Node.js 20+.

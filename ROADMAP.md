@@ -31,6 +31,8 @@ flowchart LR
 
 The foundations and the sprint of 26 November 2026 are built and measured: Rust core and MCP server, knowledge base with a byte-exact editor, PDF annotation, boards with rendering engine v4 (published pan, zoom and drag measurements at 10k and 25k items), facilitation, templates and on-device board AI, work board v4 with an optimistic store, databases, importers, Google Calendar and GitHub sync, end-to-end encrypted sync, version history, inline comments and a first sandboxed extension slice. Details and the open rows of each: [docs/parity.md](docs/parity.md).
 
+Downloadable preview releases (unsigned, macOS and Windows), the command-line tool `unboundslate-cli` and the full app in a browser (`unboundslate-cli serve`). [Releases](docs/releases.md)
+
 The object library, direct process drawing and a guided offline approval workshop are available in Canvas. Work supports reviewed Kanban paste, inbox triage, cycle capacity and blocker tracing. [Canvas](docs/canvas.md) · [Work](docs/work.md)
 
 ## Now

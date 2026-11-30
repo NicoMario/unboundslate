@@ -1,0 +1,11 @@
+# gitleaks: secret scanning of the commits a change adds (CI job "Preflight").
+# The default rules stay on; only known test fixtures of the secret scanner
+# itself are exempt. A new exemption needs a maintainer's review (CODEOWNERS).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake secrets that test the app's own secret detection"
+paths = [
+  '''^src-tauri/src/core/secret_scan\.rs$''',
+]

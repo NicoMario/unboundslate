@@ -1,0 +1,41 @@
+# Area labels from the files a pull request changes (actions/labeler, workflow
+# "Triage"). Keep the areas in step with .github/labels.json.
+"area: canvas":
+  - changed-files:
+      - any-glob-to-any-file: ["src/board/**", "src/screens/Canvas*.tsx", "src-tauri/src/core/canvas*.rs", "src-tauri/src/core/board*.rs", "src-tauri/src/mcp/board_tools.rs", "docs/canvas*.md"]
+"area: work":
+  - changed-files:
+      - any-glob-to-any-file: ["src/work/**", "src/screens/Work*.tsx", "src-tauri/src/core/work*.rs", "src-tauri/src/app_work*.rs", "docs/work*.md"]
+"area: knowledge":
+  - changed-files:
+      - any-glob-to-any-file: ["src/editor/**", "src/graph/**", "src/pdf/**", "src/comments/**", "src/database/**", "src/screens/Knowledge*.tsx", "src-tauri/src/core/markdown*.rs", "src-tauri/src/core/frontmatter*.rs", "src-tauri/src/core/node*.rs", "docs/knowledge.md", "docs/databases.md"]
+"area: calendar":
+  - changed-files:
+      - any-glob-to-any-file: ["src/calendar/**", "src/screens/Calendar*.tsx", "src-tauri/src/core/gcal/**", "src-tauri/src/app_calendar*.rs", "docs/calendar.md"]
+"area: agents":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/src/mcp/**", "src-tauri/src/core/agent*.rs", "src-tauri/src/bin/**", "src/screens/Agents*.tsx", "scripts/agent-eval/**", "docs/ai-readiness.md"]
+"area: sync":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/src/core/sync/**", "src-tauri/src/core/gitsync/**", "src/screens/*Sync*.tsx", "docs/sync.md"]
+"area: import":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/src/core/import/**", "src/screens/Import*.tsx", "docs/import.md"]
+"area: shell":
+  - changed-files:
+      - any-glob-to-any-file: ["src/App.tsx", "src/main.tsx", "src/components/**", "src/screens/Today*.tsx", "src/screens/Settings*.tsx", "src/screens/Onboarding*.tsx", "src/styles.css", "DESIGN.md", "docs/ui-shell.md", "docs/onboarding.md"]
+"area: core":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/src/core/vault*.rs", "src-tauri/src/core/index*.rs", "src-tauri/src/core/history*.rs", "src-tauri/src/core/writelock*.rs", "src-tauri/src/core/safe_save*.rs"]
+"area: platform":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/src/core/platform*.rs", "src-tauri/src/core/cloud*.rs", "src-tauri/tauri*.conf.json", "src-tauri/Info.plist", "src/lib/platform*.ts", "docs/platforms.md"]
+"area: ci":
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "scripts/ci/**", "scripts/repo/**", "src-tauri/deny.toml", ".gitleaks.toml"]
+"area: docs":
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
+"dependencies":
+  - changed-files:
+      - any-glob-to-any-file: ["package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]

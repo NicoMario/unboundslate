@@ -14,6 +14,10 @@ Please do not include real notes, tokens or other personal data in the report.
 
 We aim to acknowledge a report within a few days, agree on a fix and a disclosure date with you, and credit you in the advisory unless you prefer otherwise.
 
+## How the repository protects itself
+
+Secret scanning with push protection, Dependabot alerts and security updates, CodeQL, dependency review on every pull request, nightly RustSec and npm advisory checks, actions pinned to commit SHAs, and no secrets or write tokens in pull request runs. Details and the threat table: [docs/contribution-pipeline.md § Security model](docs/contribution-pipeline.md#security-model).
+
 ## Supported versions
 
 UnboundSlate is pre-1.0. Security fixes go into the latest `main`; there are no maintained older releases yet.

@@ -1,0 +1,61 @@
+{
+  "$comment": "Labels as code. The workflow 'Repository labels' syncs this file to GitHub on every change to main (scripts/repo/sync-labels.mjs). Labels missing here are left alone unless --prune is passed. Taxonomy: docs/contribution-pipeline.md § Labels.",
+  "labels": [
+    { "name": "type: bug", "color": "d73a4a", "description": "Something does not work as documented" },
+    { "name": "type: feature", "color": "0e8a16", "description": "Something new or a better way to do something" },
+    { "name": "type: docs", "color": "0075ca", "description": "Documentation only" },
+    { "name": "type: performance", "color": "fbca04", "description": "Slower than a budget in docs/performance.md" },
+    { "name": "type: chore", "color": "c5def5", "description": "Maintenance: tooling, refactoring, CI" },
+
+    { "name": "status: needs-triage", "color": "ededed", "description": "New; a maintainer has not looked yet" },
+    { "name": "status: needs-info", "color": "fef2c0", "description": "Waiting for the author; closes after 28 quiet days" },
+    { "name": "status: accepted", "color": "0e8a16", "description": "Agreed: ready to be worked on" },
+    { "name": "status: in-progress", "color": "1d76db", "description": "Someone is working on it (see assignee or linked PR)" },
+    { "name": "status: blocked", "color": "b60205", "description": "Cannot move until something else happens (say what)" },
+    { "name": "status: wontfix", "color": "ffffff", "description": "Out of scope or against VISION.md; closed with a reason" },
+    { "name": "status: duplicate", "color": "cfd3d7", "description": "Already tracked elsewhere (linked)" },
+
+    { "name": "priority: p0", "color": "b60205", "description": "Data loss, security or crash on start: drop everything" },
+    { "name": "priority: p1", "color": "d93f0b", "description": "Broken core flow, no workaround: next release" },
+    { "name": "priority: p2", "color": "fbca04", "description": "Important, has a workaround" },
+    { "name": "priority: p3", "color": "c2e0c6", "description": "Nice to have" },
+
+    { "name": "area: canvas", "color": "5319e7", "description": "Whiteboard, board engine, stage, facilitation" },
+    { "name": "area: work", "color": "5319e7", "description": "Kanban, planning, Gantt, table, rules" },
+    { "name": "area: knowledge", "color": "5319e7", "description": "Editor, notes, fidelity, graph, PDF" },
+    { "name": "area: calendar", "color": "5319e7", "description": "Calendar, Google sync, time blocking" },
+    { "name": "area: agents", "color": "5319e7", "description": "MCP/REST server, agent writes, dry run, audit, undo" },
+    { "name": "area: sync", "color": "5319e7", "description": "Encrypted sync and Git sync" },
+    { "name": "area: import", "color": "5319e7", "description": "Importers (Trello, Jira, Miro, Mural, Notion, ...)" },
+    { "name": "area: shell", "color": "5319e7", "description": "Top bar, command line, Today, Settings, onboarding" },
+    { "name": "area: core", "color": "5319e7", "description": "Rust core: vault, index, search, history" },
+    { "name": "area: platform", "color": "5319e7", "description": "macOS/Windows differences, bundling" },
+    { "name": "area: ci", "color": "5319e7", "description": "CI/CD, workflows, repository rules and their scripts" },
+    { "name": "area: docs", "color": "5319e7", "description": "docs/, README, guides" },
+
+    { "name": "platform: macos", "color": "e4e669", "description": "Only on macOS" },
+    { "name": "platform: windows", "color": "e4e669", "description": "Only on Windows" },
+
+    { "name": "data-safety", "color": "b60205", "description": "A file in a vault was changed or lost unexpectedly" },
+    { "name": "good first issue", "color": "7057ff", "description": "Small, well described, with a pointer where to start" },
+    { "name": "help wanted", "color": "008672", "description": "Accepted, and nobody on it: pick it up" },
+    { "name": "dependencies", "color": "0366d6", "description": "Dependency update (Dependabot)" },
+    { "name": "ai-assisted", "color": "bfdadc", "description": "The pull request says an AI tool wrote part of it" },
+    { "name": "first-time contributor", "color": "bfd4f2", "description": "Opened by someone new to the project: be extra welcoming" },
+    { "name": "policy: no-issue-needed", "color": "ededed", "description": "Maintainer waiver: a large PR without a linked issue" },
+    { "name": "release: notable", "color": "0e8a16", "description": "Highlight in the release notes" },
+    { "name": "stale", "color": "ededed", "description": "Reminder sent; closes in 7 days without activity (workflow Stale)" },
+    { "name": "ci: nightly-failure", "color": "b60205", "description": "Opened by the nightly run: advisories, canary toolchain" },
+
+    { "name": "size: XS", "color": "ededed", "description": "< 10 changed lines" },
+    { "name": "size: S", "color": "ededed", "description": "10-49 changed lines" },
+    { "name": "size: M", "color": "ededed", "description": "50-199 changed lines" },
+    { "name": "size: L", "color": "ededed", "description": "200-499 changed lines" },
+    { "name": "size: XL", "color": "ededed", "description": "500+ changed lines: consider splitting" }
+  ],
+  "renames": {
+    "bug": "type: bug",
+    "enhancement": "type: feature",
+    "documentation": "type: docs"
+  }
+}

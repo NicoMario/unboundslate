@@ -55,10 +55,13 @@ fn new_files_get_names_windows_accepts() {
 #[test]
 fn existing_files_with_other_names_stay_editable() {
     // Created by another program on macOS or Linux, where `:` and `?` are allowed.
-    let (dir, v) = vault();
-    if std::fs::write(dir.path().join("Meeting 10:30.md"), "old").is_err() {
-        return; // Windows itself cannot even hold such a file.
+    // Windows itself cannot hold such a file: `Meeting 10:30.md` would even
+    // "succeed" there as an NTFS alternate data stream of `Meeting 10`.
+    if cfg!(windows) {
+        return;
     }
+    let (dir, v) = vault();
+    std::fs::write(dir.path().join("Meeting 10:30.md"), "old").unwrap();
     std::fs::create_dir_all(dir.path().join("Q3: plans")).unwrap();
     v.write_file("Meeting 10:30.md", "new").unwrap();
     assert_eq!(std::fs::read_to_string(dir.path().join("Meeting 10:30.md")).unwrap(), "new");

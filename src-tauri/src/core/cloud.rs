@@ -604,7 +604,7 @@ mod tests {
         let s = suggest_locations_for(crate::core::platform::Os::MacOs, home);
         let after: Vec<_> = walkdir::WalkDir::new(home).into_iter().filter_map(Result::ok).map(|e| e.path().to_path_buf()).collect();
         assert_eq!(before, after, "suggestions never write");
-        let ids: Vec<_> = s.iter().map(|x| (x.label.as_str(), x.account.as_deref(), x.parent.strip_prefix(home).unwrap().to_string_lossy().to_string())).collect();
+        let ids: Vec<_> = s.iter().map(|x| (x.label.as_str(), x.account.as_deref(), x.parent.strip_prefix(home).unwrap().to_string_lossy().replace('\\', "/"))).collect();
         assert_eq!(
             ids,
             vec![

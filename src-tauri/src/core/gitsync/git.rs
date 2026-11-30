@@ -189,16 +189,29 @@ impl Git {
     /// user has none configured. Hooks and signing are skipped: this runs
     /// unattended in the background and must never wait for a pinentry.
     pub fn commit(&self, message: &str, extra: &[&str]) -> CoreResult<()> {
-        let has_identity = self.raw(&["config", "user.email"], LOCAL_TIMEOUT).map(|o| o.ok && !o.text().trim().is_empty()).unwrap_or(false);
-        let name = format!("user.name={}", self.fallback_identity.0);
-        let email = format!("user.email={}", self.fallback_identity.1);
+        let identity = self.identity_args();
         let mut args: Vec<&str> = vec!["-c", "commit.gpgsign=false"];
-        if !has_identity {
-            args.extend(["-c", &name, "-c", &email]);
-        }
+        args.extend(identity.iter().map(String::as_str));
         args.extend(["commit", "--quiet", "--no-verify", "-m", message]);
         args.extend(extra);
         self.run(&args).map(|_| ())
+    }
+
+    /// `-c user.name=… -c user.email=…` with the fallback identity when the
+    /// user has no `user.email` configured, else nothing. `git merge` needs an
+    /// identity too: without it a merge fails on a machine where git cannot
+    /// guess one (a fresh Windows account, `user.useConfigOnly`).
+    pub fn identity_args(&self) -> Vec<String> {
+        let has_identity = self.raw(&["config", "user.email"], LOCAL_TIMEOUT).map(|o| o.ok && !o.text().trim().is_empty()).unwrap_or(false);
+        if has_identity {
+            return Vec::new();
+        }
+        vec![
+            "-c".into(),
+            format!("user.name={}", self.fallback_identity.0),
+            "-c".into(),
+            format!("user.email={}", self.fallback_identity.1),
+        ]
     }
 
     pub fn rev(&self, name: &str) -> Option<String> {

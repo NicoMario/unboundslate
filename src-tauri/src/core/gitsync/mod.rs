@@ -780,7 +780,9 @@ impl Vault {
         let base = g.merge_base(head, theirs);
         let marker = self.root().join(".git").join(MERGE_MARKER);
         std::fs::write(&marker, theirs)?;
-        let mut args = vec!["merge", "--no-ff", "--no-commit", "--no-edit", "--quiet"];
+        let identity = g.identity_args();
+        let mut args: Vec<&str> = identity.iter().map(String::as_str).collect();
+        args.extend(["merge", "--no-ff", "--no-commit", "--no-edit", "--quiet"]);
         if base.is_none() {
             args.push("--allow-unrelated-histories");
         }

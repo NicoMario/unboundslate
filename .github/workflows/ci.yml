@@ -64,7 +64,13 @@ jobs:
       # tests build from it. runner.temp is a long path. macOS ignores both.
       - name: Rust tests
         working-directory: src-tauri
+        # No git identity, as on a fresh account: Git sync must use its own
+        # fallback identity for commits and merges (user.useConfigOnly stops
+        # git from guessing one from the host name).
         env:
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: user.useConfigOnly
+          GIT_CONFIG_VALUE_0: "true"
         run: cargo test

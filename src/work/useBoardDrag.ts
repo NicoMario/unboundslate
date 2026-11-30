@@ -84,7 +84,16 @@ export function useBoardDrag(opts: {
       x: Math.max(12, Math.min(x - d.dx, window.innerWidth - d.width - 12)),
       y: Math.max(12, Math.min(y - d.dy, window.innerHeight - d.height - 72)),
     };
-    const hit = document.elementsFromPoint(x, y).find((e) => (e as HTMLElement).dataset?.cell !== undefined) as HTMLElement | undefined;
+    const cellAt = (clientX: number) => document.elementFromPoint(clientX, y)?.closest<HTMLElement>("[data-cell]");
+    let hit = cellAt(x);
+    if (!hit) {
+      // The scrollbar gutter is part of the autoscroll zone for the outer column.
+      const rect = optsRef.current.scroller.current?.getBoundingClientRect();
+      if (rect && x >= rect.left && x <= rect.right) {
+        const inset = Math.max(rect.left + 24, Math.min(x, rect.right - 24));
+        if (inset !== x) hit = cellAt(inset);
+      }
+    }
     if (!hit) {
       update({ ...position, cell: null });
       return;

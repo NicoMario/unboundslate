@@ -303,7 +303,7 @@ A card leads with its title, followed by the first blocking task and a count of 
 
 - **Capture in order.** Use the plus in the gap above a card, or focus the previous card and press `c`. Type and press Enter repeatedly. The composer stays at the gap. **Add card** appends to the column.
 - **Use meeting notes.** Paste multiple lines into the composer. When a list is present, its open items start selected. Headings, prose around the list and completed checkboxes remain available to include. Edit the title, column or assignee in the review, then choose **Create**. A single Undo covers the entire confirmation.
-- **Replan together.** Click the first card and extend with Shift+↓, or toggle individual cards with Shift-click. Use `a` for assignee or `d` for due date. Drag any selected card. The preview shows the count, target column, one-based position and projected WIP. For keyboard placement use `m`, ←/→ for column, ↑/↓ for position, Shift+↑/↓ for lane, then Enter. Esc cancels.
+- **Replan together.** Click the first card and extend with Shift+↓, or toggle individual cards with Shift-click. Use `a` for assignee or `d` for due date. Drag any selected card. The preview shows the count, target column, one-based position and projected WIP. At the scroll edge the stack stays inside the window and the scrollbar gutter targets the adjacent column. For keyboard placement use `m`, ←/→ for column, ↑/↓ for position, Shift+↑/↓ for lane, then Enter. Esc cancels.
 - **Find or edit.** Press `f`, type part of a title, issue number or source note, and press Enter to jump to a match. The card menu also exposes rename, status, date and owner. Existing due dates and initials are clickable. Double-click, Enter or the checklist opens details. Closing the panel returns to the card and board scroll offset.
 - **Follow a checkbox.** Its card identifies the source and body line. Tick or reopen it on the board. Open its source note to change the wording and inline fields. Task files retain their node IDs. Checkbox writes carry the existing `cb:<note-id>:<line>` and expected line text so the backend can resolve a moved line or report an ambiguous one.
 
@@ -327,7 +327,7 @@ The same Rich Board scenario took **28 actions before and 20 after**, with **zer
 | Headless WebKit, Rich Board | Before | After |
 | --- | ---: | ---: |
 | Pointer release to first animation frame with card in destination, median | 12 ms | 12 ms |
-| Same interval, p95 | 14 ms | 15 ms |
+| Same interval, p95 | 14 ms | 18 ms |
 
 These measurements used 20 alternating single-card drops at 1440 px after two warm-ups, with reduced motion enabled. The probe checked the destination DOM at animation frames. It measures browser response, excluding display scan-out and disk completion.
 

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 export interface DragState {
   id: string;
+  ids: string[];
   from: string;
   /** Cell and index the card would land in (index among the other cards). */
   cell: string | null;
@@ -36,8 +37,8 @@ function scrollParentY(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** Where a pointer at clientY lands in a cell: index among the cards except `id`. */
-function indexIn(cell: HTMLElement, id: string, y: number, slot: { cell: string | null; index: number; height: number }): number {
-  const cards = [...cell.querySelectorAll<HTMLElement>(":scope > [data-card]")].filter((c) => c.dataset.card !== id);
+function indexIn(cell: HTMLElement, ids: string[], y: number, slot: { cell: string | null; index: number; height: number }): number {
+  const cards = [...cell.querySelectorAll<HTMLElement>(":scope > [data-card]")].filter((c) => !ids.includes(c.dataset.card!));
   const top = cell.getBoundingClientRect().top - cell.offsetTop;
   const here = slot.cell === cell.dataset.cell;
   let i = 0;
@@ -55,6 +56,7 @@ export function useBoardDrag(opts: {
   scroller: React.RefObject<HTMLElement | null>;
   onDrop: (d: DragState, at: { x: number; y: number }) => void;
   onCancel?: (d: DragState, at: { x: number; y: number }) => void;
+  idsFor: (id: string) => string[];
   disabled?: boolean;
 }) {
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -77,14 +79,19 @@ export function useBoardDrag(opts: {
     const d = live.current;
     if (!d) return;
     const { x, y } = pointer.current;
+    // Hit-test the real pointer while keeping the stack and its destination on screen.
+    const position = {
+      x: Math.max(12, Math.min(x - d.dx, window.innerWidth - d.width - 12)),
+      y: Math.max(12, Math.min(y - d.dy, window.innerHeight - d.height - 72)),
+    };
     const hit = document.elementsFromPoint(x, y).find((e) => (e as HTMLElement).dataset?.cell !== undefined) as HTMLElement | undefined;
     if (!hit) {
-      update({ x: x - d.dx, y: y - d.dy });
+      update({ ...position, cell: null });
       return;
     }
-    const gap = 8;
-    const index = hit.dataset.collapsed ? 0 : indexIn(hit, d.id, y, { cell: d.cell, index: d.index, height: d.height + gap });
-    update({ x: x - d.dx, y: y - d.dy, cell: hit.dataset.cell ?? null, index });
+    const gap = parseFloat(getComputedStyle(hit).rowGap) || 0;
+    const index = hit.dataset.collapsed ? 0 : indexIn(hit, d.ids, y, { cell: d.cell, index: d.index, height: d.height + gap });
+    update({ ...position, cell: hit.dataset.cell ?? null, index });
   }, [update]);
 
   // Edge auto-scroll while dragging: faster the closer the pointer is to the edge.
@@ -103,7 +110,7 @@ export function useBoardDrag(opts: {
       sc.scrollLeft += speed(r.right - x);
       moved = true;
     }
-    const vy = scrollParentY(sc);
+    const vy = sc.scrollHeight > sc.clientHeight ? sc : scrollParentY(sc);
     if (vy) {
       const v = vy.getBoundingClientRect();
       if (y < v.top + EDGE && vy.scrollTop > 0) {
@@ -148,6 +155,7 @@ export function useBoardDrag(opts: {
         const cards = cell ? [...cell.querySelectorAll<HTMLElement>(":scope > [data-card]")] : [];
         live.current = {
           id: s.id,
+          ids: optsRef.current.idsFor(s.id),
           from: s.from,
           cell: s.from,
           index: Math.max(0, cards.findIndex((c) => c.dataset.card === s.id)),
@@ -199,6 +207,7 @@ export function useBoardDrag(opts: {
     window.addEventListener("keydown", key, true);
     window.addEventListener("click", click, true);
     return () => {
+      end(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -217,7 +226,7 @@ export function useBoardDrag(opts: {
   const handle = useCallback(
     (id: string, from: string) => ({
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-        if (optsRef.current.disabled || e.button !== 0 || e.metaKey || e.ctrlKey) return;
+        if (optsRef.current.disabled || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
         if ((e.target as HTMLElement).closest("input, textarea, [data-nodrag]")) return;
         start.current = { id, from, x: e.clientX, y: e.clientY, el: e.currentTarget, pointer: e.pointerId };
         pointer.current = { x: e.clientX, y: e.clientY };

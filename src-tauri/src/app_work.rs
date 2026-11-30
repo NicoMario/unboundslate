@@ -30,3 +30,8 @@ pub fn save_work_view(state: State<'_, SlateState>, name: String, view: serde_js
 pub fn delete_work_view(state: State<'_, SlateState>, slug: String) -> CmdResult<()> {
     state.vault().delete_work_view(&slug)
 }
+
+#[tauri::command(async)]
+pub fn work_board_batch(state: State<'_, SlateState>, edits: Vec<crate::core::work_batch::BoardEdit>, label: String) -> CmdResult<crate::core::work_batch::BoardReceipt> {
+    state.vault().board_batch(edits, label)
+}

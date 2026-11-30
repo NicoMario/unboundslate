@@ -2,7 +2,7 @@
 // estimate, all with Undo), schedule from the critical path, priority
 // breakdown and connected items.
 import { useEffect, useState } from "react";
-import { api, type NodeContext, type WorkItem } from "../lib/api";
+import { api, assetUrl, type NodeContext, type WorkItem } from "../lib/api";
 import { cleanTitle, issueNumber, linkLabel, shortDate, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { SecondaryButton, TextAction } from "../components/ui";
@@ -10,6 +10,7 @@ import { Checklist, GithubSection, PointsField, RepeatField } from "./InspectorW
 
 export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[] }) {
   const { openDoc, updateTask, blocks, selectTask } = useSlate();
+  const vault = useSlate((s) => s.info?.vault_path ?? "");
   const [ctx, setCtx] = useState<NodeContext | null>(null);
   useEffect(() => {
     let live = true;
@@ -20,7 +21,7 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
     };
   }, [item?.task.id, item?.task.status]);
 
-  if (!item) return <aside aria-label="Selected task" className="border-l border-line" />;
+  if (!item) return <aside tabIndex={-1} aria-label="Selected task" className="border-l border-line" />;
   // --- conventions/ux --- a `- [ ]` line in a note
   if (item.checkbox) return <CheckboxInspector item={item} />;
   const n = item.task;
@@ -56,8 +57,9 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
   };
 
   return (
-    <aside aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-12 pl-8">
+    <aside tabIndex={-1} aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-12 pl-8">
       <div className="flex flex-col gap-2.5">
+        {item.cover && <img src={assetUrl(vault, item.cover)} alt="" className="mb-1 h-20 w-full object-cover"/>}
         <span className="font-mono text-[12px] text-steel">
           {item.milestone ? "MILESTONE" : n.node_type.toUpperCase()} {issueNumber(n) ?? ""}
         </span>
@@ -108,12 +110,8 @@ export function Inspector({ item, all }: { item: WorkItem | null; all: WorkItem[
             </dd>
           </>
         )}
-        {item.assignee && (
-          <>
-            <dt className="text-steel">Assignee</dt>
-            <dd className="m-0">{item.assignee}</dd>
-          </>
-        )}
+        <dt className="text-steel">Assignee</dt>
+        <dd className="m-0">{item.assignee || "Unassigned"}</dd>
       </dl>
 
       {s && (
@@ -213,7 +211,7 @@ function CheckboxInspector({ item }: { item: WorkItem }) {
   const c = item.checkbox!;
   const title = cleanTitle(n.title);
   return (
-    <aside aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
+    <aside tabIndex={-1} aria-label="Selected task" className="flex min-h-0 flex-col gap-6 overflow-y-auto border-l border-line py-8 pr-10 pl-8">
       <div className="flex flex-col gap-2.5">
         <span className="font-mono text-[12px] text-steel">CHECKBOX</span>
         <span className="text-[24px] leading-tight font-light tracking-[-0.02em]">{title}</span>
@@ -227,7 +225,7 @@ function CheckboxInspector({ item }: { item: WorkItem }) {
         <dd className="m-0">{n.client ?? "None"}</dd>
         <dt className="text-steel">In</dt>
         <dd className="m-0 min-w-0">
-          <TextAction className="max-w-full truncate text-left" title={c.note_path} onClick={() => void openDoc(c.note_id)}>
+          <TextAction className="max-w-full truncate text-left" title={c.note_path} onClick={() => void openDoc(c.note_id, { checkboxSource: c })}>
             {cleanTitle(c.note_title)}
           </TextAction>
         </dd>
@@ -241,7 +239,7 @@ function CheckboxInspector({ item }: { item: WorkItem }) {
         <SecondaryButton onClick={() => void updateTask(n, { status: item.done ? "todo" : "done" }, item.done ? `Unticked “${title}”` : `Ticked “${title}”`)}>
           {item.done ? "Untick" : "Tick"}
         </SecondaryButton>
-        <TextAction onClick={() => void openDoc(c.note_id)}>Open note</TextAction>
+        <TextAction onClick={() => void openDoc(c.note_id, { checkboxSource: c })}>Open note</TextAction>
       </div>
       <p className="m-0 leading-relaxed text-steel">
         Ticking changes only the box in the note. Dates and text are edited in the note itself: 📅 2026-12-01 or (due: 2026-12-01) after the text sets a due date.

@@ -1264,6 +1264,8 @@ pub fn run() {
             history::extension_set_enabled,
             history::extension_apply_edit,
             // --- C2-work ---
+            // --- kanban --- one vault transaction per board gesture
+            work_board::work_board_batch,
             work_board::work_board_prefs,
             work_board::save_work_board_prefs,
             work_board::work_views,

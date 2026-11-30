@@ -148,6 +148,8 @@ When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in 
 
 # Board v4
 
+This section records the original v4 release. For the current card, capture and move interactions see [Daily Kanban](#daily-kanban).
+
 The user found the board cramped and not intuitive enough. The target was Linear's speed and keyboard-first calm with Trello's card joy, inside design v3. The research behind it is in [research/linear.md](research/linear.md), [research/trello.md](research/trello.md) and [research/jira.md](research/jira.md); their gap lists named the code problems fixed here.
 
 ## Before
@@ -239,13 +241,14 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 | --- | --- |
 | Focus next / previous card (into the next lane at the end of a cell) | `j` `↓` / `k` `↑` |
 | Focus the column on the left / right | `←` / `→` |
-| Open card | `⏎`, double-click, open icon |
+| Open card details | `⏎`, double-click, card actions → Details |
 | Edit the title in place (⏎ saves, Esc cancels) | `e`, `F2` |
 | Complete or reopen | `Space`, tick icon |
 | Select card / extend the selection / select all visible | `x`, ⇧-click / `⇧J` `⇧K` / `⌘A` |
 | Set status, assignee, priority, label (toggle), due date on the selection | `s`, `a`, `p`, `l`, `d` (in-place picker; typed values allowed) |
 | Move to the previous / next column | `,` / `.` |
-| New card in this column | `c`, `n`, “+ Add card” |
+| Insert after focus / append to column | `c` or `n` / “+ Add card” |
+| Place selected cards together | `m`, arrows, Enter to drop or Esc to cancel |
 | Add to or remove from the current cycle | `y` |
 | Filter / only mine / clear the filter | `f` `/` / `q` / `x` in the empty filter field |
 | Collapse or expand the focused card's column | `z` |
@@ -287,3 +290,56 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 - FLIP animations: Paul Lewis, “FLIP Your Animations” https://aerotwist.com/blog/flip-your-animations/
 - Obsidian Tasks emoji format: https://publish.obsidian.md/tasks/Reference/Task+Formats/Tasks+Emoji+Format; Dataview inline fields: https://blacksmithgu.github.io/obsidian-dataview/annotation/add-metadata/
 - No YouTube videos were used.
+
+# Daily Kanban
+
+## Before
+
+Five points of friction surfaced on the Rich Board. A ninth task created between two planned steps needed a separate reorder. The paste prompt showed four lines of a longer note and required corrections on the resulting cards. Dragging a selection moved the card under the pointer. A blocked card displayed “blocked” in place of its due date, so finding the dependency meant opening details. A checkbox offered the same field pickers as a task note until the write path rejected the change.
+
+## Now
+
+A card leads with its title, followed by the first blocking task and a count of any additional blockers. The due date stays visible. Labels wrap with an overflow count. A checklist occupies a short progress bar and a fraction. The card and its inspector use the same cover image, with a thumbnail in compact density. A title-only task uses one row. Column headers stay above their cards during vertical and horizontal scrolling.
+
+- **Capture in order.** Use the plus in the gap above a card, or focus the previous card and press `c`. Type and press Enter repeatedly. The composer stays at the gap. **Add card** appends to the column.
+- **Use meeting notes.** Paste multiple lines into the composer. When a list is present, its open items start selected. Headings, prose around the list and completed checkboxes remain available to include. Edit the title, column or assignee in the review, then choose **Create**. A single Undo covers the entire confirmation.
+- **Replan together.** Click the first card and extend with Shift+↓, or toggle individual cards with Shift-click. Use `a` for assignee or `d` for due date. Drag any selected card. The preview shows the count, target column, one-based position and projected WIP. For keyboard placement use `m`, ←/→ for column, ↑/↓ for position, Shift+↑/↓ for lane, then Enter. Esc cancels.
+- **Find or edit.** Press `f`, type part of a title, issue number or source note, and press Enter to jump to a match. The card menu also exposes rename, status, date and owner. Existing due dates and initials are clickable. Double-click, Enter or the checklist opens details. Closing the panel returns to the card and board scroll offset.
+- **Follow a checkbox.** Its card identifies the source and body line. Tick or reopen it on the board. Open its source note to change the wording and inline fields. Task files retain their node IDs. Checkbox writes carry the existing `cb:<note-id>:<line>` and expected line text so the backend can resolve a moved line or report an ambiguous one.
+
+```mermaid
+flowchart LR
+    capture["Composer or reviewed rows"] --> queue["Optimistic board and ordered saves"]
+    move["Pointer or keyboard placement"] --> queue
+    queue --> batch["work_board_batch under the vault lock"]
+    batch --> files["Task notes with rank or source checkboxes"]
+    files --> receipt["One journal receipt per gesture"]
+    receipt --> undo["Undo by receipt"]
+    batch -->|write failure| rollback["Restore earlier files and discard rule events"]
+    receipt --> read["Reread work items"]
+    rollback --> read
+```
+
+### Acceptance measurements
+
+The same Rich Board scenario took **28 actions before and 20 after**, with **zero task-detail openings in both runs**. The recorded path included eight meeting tasks, one corrected title, one corrected column and assignee, an omitted optional task, a ninth task between two named neighbours, a three-card reassignment and move, completion, one Undo and reopening the board. A click, shortcut, field edit, paste or drag counted once. The original path counted one selection of the eight contiguous source bullets before pasting. It used the existing bulk status picker. The current path pasted the whole note and used a single drag with horizontal autoscroll. These are scripted interaction counts.
+
+| Headless WebKit, Rich Board | Before | After |
+| --- | ---: | ---: |
+| Pointer release to first animation frame with card in destination, median | 12 ms | 12 ms |
+| Same interval, p95 | 14 ms | 15 ms |
+
+These measurements used 20 alternating single-card drops at 1440 px after two warm-ups, with reduced motion enabled. The probe checked the destination DOM at animation frames. It measures browser response, excluding display scan-out and disk completion.
+
+WebKit and Chromium completed the continuous workflow. The separate keyboard run changed a due date, moved three cards to an exact position, failed the second write, preserved the selection and retried. Three consecutive single-line submissions stayed ahead of the same neighbour. Undo of a two-row paste removed both cards. A real Rust failure after earlier writes restored the original file bytes, removed the extra task and discarded the batch’s rule events. A macOS desktop restart reopened nine newly written tasks in the expected order, including the inserted ninth card.
+
+## Watch out for
+
+- Inbox-checkbox capture follows the line order in the source note. Exact board ranks belong to task files. Moving between epic lanes requires editing the parent relationship.
+- The preview groups list syntax deterministically. A person decides whether an unmarked sentence is actionable.
+- Screenshots were reviewed with five and one hundred cards, in both themes, at 1024, 1440 and 1920 px. At 1024 px the review-column header remained visible after scrolling across and down. Closing the inspector restored the focused card and both scroll coordinates.
+- First-time discovery of the gap control and the keyboard shortcuts is an assumption. The measurements cover exercised paths on synthetic data. Native Windows and first-time user sessions were outside this run.
+
+## Sources
+
+The design used the repository’s [Trello interaction research](research/trello.md), [design system](../DESIGN.md) and [work automation model](work-automation.md). Measurements came from the Rich Board, synthetic density fixtures and a disposable demo vault. No additional external sources were used.

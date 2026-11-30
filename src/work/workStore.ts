@@ -1,147 +1,91 @@
-// Optimistic work store (Board v4). A board edit changes the UI in the same
-// frame: the change is kept as an overlay over the work items from the
-// vault, the Rust write runs in the background, and when it lands only the
-// work items are read again (no full refresh). A failed write rolls the
-// overlay back and says why. A bulk edit is one Undo step.
+// Board edits paint immediately. The queue preserves gesture and undo order while
+// the vault applies each gesture under its write lock.
+import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { api, conventionsApi, errorMessage, type WorkItem } from "../lib/api";
+import { api, errorMessage, type TaskInput, type WorkItem } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { type Change, type OverlayPatch } from "./boardModel";
 export { withOverlay } from "./boardModel";
 
-
-interface Pending {
-  seq: number;
-  patches: OverlayPatch[];
-}
+export type BoardEdit =
+  | { kind: "task"; input: TaskInput; fields?: Record<string, unknown> }
+  | { kind: "tick"; id: string; done: boolean; expect: string }
+  | { kind: "append"; inbox: string; text: string };
 
 interface WorkOverlay {
-  /** Changes not yet confirmed by a fresh read, per item id. */
-  pending: Record<string, Pending>;
-  /** Cards created on the board that the vault has not returned yet. */
+  pending: Record<string, { patches: (OverlayPatch & { seq: number })[] }>;
   added: WorkItem[];
-  /** Duration of the last optimistic state update (ms), for the acceptance check. */
   lastApplyMs: number;
 }
-
 export const useWorkOverlay = create<WorkOverlay>(() => ({ pending: {}, added: [], lastApplyMs: 0 }));
 
+let queue = Promise.resolve();
 let seq = 0;
 
-function isCheckbox(i: WorkItem) {
-  return !!i.checkbox || i.task.id.startsWith("cb:");
-}
-
-/** One write and its inverse. */
-async function write(c: Change, inverse: boolean) {
-  const task = inverse ? c.taskBefore : c.task;
-  const fields = inverse ? c.fieldsBefore : c.fields;
-  const id = c.item.task.id;
-  if (isCheckbox(c.item)) {
-    const other = Object.keys(task ?? {}).filter((k) => k !== "status" && k !== "id");
-    if (other.length || (fields && Object.keys(fields).some((k) => k !== "rank"))) {
-      throw new Error("A checkbox task can only be ticked here; open its note to change more.");
-    }
-    if (task?.status) {
-      const done = ["done", "closed", "cancelled"].includes(task.status);
-      await conventionsApi.setCheckbox(id, done, c.item.checkbox?.text ?? null);
-    }
-    return;
-  }
-  if (task && Object.keys(task).length) await api.upsertTask({ ...task, id });
-  if (fields && Object.keys(fields).length) await api.updateFields(id, fields);
-}
-
-let reconcileTimer: number | undefined;
-let inflight = 0;
-
-/** Read the work items again (only them) once no write is in flight. */
-export function reconcile(delay = 60) {
-  window.clearTimeout(reconcileTimer);
-  reconcileTimer = window.setTimeout(async () => {
-    if (inflight > 0) return reconcile(delay);
-    const scope = useSlate.getState().scope;
-    const stamp = seq;
+export function saveGesture(edits: () => Promise<BoardEdit[]>, label: string, settled: () => void) {
+  const vault = useSlate.getState().info?.vault_path;
+  const save = async () => {
     try {
-      const work = await api.workItems(scope);
-      useSlate.setState({ work });
-      // Only clear what was written before this read started.
-      const { pending, added } = useWorkOverlay.getState();
-      const left = Object.fromEntries(Object.entries(pending).filter(([, p]) => p.seq > stamp));
-      const ids = new Set(work.map((w) => w.task.id));
-      useWorkOverlay.setState({ pending: left, added: added.filter((a) => !ids.has(a.task.id)) });
-    } catch {
-      /* the next vault event refreshes everything */
+      const batch = await edits();
+      if (useSlate.getState().info?.vault_path !== vault) throw new Error("The open vault changed. Reopen the board to retry.");
+      const receipt = await invoke<{ tasks: WorkItem["task"][]; action: string | null }>("work_board_batch", { edits: batch, label });
+      return receipt.action;
+    } finally {
+      try {
+        const scope = useSlate.getState().scope;
+        const work = await api.workItems(scope);
+        if (vault === useSlate.getState().info?.vault_path && scope === useSlate.getState().scope) useSlate.setState({ work });
+      } catch (err) {
+        useSlate.getState().setError(`Could not reload the board: ${errorMessage(err)}`);
+      } finally {
+        settled();
+      }
     }
-  }, delay);
+  };
+  const job = queue.then(save);
+  const entry = { label, undo: () => {
+    const reversed = queue.then(async () => {
+      const id = await job;
+      if (id) await api.undoAgentAction(id);
+    });
+    queue = reversed.catch(() => {});
+    return reversed;
+  } };
+  // Register now so an immediate Undo waits for this gesture's own receipt.
+  useSlate.getState().pushUndo(entry, label);
+  const complete = job.then(() => {});
+  queue = complete.catch((e) => {
+    useSlate.setState((s) => ({ undoStack: s.undoStack.filter((other) => other !== entry) }));
+    useSlate.getState().setError(`Could not save “${label}”. ${errorMessage(e)}`);
+  });
+  return complete;
 }
 
-/**
- * Apply changes optimistically, write them in the background, and record one
- * Undo step for all of them. Returns the time the UI update took (ms).
- */
 export function commit(changes: Change[], label: string): number {
   if (!changes.length) return 0;
   const t0 = performance.now();
   const mine = ++seq;
-  const { pending } = useWorkOverlay.getState();
-  const next = { ...pending };
+  const next = { ...useWorkOverlay.getState().pending };
   for (const c of changes) {
     const id = c.item.task.id;
-    next[id] = { seq: mine, patches: [...(next[id]?.patches ?? []), { task: c.task, fields: c.fields }] };
+    next[id] = { patches: [...(next[id]?.patches ?? []), { seq: mine, task: c.task, fields: c.fields }] };
   }
   useWorkOverlay.setState({ pending: next });
   const ms = performance.now() - t0;
   useWorkOverlay.setState({ lastApplyMs: ms });
-
-  inflight++;
-  void (async () => {
-    const done: Change[] = [];
-    try {
-      for (const c of changes) {
-        await write(c, false);
-        done.push(c);
-      }
-      const slate = useSlate.getState();
-      slate.pushUndo(
-        {
-          label,
-          undo: async () => {
-            for (const c of [...done].reverse()) await write(c, true);
-          },
-        },
-        label,
-      );
-      if (changes.some((c) => c.item.task.github_issue_url && c.task?.status)) void api.githubSync().catch(() => {});
-    } catch (e) {
-      // Roll back what was written, then the overlay.
-      for (const c of done.reverse()) await write(c, true).catch(() => {});
-      const p = { ...useWorkOverlay.getState().pending };
-      for (const c of changes) {
-        const id = c.item.task.id;
-        if (p[id]?.seq === mine) delete p[id];
-        else if (p[id]) p[id] = { ...p[id], patches: p[id].patches.filter((x) => !changes.some((y) => y.task === x.task && y.fields === x.fields)) };
-      }
-      useWorkOverlay.setState({ pending: p });
-      useSlate.getState().setError(`${label} failed: ${errorMessage(e)}`);
-    } finally {
-      inflight--;
-      reconcile();
+  void saveGesture(async () => changes.map((c): BoardEdit => c.item.checkbox
+    ? { kind: "tick", id: c.item.task.id, done: c.task?.status === "done", expect: c.item.checkbox.text }
+    : { kind: "task", input: { ...c.task, id: c.item.task.id }, fields: c.fields }), label, () => {
+    const pending = { ...useWorkOverlay.getState().pending };
+    for (const c of changes) {
+      const id = c.item.task.id;
+      const patches = pending[id]?.patches.filter((p) => p.seq !== mine) ?? [];
+      if (patches.length) pending[id] = { patches };
+      else delete pending[id];
     }
-  })();
+    useWorkOverlay.setState({ pending });
+  }).then(() => {
+    if (changes.some((c) => c.item.task.github_issue_url && c.task?.status)) void api.githubSync().catch(() => {});
+  }).catch(() => {});
   return ms;
-}
-
-/**
- * Show a card that is being created until the vault returns it. The returned
- * function takes the written task (the card keeps showing until a read has
- * it) or nothing (the write failed: the card goes).
- */
-export function addPending(item: WorkItem): (written?: WorkItem["task"]) => void {
-  useWorkOverlay.setState({ added: [...useWorkOverlay.getState().added, item] });
-  return (written) => {
-    const added = useWorkOverlay.getState().added;
-    useWorkOverlay.setState({ added: written ? added.map((a) => (a === item ? { ...a, task: { ...a.task, id: written.id, path: written.path } } : a)) : added.filter((a) => a !== item) });
-    if (written) reconcile();
-  };
 }

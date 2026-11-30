@@ -31,7 +31,7 @@ export const BoardFilterBar = forwardRef<
     onSave: (name: string) => void;
     onApply: (v: SavedView) => void;
     onDelete: (slug: string) => void;
-    onExit: () => void;
+    onExit: (jumpToMatch: boolean) => void;
   }
 >(function BoardFilterBar(p, ref) {
   const [facet, setFacet] = useState<{ kind: Facet; rect: DOMRect } | null>(null);
@@ -50,8 +50,8 @@ export const BoardFilterBar = forwardRef<
     views: p.views.map((v) => ({ key: v.slug, label: v.name })),
   };
   const facetLabel = (kind: Exclude<Facet, "views">, value: string | null, empty: string) => (
-    <button onClick={open(kind)} aria-haspopup="dialog" className={value !== null && value !== "" ? "text-bone" : "hover:text-bone"}>
-      {value !== null && value !== "" ? (kind === "assignee" && value === NONE ? "Unassigned" : kind === "due" ? DUE.find((d) => d.key === value)?.label : value) : empty}
+    <button onClick={open(kind)} aria-haspopup="dialog" className={value !== null && (value !== "" || kind === "assignee") ? "text-bone" : "hover:text-bone"}>
+      {value !== null && (value !== "" || kind === "assignee") ? (kind === "assignee" && value === NONE ? "Unassigned" : kind === "due" ? DUE.find((d) => d.key === value)?.label : value) : empty}
       <span className="ml-1 text-dim">▾</span>
     </button>
   );
@@ -67,12 +67,13 @@ export const BoardFilterBar = forwardRef<
           value={f.text}
           aria-label="Filter cards"
           placeholder="Filter cards"
+          title="Find a title, issue number or source note · Enter to jump"
           onChange={(e) => set({ text: e.target.value })}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Escape" || e.key === "Enter") {
               e.preventDefault();
-              p.onExit();
+              p.onExit(e.key === "Enter");
             } else if (e.key === "x" && !f.text) {
               e.preventDefault();
               p.onChange({ ...f, text: "", assignee: null, tag: null, client: null, due: "", mine: false, cycle: null });

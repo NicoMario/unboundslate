@@ -1,143 +1,58 @@
-// "+ Add card" composer at the end of a Board v4 column. ⏎ creates the card
-// and keeps the composer open for the next one; Esc closes. The line uses
-// the quick-capture grammar (dates, durations, @client, #tag, !priority)
-// plus `@person` for a known assignee and `^date` for the due date. Pasting
-// several lines offers one card per line.
 import { useEffect, useRef, useState } from "react";
-import { api, type Capture } from "../lib/api";
-import { shortDate } from "../lib/format";
-import { composerTokens, pasteLines } from "./boardModel";
+import type { Column } from "./columns";
+import { meetingLines, parseDraft, type DraftCard } from "./boardCapture";
+import { BoardPasteReview } from "./BoardPasteReview";
 
-export function BoardComposer({
-  people,
-  clients,
-  scope,
-  hint,
-  onCreate,
-  onClose,
-}: {
-  people: string[];
-  clients: string[];
-  scope: string | null;
-  /** What the column and lane give every new card ("To do · Acme"). */
-  hint: string;
-  onCreate: (lines: string[]) => void;
-  onClose: () => void;
+export function BoardComposer({ people, clients, scope, hint, column, columns, owner, ownerColumn, inbox, onCreate, onClose }: {
+  people: string[]; clients: string[]; scope: string | null; hint: string; column: string;
+  columns: Column[]; owner: string; ownerColumn: boolean; inbox?: string;
+  onCreate: (rows: DraftCard[]) => Promise<void>; onClose: () => void;
 }) {
   const [text, setText] = useState("");
-  const [many, setMany] = useState<string[] | null>(null);
-  const [cap, setCap] = useState<{ c: Capture; assignee: string | null } | null>(null);
+  const [rows, setRows] = useState<DraftCard[] | null>(null);
+  const [hintText, setHintText] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => { ref.current?.focus(); }, []);
   useEffect(() => {
-    if (!text.trim()) {
-      setCap(null);
-      return;
-    }
     let live = true;
-    const t = window.setTimeout(() => {
-      const tok = composerTokens(text, people, clients);
-      api
-        .parseCapture(tok.text, scope)
-        .then((c) => live && setCap({ c, assignee: tok.assignee }))
-        .catch(() => live && setCap(null));
+    setHintText("");
+    if (!text.trim()) return;
+    const timer = setTimeout(async () => {
+      const d = await parseDraft(text, column, people, clients, scope, owner).catch(() => null);
+      if (live && d?.capture) setHintText([d.assignee && `@${d.assignee}`, d.capture.client, d.capture.due_date, ...d.capture.tags.map((t) => `#${t}`)].filter(Boolean).join(" · "));
     }, 90);
-    return () => {
-      live = false;
-      window.clearTimeout(t);
-    };
-  }, [text, people, clients, scope]);
-
-  const submit = () => {
-    const t = text.trim();
-    if (!t) return;
-    onCreate([t]);
-    setText("");
-    setCap(null);
-  };
-
-  const parts = cap
-    ? [
-        cap.c.client && `${cap.c.client}`,
-        cap.assignee && `@${cap.assignee}`,
-        cap.c.due_date && `due ${shortDate(cap.c.due_date)}`,
-        cap.c.priority_score && `priority ${cap.c.priority_score}`,
-        ...cap.c.tags.map((t) => `#${t}`),
-      ].filter(Boolean)
-    : [];
-
-  return (
-    <div data-nodrag className="flex flex-col gap-1.5 rounded-[2px] border border-signal bg-graphite px-3 py-2.5">
-      {many ? (
-        <div className="flex flex-col gap-2 text-[13px]">
-          <span className="text-bone">
-            Create {many.length} cards, one per line?
-          </span>
-          <span className="max-h-24 overflow-hidden text-steel">{many.slice(0, 4).join(" · ")}{many.length > 4 ? " …" : ""}</span>
-          <span className="flex gap-4">
-            <button
-              autoFocus
-              onClick={() => {
-                onCreate(many);
-                setMany(null);
-                setText("");
-                ref.current?.focus();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setMany(null);
-                  ref.current?.focus();
-                }
-              }}
-              className="text-bone underline decoration-edge underline-offset-4 hover:decoration-bone"
-            >
-              Create {many.length} <span className="font-mono text-[11px] text-steel">⏎</span>
-            </button>
-            <button
-              onClick={() => {
-                setText(many.join(" "));
-                setMany(null);
-                ref.current?.focus();
-              }}
-              className="text-steel hover:text-bone"
-            >
-              Keep as one
-            </button>
-          </span>
-        </div>
-      ) : (
-        <textarea
-          ref={ref}
-          value={text}
-          rows={2}
-          aria-label="New card"
-          placeholder="Title, then @person #tag ^fri"
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const lines = pasteLines(e.clipboardData.getData("text/plain"));
-            if (lines.length > 1) {
-              e.preventDefault();
-              setMany(lines);
-            }
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              submit();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              onClose();
-            }
-          }}
-          className="focus-line selectable w-full resize-none bg-transparent text-[15px] leading-5 text-bone outline-none placeholder:text-dim"
-        />
-      )}
-      <span className="flex min-w-0 items-baseline gap-2 font-mono text-[11px] text-dim">
-        <span className="min-w-0 truncate">{parts.length ? parts.join(" · ") : hint}</span>
-        <span className="flex-1" />
-        <span className="shrink-0">⏎ add · esc</span>
-      </span>
-    </div>
-  );
+    return () => { live = false; clearTimeout(timer); };
+  }, [text, column, people, clients, scope, owner]);
+  return <div data-nodrag className="flex flex-col gap-1 rounded-[2px] border border-signal bg-graphite px-3 py-2">
+    <textarea ref={ref} value={text} rows={2} aria-label="New card" placeholder="Title, then @person #tag ^fri"
+      onChange={(e) => setText(e.target.value)} readOnly={loading}
+      onPaste={async (e) => {
+        const raw = e.clipboardData.getData("text/plain");
+        const lines = meetingLines(raw);
+        if (lines.length < 2) return;
+        e.preventDefault(); setLoading(true); setError("");
+        try {
+          setRows(await Promise.all(lines.map(async (l) => ({
+            ...await parseDraft(l.title, column, people, clients, scope, owner), include: l.include,
+          }))));
+        } catch (err) { setText(raw); setError(String(err)); } finally { setLoading(false); }
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") { e.preventDefault(); onClose(); }
+        if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        const title = text.trim();
+        if (!title || loading) return;
+        setText(""); setError("");
+        void onCreate([{ title, column, assignee: owner, include: true }]).catch(() => setText((draft) => draft || title));
+      }} className="selectable w-full resize-none bg-transparent leading-5 text-bone outline-none placeholder:text-dim"/>
+    <span className="flex justify-between gap-2 font-mono text-[11px] text-steel"><span className="truncate">{loading ? "Reading lines…" : hintText || hint}</span><span className="shrink-0">↵ add · esc</span></span>
+    {error && <span role="alert" className="text-amber">{error}</span>}
+    {rows && <BoardPasteReview initial={rows} ownerColumn={ownerColumn} columns={columns} people={people} inbox={inbox}
+      onSave={async (chosen) => { await onCreate(chosen); setText(""); }}
+      onClose={() => { setRows(null); requestAnimationFrame(() => ref.current?.focus({ preventScroll: true })); }}/>}
+  </div>;
 }

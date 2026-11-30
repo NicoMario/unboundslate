@@ -180,7 +180,7 @@ impl Vault {
         Ok((value, logged))
     }
 
-    fn record_action(&self, tool: &str, agent: Option<&str>, summary: String, changes: Vec<FileChange>) -> CoreResult<ActionView> {
+    pub(crate) fn record_action(&self, tool: &str, agent: Option<&str>, summary: String, changes: Vec<FileChange>) -> CoreResult<ActionView> {
         // (append_action takes the log lock.)
         // --- data safety --- likely secrets are not copied into the log:
         // snapshots keep a placeholder, undo takes the value from the file.

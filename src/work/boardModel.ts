@@ -29,7 +29,7 @@ export interface BoardFilter {
 export const EMPTY_BOARD_FILTER: BoardFilter = { text: "", assignee: null, tag: null, client: null, due: "", mine: false, hide: false };
 
 export function filterActive(f: BoardFilter): boolean {
-  return !!(f.text.trim() || f.assignee || f.tag || f.client || f.due || f.mine || f.cycle);
+  return !!(f.text.trim() || f.assignee !== null || f.tag || f.client || f.due || f.mine || f.cycle);
 }
 
 const low = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
@@ -47,10 +47,10 @@ export function isMe(assignee: string | null | undefined, me: string): boolean {
 export function matchesBoard(i: WorkItem, f: BoardFilter, me = ""): boolean {
   const q = low(f.text);
   if (q) {
-    const hay = [i.task.title, i.task.client ?? "", i.task.project ?? "", i.assignee ?? "", ...i.task.tags].map(low);
+    const hay = [i.task.title, i.task.id, i.task.path, cardKey(i), i.checkbox?.note_title, i.checkbox?.note_path, i.task.client ?? "", i.task.project ?? "", i.assignee ?? "", ...i.task.tags].map(low);
     if (!q.split(/\s+/).every((w) => hay.some((h) => h.includes(w)))) return false;
   }
-  if (f.assignee && low(i.assignee) !== low(f.assignee === NONE ? "" : f.assignee)) return false;
+  if (f.assignee !== null && low(i.assignee) !== low(f.assignee === NONE ? "" : f.assignee)) return false;
   if (f.tag && !i.task.tags.some((t) => low(t) === low(f.tag))) return false;
   if (f.client && low(i.task.client ?? NO_CLIENT) !== low(f.client)) return false;
   if (f.mine && !isMe(i.assignee, me)) return false;

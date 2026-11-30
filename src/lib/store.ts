@@ -5,6 +5,7 @@ import {
   conventionsApi,
   errorMessage,
   type AppInfo,
+  type CheckboxRef, // --- kanban --- source address for a note-backed card
   type ClientInfo,
   type ClientPriorities,
   type NodeDocument,
@@ -51,6 +52,7 @@ interface SlateState {
   taskId: string | null;
   /** Open document on Knowledge. */
   doc: NodeDocument | null;
+  checkboxSource: CheckboxRef | null; // --- kanban --- open its exact Markdown line
   /** Selected canvas id on Canvas. */
   canvasId: string | null;
   commandOpen: boolean;
@@ -87,7 +89,7 @@ interface SlateState {
   setScope: (client: string | null) => void;
   selectTask: (id: string | null) => void;
   /** Open a page (a checkbox task opens its note); `history: false` for back/forward. */
-  openDoc: (reference: string, opts?: { history?: boolean }) => Promise<void>;
+  openDoc: (reference: string, opts?: { history?: boolean; checkboxSource?: CheckboxRef | null }) => Promise<void>;
   back: () => void;
   forward: () => void;
   openSwitcher: () => void;
@@ -155,6 +157,7 @@ export const useSlate = create<SlateState>((set, get) => ({
   nodes: [],
   taskId: null,
   doc: null,
+  checkboxSource: null, // --- kanban ---
   canvasId: null,
   commandOpen: false,
   commandText: "",
@@ -252,7 +255,7 @@ export const useSlate = create<SlateState>((set, get) => ({
       }
       const recent = [id, ...st.recent.filter((r) => r !== id)].slice(0, 20);
       saveRecent(recent);
-      set({ doc, recent });
+      set({ doc, recent, checkboxSource: opts?.checkboxSource ?? null }); // --- kanban ---
       get().go("knowledge");
     } catch (e) {
       get().setError(errorMessage(e));

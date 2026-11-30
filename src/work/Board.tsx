@@ -12,7 +12,7 @@
 //   filter bar with saved views, swimlanes.
 // Settings that travel with the vault live in boardPrefs.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, workApi, type ScoreBreakdown, type TaskInput, type WorkItem } from "../lib/api";
+import { api, type WorkItem } from "../lib/api";
 import { cleanTitle, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { PRESETS } from "../board/model";
@@ -38,8 +38,6 @@ import {
 import {
   applyChange,
   cellCards,
-  checkboxLine,
-  composerTokens,
   dropRank,
   EMPTY_BOARD_FILTER,
   filterActive,
@@ -56,9 +54,10 @@ import {
   type LaneBy,
 } from "./boardModel";
 import { keyBetween, rankOf } from "./rank";
-import { addPending, commit, useWorkOverlay, withOverlay } from "./workStore";
+import { commit, useWorkOverlay, withOverlay } from "./workStore";
 import { useBoardPrefs, type SavedView } from "./boardPrefs";
 import { BoardCard } from "./BoardCard";
+import { createBoardCards } from "./createBoardCards";
 import { BoardComposer } from "./BoardComposer";
 import { BoardFilterBar } from "./BoardFilterBar";
 import { BoardPicker, type PickOption } from "./BoardPicker";
@@ -80,7 +79,7 @@ interface PickState {
   anchor: DOMRect | null;
 }
 
-const ZERO: ScoreBreakdown = { manual: 0, client_tier: 0, deadline: 0, leverage: 0, blocked_penalty: 0 };
+
 
 function isoDay(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -93,8 +92,8 @@ declare global {
   }
 }
 
-export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkItem[]; showDone: boolean }) {
-  const { taskId, selectTask, scope, setError, notify, openDoc, pushUndo, clients, conventions, nodes } = useSlate();
+export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; all: WorkItem[]; showDone: boolean; onDetails: (id: string) => void }) {
+  const { taskId, selectTask, scope, setError, notify, openDoc, clients, conventions, nodes } = useSlate();
   const vault = useSlate((s) => s.info?.vault_path ?? "");
   const { prefs, set: setPrefs, load, views, saveView, deleteView } = useBoardPrefs();
   useEffect(() => {
@@ -170,7 +169,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
   const [focus, setFocusState] = useState<string | null>(() => taskId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
-  const [composer, setComposer] = useState<{ col: string; lane: string } | null>(null);
+  const [composer, setComposer] = useState<{ col: string; lane: string; before?: string } | null>(null);
   const [picker, setPicker] = useState<PickState | null>(null);
   const [colMenu, setColMenu] = useState<{ col: string; rect: DOMRect } | null>(null);
   const [wipEdit, setWipEdit] = useState<string | null>(null);
@@ -224,10 +223,11 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
   const run = useCallback(
     (changes: (Change | null)[], label: string) => {
       const list = changes.filter((c): c is Change => !!c);
-      const blocked = list.filter((c) => c.item.checkbox && (Object.keys(c.task ?? {}).some((k) => k !== "status") || Object.keys(c.fields ?? {}).length));
-      const ok = list.filter((c) => !blocked.includes(c));
+      if (list.some((c) => c.item.task.id.startsWith("pending:"))) { notify("This card is still saving."); return 0; }
+      const blocked = list.filter((c) => c.item.checkbox && (Object.keys(c.task ?? {}).some((k) => k !== "status") || !["todo", "done"].includes(c.task?.status ?? "") || Object.keys(c.fields ?? {}).length));
+
       if (blocked.length) notify(`${blocked.length === 1 ? "A checkbox task" : `${blocked.length} checkbox tasks`} can only be ticked here; open the note to change more.`);
-      return commit(ok, blocked.length ? `${label} (${blocked.length} checkbox ${blocked.length === 1 ? "task" : "tasks"} skipped)` : label);
+      return blocked.length ? 0 : commit(list, label);
     },
     [notify],
   );
@@ -238,7 +238,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     const label = `Moved ${plural(list.length, `“${cleanTitle(list[0]?.task.title ?? "")}”`)} to ${statusLabel(to)}`;
     // Checkbox tasks have two states: done and open.
     run(
-      list.map((i) => (i.checkbox && to !== "done" && to !== "todo" ? null : moveChange(i, statusCfg, groupKeys(i, statusCfg)[0], to))),
+      list.map((i) => moveChange(i, statusCfg, groupKeys(i, statusCfg)[0], to)),
       label,
     );
   };
@@ -269,123 +269,65 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     run([{ item: i, task: { title: t }, taskBefore: { title: i.task.title } }], `Renamed “${cleanTitle(i.task.title)}”`);
   };
 
-  const onDrop = (d: DragState, at: { x: number; y: number }) => {
+  const idsFor = (id: string) => selected.has(id)
+    ? [...new Set(grid.flat().flatMap((c) => c.ids).filter((key) => selected.has(key)))]
+    : [id];
+  const [keyDrag, setKeyDrag] = useState<DragState | null>(null);
+  const onDrop = (d: DragState, at?: { x: number; y: number }) => {
+    if (!d.cell) return;
     const t0 = performance.now();
-    const item = byId.get(d.id);
-    if (!item || !d.cell) return;
     const [col, lane] = d.cell.split(SEP);
-    const [from, fromLane] = d.from.split(SEP);
-    const cell = cells.get(d.cell) ?? [];
-    const rest = cell.filter((x) => x.task.id !== item.task.id);
-    const index = collapsed.has(col) ? rest.length : Math.min(d.index, rest.length);
-    const rank = dropRank(item, cell, index);
-    flipFrom.current = { id: item.task.id, x: at.x, y: at.y };
-    const target = cols.find((c) => c.key === col);
-    const ch = moveChange(item, cfg, from, col, { lanes, fromLane, toLane: lane, rank });
-    if (!ch) return;
-    if (item.checkbox && (Object.keys(ch.fields ?? {}).length || Object.keys(ch.task ?? {}).some((k) => k !== "status") || !["done", "todo"].includes(ch.task?.status ?? "todo"))) {
-      notify("A checkbox task can only be ticked here; open its note to change more.");
+    const items = d.ids.map((id) => byId.get(id)).filter((i): i is WorkItem => !!i);
+    if (!items.length) return;
+    if (items.length === 1 && items[0].checkbox && status && (col === "todo" || col === "done") && laneKey(items[0], lanes) === lane) {
+      setStatus(items, col);
       return;
     }
-    const label = from === col && fromLane === lane ? `Reordered “${cleanTitle(item.task.title)}”` : `Moved “${cleanTitle(item.task.title)}” to ${target?.label ?? col}`;
-    const stateMs = run([ch], label);
+    if (items.some((i) => i.checkbox || i.task.id.startsWith("pending:"))) {
+      notify("Move saved task notes together. Checkbox lines stay in their source note.");
+      return;
+    }
+    if (lanes === "parent" && items.some((i) => laneKey(i, lanes) !== lane)) {
+      notify("Choose a position in the same epic lane.");
+      return;
+    }
+    const cell = cells.get(d.cell) ?? [];
+    const rest = cell.filter((c) => !d.ids.includes(c.task.id));
+    const index = collapsed.has(col) ? rest.length : Math.min(d.index, rest.length);
+    let lo = index ? rankOf(rest[index - 1]) : null;
+    const hi = rest[index] ? rankOf(rest[index]) : null;
+    const changes = items.map((item) => {
+      const from = item.task.id === d.id ? d.from.split(SEP)[0] : groupKeys(item, cfg)[0];
+      const rank = items.length === 1 ? dropRank(item, cell, index) : keyBetween(lo, hi);
+      lo = rank;
+      return moveChange(item, cfg, from, col, { lanes, fromLane: laneKey(item, lanes), toLane: lane, rank });
+    });
+    if (at) flipFrom.current = { id: d.id, ...at };
+    const stateMs = run(changes, `Move ${plural(items.length, cleanTitle(items[0].task.title))} to ${cols.find((c) => c.key === col)?.label}`);
     requestAnimationFrame(() => {
-      const m = window.__board ?? { dropStateMs: 0, dropFrameMs: 0, drops: 0 };
-      window.__board = { dropStateMs: stateMs, dropFrameMs: performance.now() - t0, drops: m.drops + 1 };
+      window.__board = { dropStateMs: stateMs, dropFrameMs: performance.now() - t0, drops: (window.__board?.drops ?? 0) + 1 };
     });
   };
-  const onCancel = (d: DragState, at: { x: number; y: number }) => {
-    flipFrom.current = { id: d.id, x: at.x, y: at.y };
-  };
-  const { drag, handle } = useBoardDrag({ scroller, onDrop, onCancel, disabled: editCols || !!editing });
+  const { drag: pointerDrag, handle } = useBoardDrag({ scroller, onDrop, idsFor,
+    onCancel: (d, at) => { flipFrom.current = { id: d.id, ...at }; }, disabled: editCols || !!editing || !!keyDrag });
+  const drag = keyDrag ?? pointerDrag;
   useFlip(scroller, flipFrom, drag?.id ?? null);
-
-  // ---------------------------------------------------------------------------
-  // Quick capture
-
-  const createCards = async (lines: string[], col: string, lane: string) => {
-    const cellNow = cells.get(cellId(col, lane)) ?? [];
-    let prev = cellNow.length ? rankOf(cellNow[cellNow.length - 1]) : null;
-    const inh = inherited(cfg, col, lanes, lane);
-    const mode = prefs.capture.mode;
-    for (const line of lines) {
-      const rank = keyBetween(prev, null);
-      prev = rank;
-      const tok = composerTokens(line, people, clientNames);
-      const temp: WorkItem = {
-        task: {
-          id: `pending:${Date.now()}:${Math.random()}`,
-          path: "",
-          kind: "markdown",
-          title: tok.text,
-          node_type: mode === "checkbox" ? "checkbox" : "task",
-          client: inh.task.client ?? scope ?? null,
-          project: null,
-          status: inh.task.status ?? "todo",
-          priority_score: inh.task.priority_score ?? null,
-          due_date: null,
-          duration_minutes: null,
-          gcal_event_id: null,
-          github_issue_url: null,
-          tags: inh.task.tags ?? [],
-        },
-        start_date: null,
-        parent: null,
-        blocked_by: [],
-        blocks: [],
-        done: inh.task.status === "done",
-        effective_score: 0,
-        breakdown: ZERO,
-        days_until_due: null,
-        schedule: null,
-        assignee: tok.assignee ?? ((inh.fields.assignee as string | undefined) || null),
-        fields: { rank },
-      };
-      const resolve = addPending(temp);
-      try {
-        const cap = await api.parseCapture(tok.text, scope);
-        const title = cap.title || tok.text;
-        if (mode === "checkbox") {
-          const inbox = prefs.capture.inbox;
-          const text = checkboxLine(cap, tok.assignee);
-          let ref = inbox;
-          let edit;
-          try {
-            edit = await workApi.checklistEdit(ref, { op: "add", text });
-          } catch {
-            const slash = inbox.lastIndexOf("/");
-            const created = await api.createNote(inbox.slice(slash + 1).replace(/\.md$/i, ""), slash > 0 ? inbox.slice(0, slash) : "");
-            ref = created.id;
-            edit = await workApi.checklistEdit(ref, { op: "add", text });
-          }
-          resolve();
-          const item = edit.items.filter((x) => x.text === text).at(-1);
-          pushUndo({ label: `Added “${title}” to ${inbox}`, undo: async () => void (item && (await workApi.checklistEdit(ref, { op: "remove", index: item.index }))) }, `Added “${title}” to ${inbox}`);
-          if (!conventions?.conventions.checkbox_tasks) notify(`Added to ${inbox}. Turn on checkbox tasks (Settings → Conventions) to see inbox lines on the board.`);
-          void useSlate.getState().refresh();
-          continue;
-        }
-        const input: TaskInput = {
-          title,
-          client: inh.task.client ?? cap.client ?? scope ?? undefined,
-          status: inh.task.status ?? "todo",
-          due_date: cap.due_date ?? undefined,
-          duration_minutes: cap.duration_minutes ?? undefined,
-          priority_score: inh.task.priority_score ?? cap.priority_score ?? undefined,
-          tags: [...new Set([...cap.tags, ...(inh.task.tags ?? [])])],
-        };
-        const t = await api.upsertTask(input);
-        const fields: Record<string, unknown> = { ...inh.fields, rank, ...(filter.cycle ? { cycle: filter.cycle } : {}) };
-        if (tok.assignee) fields.assignee = tok.assignee;
-        await api.updateFields(t.id, fields);
-        resolve(t);
-        pushUndo({ label: `Created “${title}”`, undo: async () => void (await api.trashNode(t.path)) }, `Created “${title}”`);
-      } catch (e) {
-        resolve();
-        setError(`Could not create “${tok.text}”: ${String(e)}`);
-      }
-    }
+  const lift = (id: string) => {
+    const pos = where(id);
+    if (!pos) return;
+    const c = grid[pos.l][pos.c];
+    const ids = idsFor(id);
+    if (ids.some((key) => byId.get(key)?.checkbox)) { notify("Checkbox lines stay in their source note."); return; }
+    const rect = anchorOf(id);
+    setKeyDrag({ id, ids, from: cellId(c.col, c.lane), cell: cellId(c.col, c.lane),
+      index: c.ids.slice(0, pos.k).filter((i) => !ids.includes(i)).length,
+      width: rect?.width ?? 270, height: rect?.height ?? 60, x: 0, y: 0, dx: 0, dy: 0 });
   };
+  useEffect(() => {
+    if (!keyDrag) return;
+    scroller.current?.focus({ preventScroll: true });
+    scroller.current?.querySelector("[data-slot]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [keyDrag]);
 
   // ---------------------------------------------------------------------------
   // Pickers (one undo step per bulk action)
@@ -394,6 +336,10 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
   const openPicker = (kind: PickKind, anchor?: DOMRect | null) => {
     const list = targets();
     if (!list.length) return;
+    if (kind !== "more" && list.some((i) => i.checkbox)) {
+      notify("Checkbox lines can be completed here. Edit other fields in the source note.");
+      return;
+    }
     setPicker({ kind, ids: list.map((i) => i.task.id), anchor: anchor ?? anchorOf(focus ?? list[0].task.id) });
   };
 
@@ -402,6 +348,11 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     const every = (f: (i: WorkItem) => boolean) => list.length > 0 && list.every(f);
     switch (p.kind) {
       case "more":
+        if (list.length === 1 && list[0].checkbox) return { title: "Checkbox in note", options: [
+          { key: "complete", label: list[0].done ? "Reopen" : "Complete" },
+          { key: "source", label: "Edit in source note", hint: `line ${list[0].checkbox.line}` },
+          { key: "open", label: "Details" },
+        ] };
         return {
           title: "Card",
           options: [
@@ -411,10 +362,13 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
             { key: "label", label: "Label", hint: "l" },
             { key: "due", label: "Due date", hint: "d" },
             { key: "edit", label: "Rename", hint: "e" },
+            { key: "insert", label: "Insert card below", hint: "c" },
+            { key: "move", label: "Move to position", hint: "m" },
             { key: "prev", label: "Move to previous column", hint: "," },
             { key: "next", label: "Move to next column", hint: "." },
             ...(cur ? [{ key: "cycle", label: "Add to / remove from current cycle", hint: "y" }] : []),
-            { key: "open", label: "Open", hint: "⏎" },
+            { key: "open", label: "Details", hint: "⏎" },
+            { key: "source", label: "Open document" },
           ],
         };
       case "status": {
@@ -461,7 +415,11 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       case "more": {
         if (key === "edit") setEditing(list[0]?.task.id ?? null);
         else if (key === "prev" || key === "next") moveTo(list, key === "prev" ? -1 : 1);
-        else if (key === "open") list[0] && void openDoc(list[0].task.id);
+        else if (key === "open") list[0] && onDetails(list[0].task.id);
+        else if (key === "source") list[0] && void openDoc(list[0].checkbox?.note_id ?? list[0].task.id, { checkboxSource: list[0].checkbox });
+        else if (key === "complete") complete(list);
+        else if (key === "move") list[0] && lift(list[0].task.id);
+        else if (key === "insert") act("new");
         else if (key === "cycle") toggleCycle(list);
         else setPicker({ ...p, kind: key as PickKind });
         return;
@@ -560,13 +518,16 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         }
         return;
       }
+      case "move":
+        if (focus) lift(focus);
+        return;
       case "extend":
         return;
       case "open":
-        if (focus) void openDoc(focus);
+        if (focus) onDetails(focus);
         return;
       case "edit":
-        if (focus) setEditing(focus);
+        if (cur && !cur.checkbox) setEditing(cur.task.id);
         return;
       case "complete":
         return complete(targets());
@@ -593,7 +554,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         return moveTo(targets(), id === "prev-col" ? -1 : 1);
       case "new": {
         const g = pos ? grid[pos.l][pos.c] : grid[0]?.[0];
-        if (g) setComposer({ col: g.col, lane: g.lane });
+        if (g) setComposer({ col: g.col, lane: g.lane, before: pos && prefs.capture.mode === "task" ? g.ids[pos.k + 1] : undefined });
         else if (cols[0]) setComposer({ col: cols[0].key, lane: laneList[0] ?? "" });
         return;
       }
@@ -641,8 +602,33 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       const s = useSlate.getState();
       if (s.commandOpen || s.switcherOpen || s.screen !== "work") return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
-      if (picker || drag) return;
+      if (t?.closest("aside, input, textarea, select, [contenteditable='true']")) return;
+      if (keyDrag && keyDrag.cell) {
+        const [col, lane] = keyDrag.cell.split(SEP);
+        const keys = cols.filter((c) => !collapsed.has(c.key)).map((c) => c.key);
+        const lanesOpen = laneList.filter((l) => !lanesCollapsed.has(l));
+        let cell = keyDrag.cell, index = keyDrag.index;
+        if (e.key === "Escape" || e.key === "Enter") {
+          e.preventDefault();
+          if (e.key === "Enter") onDrop(keyDrag);
+          setKeyDrag(null); return;
+        }
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          const next = keys[keys.indexOf(col) + (e.key === "ArrowRight" ? 1 : -1)];
+          if (next !== undefined) cell = cellId(next, lane);
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          const dir = e.key === "ArrowDown" ? 1 : -1;
+          if (e.shiftKey) {
+            const next = lanesOpen[lanesOpen.indexOf(lane) + dir];
+            if (next !== undefined) cell = cellId(col, next);
+          } else index += dir;
+        } else return;
+        e.preventDefault();
+        const count = (cells.get(cell) ?? []).filter((i) => !keyDrag.ids.includes(i.task.id)).length;
+        setKeyDrag({ ...keyDrag, cell, index: Math.max(0, Math.min(count, index)) });
+        return;
+      }
+      if (picker || drag || document.querySelector("dialog[open]")) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "a") {
         e.preventDefault();
@@ -663,6 +649,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         F2: "edit",
         " ": "complete",
         x: "select",
+        m: "move",
         s: "status",
         a: "assignee",
         p: "priority",
@@ -683,13 +670,13 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
       const id = map[e.key];
       if (!id) return;
       // Buttons inside the board keep ⏎ and Space for themselves.
-      if ((e.key === "Enter" || e.key === " ") && t?.closest("button") && !t.closest("[data-card]")) return;
+      if ((e.key === "Enter" || e.key === " ") && t?.closest("button") ) return;
       e.preventDefault();
       actRef.current(id, e.shiftKey && (id === "down" || id === "up"));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picker, drag]);
+  });
 
   // The inspector's task (selected elsewhere) is the board's focus too.
   useEffect(() => {
@@ -818,20 +805,33 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     const id = cellId(col.key, lane);
     const cards = cells.get(id) ?? [];
     const limit = status ? prefs.wip[col.key] : undefined;
-    const count = visible.filter((i) => groupKeys(i, cfg).includes(col.key)).length;
+    const count = shown.filter((i) => groupKeys(i, cfg).includes(col.key)).length;
     const over = limit !== undefined && count > limit;
     const tint = over ? "bg-[color-mix(in_srgb,var(--color-amber)_10%,var(--color-carbon))]" : "bg-carbon";
     if (collapsed.has(col.key))
       return <div key={id} data-cell={id} data-collapsed="1" style={{ width: COLLAPSED }} className={`shrink-0 ${tint}`} />;
     const here = drag && drag.cell === id;
-    const list = drag ? cards.filter((c) => c.task.id !== drag.id) : cards;
+    const list = drag ? cards.filter((c) => !drag.ids.includes(c.task.id)) : cards;
     const slot = here ? Math.min(drag.index, list.length) : -1;
     const open = composer && composer.col === col.key && composer.lane === lane;
+    const editor = open && <BoardComposer people={people} clients={clientNames} scope={scope} hint={col.label}
+      column={col.key} columns={cols} ownerColumn={cfg.groupBy === "assignee"} owner={String(inherited(cfg, col.key, lanes, lane).fields.assignee ?? "")}
+      inbox={prefs.capture.mode === "checkbox" ? prefs.capture.inbox : undefined}
+      onCreate={async (rows) => {
+        const inbox = prefs.capture.mode === "checkbox" ? prefs.capture.inbox : undefined;
+        await createBoardCards(rows, { cfg, column: col.key, lanes, lane, before: composer.before, scope, people, clients: clientNames, cycle: filter.cycle, inbox });
+        if (inbox && !conventions?.conventions.checkbox_tasks) notify(`Added to ${inbox}. Enable checkbox tasks in Settings → Conventions to show the lines here.`);
+      }}
+      onClose={() => setComposer(null)} />;
     return (
       <div key={id} data-cell={id} role="listbox" aria-label={`${col.label}${lane ? ` · ${laneLabel(lane, lanes, titleOf)}` : ""}`} aria-multiselectable="true" style={{ width, gap }} className={`flex shrink-0 flex-col px-2 pb-2 ${tint}`}>
         {list.map((i, k) => (
           <CardSlot key={i.task.id} show={k === slot} height={drag?.height ?? 0}>
+            {open && composer.before === i.task.id && editor}
             <BoardCard
+              blockers={i.blocked_by.map((id) => cleanTitle(titleOf(id) || id))}
+              onInsert={prefs.capture.mode === "task" ? () => setComposer({ col: col.key, lane, before: i.task.id }) : undefined}
+              onQuick={(kind, anchor) => { setFocus(i.task.id); setPicker({ kind, ids: [i.task.id], anchor }); }}
               item={i}
               density={density}
               vault={vault}
@@ -853,7 +853,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
                 reveal.current = false;
                 setFocus(i.task.id);
               }}
-              onOpen={() => void openDoc(i.task.id)}
+              onOpen={() => onDetails(i.task.id)}
               onComplete={() => complete([i])}
               onMore={(rect) => {
                 setFocus(i.task.id);
@@ -863,17 +863,8 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
             />
           </CardSlot>
         ))}
-        {here && slot === list.length && <div aria-hidden="true" data-slot style={{ height: drag.height }} className="shrink-0 rounded-[2px] border border-dashed border-edge" />}
-        {open ? (
-          <BoardComposer
-            people={people}
-            clients={clientNames}
-            scope={scope}
-            hint={[col.label, lane ? laneLabel(lane, lanes, titleOf) : "", prefs.capture.mode === "checkbox" ? `line in ${prefs.capture.inbox}` : ""].filter(Boolean).join(" · ")}
-            onCreate={(lines) => void createCards(lines, col.key, lane)}
-            onClose={() => setComposer(null)}
-          />
-        ) : (
+        {here && slot === list.length && <div aria-hidden="true" data-slot style={{ scrollMarginTop: 68, height: drag.height }} className="shrink-0 rounded-[2px] border border-dashed border-signal bg-[color-mix(in_srgb,var(--color-signal)_8%,transparent)]" />}
+        {open && (!composer.before || !list.some((i) => i.task.id === composer.before)) ? editor : (
           <button
             onClick={() => setComposer({ col: col.key, lane })}
             className={`flex items-baseline gap-2 rounded-[2px] px-2 text-left text-steel hover:bg-graphite hover:text-bone ${density === "compact" ? "py-1" : "py-1.5"} ${list.length ? "" : "mt-0"}`}
@@ -887,11 +878,17 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
     );
   };
 
-  const ghost = drag ? byId.get(drag.id) : null;
+  const ghost = pointerDrag ? byId.get(pointerDrag.id) : null;
+  const targetCol = drag?.cell?.split(SEP)[0];
+  const limit = status && targetCol !== undefined ? prefs.wip[targetCol] : undefined;
+  const projected = targetCol === undefined || !drag ? 0 : shown.filter((i) => groupKeys(i, cfg).includes(targetCol) || drag.ids.includes(i.task.id)).length;
+  const destination = drag && targetCol !== undefined ? `${cols.find((c) => c.key === targetCol)?.label} · position ${collapsed.has(targetCol) ? (cells.get(drag.cell!) ?? []).filter((i) => !drag.ids.includes(i.task.id)).length + 1 : drag.index + 1}` : "Choose a column";
+  const moveSummary = drag && <span className="flex flex-wrap items-center gap-2"><strong>{drag.ids.length} {drag.ids.length === 1 ? "card" : "cards"}</strong> → {destination}
+    {limit && <span className={projected > limit ? "text-amber" : "text-steel"}>WIP {projected}/{limit}{projected > limit ? " · over limit" : ""}</span>}</span>;
   const matching = visible.filter((i) => matchSet.has(i.task.id)).length;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-steel">
         <button onClick={(e) => setViewMenu({ kind: "group", rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })} aria-haspopup="dialog" className="hover:text-bone">
           <span className="text-dim">Columns </span>
@@ -1020,7 +1017,23 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           if (v.view.lanes) setPrefs({ lanes: v.view.lanes });
         }}
         onDelete={(slug) => void deleteView(slug).catch((e) => setError(String(e)))}
-        onExit={() => (scroller.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(focus ?? "")}"]`) ?? scroller.current)?.focus()}
+        onExit={(jump) => {
+          const hit = jump && active ? shown.find((i) => matchSet.has(i.task.id)) : undefined;
+          const id = hit?.task.id ?? focus;
+          if (hit) {
+            const col = groupKeys(hit, cfg)[0];
+            const lane = laneKey(hit, lanes);
+            if (collapsed.has(col) || lanesCollapsed.has(lane)) setPrefs({
+              collapsed: prefs.collapsed.filter((c) => c !== col), collapsedLanes: prefs.collapsedLanes.filter((l) => l !== lane),
+            });
+            setFocus(id);
+          }
+          requestAnimationFrame(() => {
+            const el = scroller.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id ?? "")}"]`) ?? scroller.current;
+            el?.focus({ preventScroll: true });
+            if (hit) el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          });
+        }}
       />
 
       {selected.size > 0 && (
@@ -1033,6 +1046,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
               {k[0].toUpperCase() + k.slice(1)} <span className="font-mono text-[11px] text-dim">{k === "label" ? "l" : k[0]}</span>
             </button>
           ))}
+          <button onClick={() => lift(selected.has(focus ?? "") ? focus! : [...selected][0])} className="hover:text-bone">Move <span className="font-mono text-[11px] text-dim">m</span></button>
           <button onClick={() => complete(targets())} className="hover:text-bone">
             Complete <span className="font-mono text-[11px] text-dim">Space</span>
           </button>
@@ -1042,9 +1056,10 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
         </div>
       )}
 
-      <div ref={scroller} tabIndex={-1} className="relative -mx-1 overflow-x-auto px-1 pb-3 outline-none" style={{ scrollbarGutter: "stable" }}>
+      {keyDrag && <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-y border-signal py-2 text-sm">{moveSummary}<span className="text-steel">← → column · ↑ ↓ position · ⇧↑↓ lane · Enter drop · Esc cancel</span></div>}
+      <div data-work-board ref={scroller} tabIndex={-1} className="relative -mx-1 min-h-32 overflow-auto px-1 pb-3 outline-none" style={{ scrollbarGutter: "stable" }}>
         <div className="flex w-max flex-col" style={{ gap: lanes === "none" ? 0 : 14 }}>
-          <div className="flex" style={{ gap: 12 }}>
+          <div className="sticky top-0 z-20 flex bg-graphite" style={{ gap: 12 }}>
             {cols.map(header)}
             {editCols && (
               <div style={{ width }} className="flex shrink-0 flex-col gap-1.5 bg-carbon px-3 pt-3 pb-2">
@@ -1066,7 +1081,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           </div>
           {laneList.map((lane) => {
             const isCol = lanesCollapsed.has(lane);
-            const count = visible.filter((i) => laneKey(i, lanes) === lane).length;
+            const count = shown.filter((i) => laneKey(i, lanes) === lane).length;
             return (
               <section key={lane || "all"} aria-label={lane ? laneLabel(lane, lanes, titleOf) : "Board"} className="flex flex-col">
                 {lanes !== "none" && (
@@ -1105,7 +1120,8 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
           className="pointer-events-none fixed top-0 left-0 z-50"
           style={{ width: drag.width, transform: `translate(${drag.x}px, ${drag.y}px) rotate(2.5deg)`, filter: "none" }}
         >
-          <div className="rounded-[2px] shadow-[var(--sticky-shadow)]">
+          <div className="mb-1 rounded-[2px] border border-edge bg-carbon px-2 py-1 text-sm">{moveSummary}</div>
+          <div className={`rounded-[2px] shadow-[var(--sticky-shadow)] ${drag.ids.length > 1 ? "border-r-4 border-b-4 border-edge" : ""}`}>
             <BoardCard
               item={applyChange(ghost, {})}
               density={density}
@@ -1207,7 +1223,7 @@ export function Board({ items, all, showDone }: { items: WorkItem[]; all: WorkIt
 function CardSlot({ show, height, children }: { show: boolean; height: number; children: React.ReactNode }) {
   return (
     <>
-      {show && <div aria-hidden="true" data-slot style={{ height }} className="shrink-0 rounded-[2px] border border-dashed border-edge" />}
+      {show && <div aria-hidden="true" data-slot style={{ scrollMarginTop: 68, height }} className="shrink-0 rounded-[2px] border border-dashed border-signal bg-[color-mix(in_srgb,var(--color-signal)_8%,transparent)]" />}
       {children}
     </>
   );

@@ -185,10 +185,35 @@ struct Ctx {
     rule: Option<String>,
     suppress: u32,
     moving: HashSet<String>,
+    deferred: Option<Vec<PendingEvent>>,
 }
 
 thread_local! {
     static CTX: RefCell<Ctx> = RefCell::new(Ctx::default());
+}
+
+/// Hold this thread's events until a multi-file board edit commits.
+pub(crate) struct DeferredEvents;
+
+impl DeferredEvents {
+    pub(crate) fn enter() -> Self {
+        CTX.with(|c| c.borrow_mut().deferred = Some(Vec::new()));
+        Self
+    }
+
+    pub(crate) fn publish(self, vault: &Vault) {
+        let events = CTX.with(|c| c.borrow_mut().deferred.take()).unwrap_or_default();
+        let mut queue = vault.automation.queue.lock().unwrap_or_else(|p| p.into_inner());
+        queue.extend(events);
+        let excess = queue.len().saturating_sub(QUEUE_CAP);
+        queue.drain(..excess);
+    }
+}
+
+impl Drop for DeferredEvents {
+    fn drop(&mut self) {
+        CTX.with(|c| c.borrow_mut().deferred = None);
+    }
 }
 
 /// While alive, changes on this thread are not automation events (undo).
@@ -447,11 +472,20 @@ impl Vault {
         if suppress > 0 {
             return;
         }
+        let event = PendingEvent { node_id: node_id.to_string(), kind, depth, caused_by: rule };
+        let Some(event) = CTX.with(|c| {
+            if let Some(events) = &mut c.borrow_mut().deferred {
+                events.push(event);
+                None
+            } else {
+                Some(event)
+            }
+        }) else { return };
         let mut q = self.automation.queue.lock().unwrap_or_else(|p| p.into_inner());
         if q.len() >= QUEUE_CAP {
             q.remove(0);
         }
-        q.push(PendingEvent { node_id: node_id.to_string(), kind, depth, caused_by: rule });
+        q.push(event);
     }
 
     /// Called by the indexer for every changed Markdown file (not during full scans).

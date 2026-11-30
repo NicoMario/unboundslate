@@ -109,7 +109,8 @@ flowchart LR
 | E3.2 | Board v4: fixed 300 px columns, card tiles, density, collapsible columns, colour marks, WIP tint | ✅ | [work.md § Board v4](work.md#board-v4); settings per vault in `.unboundslate/work-board.json` |
 | E3.2 | Board drag and drop with physics, manual order (`rank:`), one line per drop | ✅ | Pointer events, slot + FLIP, edge auto-scroll, Esc cancels; Rust test holds a drop to one frontmatter line |
 | E3.2 | Optimistic board writes (UI first, write behind, rollback) | ✅ | Board only; Outline, Table and Inspector still refresh after a write |
-| E3.2 | "+ Add card" per column with capture tokens, multi-line paste | ✅ | `c`/`n`; `@person`, `#tag`, `^date` on top of the ⌥Space grammar |
+| E3.2 | Capture at a position and review meeting lines | ✅ | Editable titles, destinations and owners, line selection, one Undo for the paste. Repeated inserts use vault ranks. [Daily Kanban](work.md#daily-kanban) |
+| E3.2 | Move selected cards to an exact slot | ✅ | Pointer and keyboard share ranks and WIP preview. Three-card move, side scroll, failed save and retry exercised. [Daily Kanban](work.md#daily-kanban) |
 | E3.2 | Keyboard-first board: focus, multi-select, bulk pickers, ⌘K actions with shortcuts | ✅ | One Undo step per bulk action |
 | E3.2 | Board filter bar and saved views in the vault | ✅ | `.unboundslate/views/*.json`; no AND/OR builder |
 | E3.2 | Swimlanes by client, assignee, epic, priority (collapsible) | ✅ | Dropping into another epic lane does not change the parent |

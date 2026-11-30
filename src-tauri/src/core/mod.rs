@@ -81,6 +81,7 @@ pub mod extensions;
 pub mod history;
 // --- C2-work ---
 pub mod work_board;
+pub mod work_batch;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;

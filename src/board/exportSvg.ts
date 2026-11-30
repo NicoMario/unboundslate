@@ -6,8 +6,9 @@
 import type { CanvasDoc, CanvasEdge, CanvasNode } from "../lib/api";
 import { bounds, colorOf, edgePath, frameOrder, intersects, nodeBox, type Box } from "./model";
 import { getComments, reactionsOf, REACTIONS, rotationOf } from "./mural";
+import { shapeInk, shapeLabel } from "./shapeLabel";
 import { shapeDef } from "./shapes";
-import { INK, INK_SOFT, paperOf } from "./stage"; // --- stage v4 ---
+import { INK, INK_SOFT, paperOf, stickyLayout } from "./stage"; // --- stage v4 ---
 
 export type Measure = (text: string, fontSize: number, weight?: number) => number;
 
@@ -178,16 +179,17 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
     }
     case "sticky": {
       // --- stage v4 --- paper sticky with ink, text fitted like on the board
-      const pad = Math.max(12, Math.round(Math.min(w, h) * 0.08));
+      const L = stickyLayout(n, false);
+      const { pad, size } = L;
       const foot = [n.author, n.tags?.length ? `#${n.tags.join(" #")}` : ""].filter(Boolean).join(" · ");
-      const footer = !!(foot || n.votes);
-      const body = n.hidden ? "Private until revealed" : text;
-      const maxSize = Math.round(Math.min(w, h) / 9);
-      let size = st.fontSize ?? maxSize;
-      if (!st.fontSize) while (size > 12 && wrapText(body, w - pad * 2, size, o.measure, 400).length * size * 1.25 > h - pad * 2 - (footer ? 20 : 0)) size -= 1;
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${paperOf(n.color)}"/>`;
-      const ink = st.textColor ? tColor : INK;
-      s += textBlock(fitLines(body, w - pad * 2, h - pad * 2 - (footer ? 20 : 0), size, o.measure, 400), ax(x + pad, w - pad * 2), y + pad, size, n.hidden ? INK_SOFT : ink, { anchor: anchorOf(align), weight: 400 });
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${n.prompt ? mix(paperOf(n.color), o.background ?? P.void, 0.72) : paperOf(n.color)}"/>`;
+      if (n.hidden) s += textBlock(["Private until revealed"], x + w / 2, y + pad + L.areaH / 2 - 7, 14, INK_SOFT, { anchor: "middle" });
+      else {
+        const ink = st.textColor ? tColor : n.prompt ? INK_SOFT : INK;
+        const top = (L.areaH - L.lines.length * size * 1.25) / 2;
+        s += `<svg x="${x + pad}" y="${y + pad}" width="${Math.max(1, L.innerW)}" height="${Math.max(1, L.areaH)}">`;
+        s += textBlock(L.lines, ax(0, L.innerW), top + size * .17, size, ink, { anchor: anchorOf(align), weight: L.weight, lh: 1.25 }) + "</svg>";
+      }
       if (foot) s += textBlock([foot], x + pad, y + h - pad - 12, 11, INK_SOFT, { weight: 400 });
       if (n.votes) s += textBlock(["●".repeat(Math.min(n.votes, 9))], x + w - pad, y + h - pad - 12, 11, INK, { anchor: "end", family: MONO });
       break;
@@ -205,14 +207,12 @@ function nodeSvg(n: CanvasNode, o: SvgOptions, markers: Set<string>): string {
       s += `<g transform="translate(${x} ${y})"><path d="${def.path(w, h)}" fill="${bg}" stroke="${stroke}" stroke-width="${sw}"${dash(st.dash, sw)} stroke-linejoin="round"/>`;
       if (def.detail) s += `<path d="${def.detail(w, h)}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`;
       s += "</g>";
-      const size = st.fontSize ?? 14;
-      const inner = w * 0.86;
-      const lines = fitLines(text, inner, h * 0.9, size, o.measure, weight);
-      const blockH = lines.length * size * 1.35;
-      const a2 = (st.align ?? "center") as string;
-      const tx = a2 === "left" ? x + w * 0.07 : a2 === "right" ? x + w * 0.93 : x + w / 2;
-      const ty = n.shape === "actor" ? y + h + 4 : y + (h - blockH) / 2;
-      s += textBlock(lines, tx, ty, size, tColor, { anchor: anchorOf(a2), weight });
+      const L = shapeLabel(n);
+      const align = st.align ?? "center";
+      const tx = align === "left" ? 0 : align === "right" ? L.width : L.width / 2;
+      const top = (L.height - L.lines.length * L.size * 1.25) / 2;
+      s += `<svg x="${x + L.left}" y="${y + L.top}" width="${L.width}" height="${L.height}">`;
+      s += textBlock(L.lines, tx, top + L.size * .17, L.size, st.textColor ? tColor : shapeInk(n.shape, fill, P.bone), { anchor: anchorOf(align), weight: L.weight, lh: 1.25 }) + "</svg>";
       break;
     }
     case "table": {
@@ -365,6 +365,7 @@ export function exportArea(nodes: CanvasNode[]): Box | null {
   const b = bounds(nodes.map((n) => {
     const box = nodeBox(n);
     // Frame labels sit above the frame, reactions below an item.
+    if (n.shape === "actor") return { ...box, height: box.height + n.height * .26 + (reactionsOf(n).length ? 22 : 0) };
     return n.type === "group" ? { ...box, y: box.y - 32, height: box.height + 32 } : reactionsOf(n).length ? { ...box, height: box.height + 22 } : box;
   }));
   return b;

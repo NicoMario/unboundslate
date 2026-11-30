@@ -16,8 +16,15 @@
 // mural.ts, Comments.tsx, Minimap.tsx and exporter.ts.
 // Every change is saved (debounced) through `save_board`, which recomputes
 // what agents read; the right column shows it live.
+// --- process flow --- shared graph operations for pointer previews, drops and keyboard actions
+import { FlowBar } from "./FlowBar";
+import { FlowPicker, type FlowAction } from "./FlowPicker";
+import { insertStep, opposite, reconnect, revealStep, splitEdge, type EdgeEnd } from "./processFlow";
 import { Dock } from "./Dock"; // --- stage v4 ---
 import { useStage } from "./stage"; // --- stage v4 ---
+// --- guided workshop --- private desk beside the ordinary board
+import { WorkshopDesk } from "./facilitation/WorkshopDesk";
+import { scriptOf } from "./facilitation/workshop";
 import { useBoardFacilitation } from "./facilitation/useBoardFacilitation"; // --- facilitation ---
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -25,8 +32,11 @@ import { api, errorMessage, inTauri, type BoardDoc, type CanvasDoc, type CanvasE
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { Dot, PrimaryButton, Telemetry } from "../components/ui";
-import { DRAG_MIME, IconPalette, ShapePalette } from "./Library";
+import { DRAG_MIME, IconPalette } from "./Library";
 import { StyleBar } from "./StyleBar";
+// --- canvas materials --- searchable objects and editable assemblies share one placement path
+import { MATERIAL_MIME, MaterialPalette } from "./MaterialPalette";
+import { materialById, placeMaterial, rememberMaterial } from "./materials";
 import { shapeDef } from "./shapes";
 // --- content --- templates v2, auto-layout, AI board actions, live agent edits
 import { clearPrompt, placeTemplate, templateCanvas, type BoardTemplate, type TemplateMeta } from "./templates";
@@ -117,12 +127,13 @@ type Panel = "shapes" | "icons" | "templates" | "export" | "facilitate" | "arran
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; samples: { t: number; x: number; y: number }[] }
-  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean; dup?: boolean; refine?: string; sel0?: string[]; base?: Map<string, CanvasNode>; cands?: Box[] }
+  | { kind: "move"; start: Point; orig: Map<string, Point>; before: CanvasDoc; moved: boolean; dup?: boolean; refine?: string; sel0?: string[]; base?: Map<string, CanvasNode>; ports?: Map<string, CanvasEdge>; cands?: Box[] }
   | { kind: "resize"; id: string; start: Point; x: number; y: number; w: number; h: number; before: CanvasDoc }
   | { kind: "rotate"; id: string; c: Point; before: CanvasDoc }
   | { kind: "box"; start: Point; now: Point; add: boolean }
   | { kind: "connect"; from: string; side: Side; start: Point; now: Point }
   | { kind: "line"; start: Point; now: Point; from: string | null; fromSide?: Side }
+  | { kind: "reconnect"; edge: CanvasEdge; end: EdgeEnd }
   | { kind: "lineEnd"; id: string; end: 0 | 1; before: CanvasDoc }
   | { kind: "ink"; points: Point[] };
 
@@ -143,7 +154,10 @@ function magnet(scene: Scene, p: Point, skip: string | null, k: number): { p: Po
   const hit = scene
     .query({ x: p.x - m, y: p.y - m, width: 2 * m, height: 2 * m })
     .filter((n) => n.id !== skip && n.type !== "group" && n.type !== "line" && n.type !== "ink" && p.x >= n.x - m && p.x <= n.x + n.width + m && p.y >= n.y - m && p.y <= n.y + n.height + m)
-    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+    .sort((a, b) => {
+      const dist = (n: CanvasNode) => Math.hypot(Math.max(n.x - p.x, 0, p.x - n.x - n.width), Math.max(n.y - p.y, 0, p.y - n.y - n.height));
+      return dist(a) - dist(b) || a.width * a.height - b.width * b.height;
+    })[0];
   if (!hit) return { p, node: null, side: null };
   const side = nearestSide(hit, p);
   return { p: anchor(hit, side), node: hit, side };
@@ -207,7 +221,10 @@ function imageSize(url: string): Promise<[number, number]> {
 export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Props) {
   const { notify, setError, pushUndo } = useSlate();
   const vaultPath = useSlate((s) => s.info?.vault_path ?? "");
-  const [doc, setDoc] = useState<CanvasDoc>(board.canvas);
+  // --- process flow --- a new named step is local to its editor until accepted
+  const [storedDoc, setDoc] = useState<CanvasDoc>(board.canvas);
+  const [draft, setDraft] = useState<{ node: CanvasNode; edges: CanvasEdge[]; previous: string[] } | null>(null);
+  const doc = useMemo(() => draft ? { ...storedDoc, nodes: [...storedDoc.nodes, draft.node], edges: [...storedDoc.edges, ...draft.edges] } : storedDoc, [storedDoc, draft]);
   const [topology, setTopology] = useState(board.topology);
   // --- engine --- the camera lives outside React (engine/camera.ts): input moves it and one
   // animation frame draws the scene; `view` is where it last came to rest (React state).
@@ -220,11 +237,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const flyTo = useCallback((v: View | ((v: View) => View)) => cam.flyTo(typeof v === "function" ? v(cam.target) : v), [cam]);
   const [size, setSize] = useState({ w: 1000, h: 700 });
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [flowAction, setFlowAction] = useState<FlowAction | null>(null);
   const [edgeSel, setEdgeSel] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editingEdge, setEditingEdge] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
-  const [shapeKind, setShapeKind] = useState("rect");
+  // --- canvas materials --- keep the palette choice separate from legacy shape creation
+  const [materialId, setMaterialId] = useState("rect");
+  const shapeKind = shapeDef(materialId).kind;
   const [iconName, setIconName] = useState("database");
   // --- stage v4 --- colour of new stickies and the full-screen stage
   const [stickyColor, setStickyColor] = useState("3");
@@ -295,7 +315,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   /** Last pointer position over the board (world): pastes land there. */
   const pointer = useRef<Point | null>(null);
   const docRef = useRef(doc);
-  docRef.current = doc;
+  docRef.current = storedDoc;
   // --- engine --- always the live camera
   const viewRef = useMemo(
     () => ({
@@ -314,7 +334,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // ---- persistence -------------------------------------------------------
 
-  const flush = useCallback(async () => {
+  // --- guided workshop --- dependent actions need to receive a save failure
+  const flush = useCallback(async (requireSaved = false) => {
     window.clearTimeout(saveTimer.current);
     const current = docRef.current;
     const text = JSON.stringify(current);
@@ -332,6 +353,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     } catch (e) {
       setSaving("dirty");
       setError(errorMessage(e));
+      if (requireSaved) throw e;
     }
   }, [board.path, onSaved, setError]);
 
@@ -381,7 +403,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   useEffect(() => takeIncoming(board), [board, takeIncoming]);
   useLiveBoard(board.path, takeIncoming);
 
-  const refocus = () => window.setTimeout(() => root.current?.focus({ preventScroll: true }), 0);
+  const refocus = () => window.setTimeout(() => {
+    const field = root.current;
+    if (!field?.querySelector('textarea, input[autofocus], [role="dialog"] input, input[aria-label="Connector label"]')) field?.focus({ preventScroll: true });
+  }, 0);
 
   // The name on new stickies, comments and reactions (app settings, default: the OS user).
   useEffect(() => {
@@ -415,7 +440,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       cam.setSize(el.clientWidth, el.clientHeight); // --- engine ---
       if (!fitted.current && el.clientWidth > 0) {
         fitted.current = true;
-        cam.set(fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
+        // --- guided workshop --- a provenance link opens the actual source sticky
+        const item = useSlate.getState().canvasItem;
+        const source = item && docRef.current.nodes.find(n => n.id === item);
+        if (source) setSel(new Set([source.id]));
+        cam.set(source ? fitView(nodeBox(source), el.clientWidth, el.clientHeight, 140, 1.2) : fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
+        if (item) useSlate.setState({ canvasItem: null });
       }
     });
     ro.observe(el);
@@ -440,7 +470,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const el = root.current;
     if (!el) return;
     // Panels on the canvas (comments, help) scroll themselves.
-    return attachCameraInput(el, cam, (t) => !!(t as HTMLElement | null)?.closest?.("[data-overlay]"));
+    return attachCameraInput(el, cam, (t) => !!(t as HTMLElement | null)?.closest?.("input, textarea, [data-overlay]"), () => !!gRef.current);
   }, [cam]);
 
   // ---- creation ---------------------------------------------------------
@@ -470,10 +500,39 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     // Frames go first so they stay behind what they contain.
     const frames = nodes.filter((n) => n.type === "group");
     const rest = nodes.filter((n) => n.type !== "group");
-    commit({ ...base, nodes: [...frames, ...base.nodes, ...rest], edges: [...base.edges, ...edges] });
+    if (edit && nodes.length === 1) {
+      setDraft({ node: nodes[0], edges, previous: [...sel] });
+      const v = cam.view;
+      const pos = revealStep(nodes[0], v, size.w, size.h);
+      if (pos.x !== v.x || pos.y !== v.y) cam.set({ ...v, ...pos });
+    } else commit({ ...base, nodes: [...frames, ...base.nodes, ...rest], edges: [...base.edges, ...edges] });
     setSel(new Set(nodes.map((n) => n.id)));
     setEdgeSel(null);
     if (edit) setEditing(edit);
+  };
+
+  // --- canvas materials --- a single undo step, including ordinary connectors
+  const insertMaterial = (id: string, p: Point) => {
+    const m = materialById.get(id);
+    if (!m) return;
+    const used = taken();
+    const { nodes, edges } = placeMaterial(m, p, prefix => {
+      const next = newId(prefix, used);
+      used.add(next);
+      return next;
+    });
+    for (const n of nodes) if (n.type === "sticky") {
+      if (fac.privateMode) n.hidden = true;
+      if (me && me !== "Me" && nodes.length === 1) n.author = me;
+    }
+    const single = nodes.length === 1 ? nodes[0] : null;
+    addNodes(nodes, edges, single && m.id !== "dot" ? single.id : undefined);
+    if (m.family === "Walls") {
+      setSel(new Set());
+      flyTo(fitView(bounds(nodes), size.w, size.h, 80, 1));
+    }
+    rememberMaterial(m);
+    setPanel(null);
   };
 
   const mindmap = (mode: "child" | "sibling") => {
@@ -496,6 +555,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     addNodes([created], edges, created.id);
   };
 
+  // --- process flow --- branch labels remain editable through the connector label editor.
+  const processEdge = (src: CanvasNode, side: Side, to: string, toSide: Side): CanvasEdge => {
+    const label = src.shape === "decision" ? (side === "right" ? "Yes" : side === "bottom" ? "No" : undefined) : undefined;
+    return { id: newId("edge", taken()), fromNode: src.id, fromSide: side, toNode: to, toSide, label, style: { route: "elbow" } };
+  };
+
   /** Next process step: a copy of `src` beside it on `side`, connected. */
   const stepBeside = (src: CanvasNode, side: Side) => {
     // The next free spot in that direction (not on top of another item).
@@ -506,9 +571,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
     const t: Placeable = src.type === "shape" || src.type === "text" || src.type === "icon" ? src.type : "sticky";
     const created = createNode(t, { x: 0, y: 0 }, { ...slot, color: src.color, shape: src.shape, icon: src.icon, style: src.style, text: "" });
-    const opposite: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
-    const style = doc.edges.find((e) => e.fromNode === src.id || e.toNode === src.id)?.style;
-    addNodes([created], [{ id: newId("edge", taken()), fromNode: src.id, fromSide: side, toNode: created.id, toSide: opposite[side], style }], created.id);
+    if (src.shape === "decision") created.shape = "rect";
+    addNodes([created], [processEdge(src, side, created.id, opposite[side])], created.id);
   };
 
   // --- content --- templates v2: place into free space, record the script,
@@ -611,7 +675,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     const k = cam.view.k;
     const n = eng.scene.hitNode(p, 4 / k);
     if (n && n.type !== "group") return { id: n.id };
-    const ed = eng.scene.hitEdge(p, 7 / k);
+    const ed = eng.scene.hitEdge(p, 10 / k, undefined, k);
     if (ed) return { edge: ed };
     return n ? { id: n.id } : {};
   };
@@ -622,6 +686,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (!o) return;
     o.marquee = null;
     o.connect = null;
+    o.flowPreview = null;
     o.magnet = null;
     o.ink = null;
     o.guides = { xs: [], ys: [] };
@@ -629,8 +694,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   };
 
   /** Move items without a commit (the stash): the canvas and the DOM layer follow. */
-  const stashNodes = (list: CanvasNode[]) => {
-    eng.scene.patch(list);
+  const stashNodes = (list: CanvasNode[], ports?: Map<string, CanvasEdge>) => {
+    eng.scene.patch(list, ports);
     eng.stash.set(list);
     cam.invalidate();
   };
@@ -641,10 +706,40 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     return st.size ? { ...d, nodes: d.nodes.map((n) => st.get(n.id) ?? n) } : d;
   };
 
+  // --- process flow --- cancellation restores scene geometry before the next hit test.
+  const cancelGesture = () => {
+    const gesture = gRef.current;
+    if (!gesture) return;
+    const base = gesture.kind === "move" && gesture.dup ? gesture.before : docRef.current;
+    eng.scene.patch([...eng.stash.nodes.keys()].flatMap(id => {
+      const original = byId.get(id);
+      return original ? [original] : [];
+    }), gesture.kind === "move" && gesture.ports?.size ? new Map(base.edges.map(e => [e.id, e])) : undefined);
+    eng.stash.clear();
+    if (gesture.kind === "move" && gesture.dup) {
+      setDoc(base);
+      docRef.current = base;
+      setSel(new Set(gesture.sel0));
+    }
+    if (gesture.kind === "pan") cam.set({ ...cam.view, x: gesture.vx, y: gesture.vy });
+    clearPreviews();
+    setGesture(null);
+  };
+
+  const insertionTarget = (node: CanvasNode) => {
+    if (node.type !== "shape") return null;
+    const k = cam.view.k;
+    const id = eng.scene.hitEdge(centerOf(node), 12 / k, node.id, k);
+    return id ? eng.scene.edgeGeo.get(id) : null;
+  };
+
   const onPointerDown = (e: RPE<HTMLDivElement>) => {
-    if (editing || editingEdge) return;
+    if (editing || editingEdge || gRef.current || e.button > 1) return;
     setPanel(null);
-    root.current?.focus();
+    setFlowAction(null);
+    // Keep keyboard ownership through pointer capture, including when a handle unmounts.
+    e.preventDefault();
+    root.current?.focus({ preventScroll: true });
     const target = e.target as HTMLElement;
     const p = world(e);
     try {
@@ -662,7 +757,10 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (handle) {
       const id = handle.dataset.node!;
       const h = handle.dataset.handle!;
-      if (h === "resize") {
+      if (h === "from" || h === "to") {
+        const edge = eng.scene.edgeGeo.get(handle.dataset.edge!)?.e;
+        if (edge) setGesture({ kind: "reconnect", edge, end: h });
+      } else if (h === "resize") {
         const n = byId.get(id)!;
         setGesture({ kind: "resize", id, start: p, x: n.x, y: n.y, w: n.width, h: n.height, before: doc });
       } else if (h === "rotate") {
@@ -693,6 +791,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       // --- conventions/ux --- keep the browser from moving focus back to the
       // board on mousedown: the new item's editor must receive the typing.
       e.preventDefault();
+      // --- canvas materials --- the library occupies the existing shape tool slot
+      if (tool === "shape") {
+        insertMaterial(materialId, p);
+        if (!e.shiftKey) setTool("select");
+        return;
+      }
       const n = createNode(tool, p);
       addNodes([n], [], n.type === "group" || n.type === "table" ? undefined : n.id);
       if (!e.shiftKey) setTool("select");
@@ -778,6 +882,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         g.moved = true;
         setGesture(g);
         const ids = g.orig;
+        g.ports = eng.scene.pinMovingPorts(ids);
         g.base = new Map(docRef.current.nodes.filter((n) => ids.has(n.id)).map((n) => [n.id, n]));
         // Snapping candidates once per drag (Excalidraw's SnapCache): what is in view and not moving.
         g.cands = eng.scene.query(visibleRect(cam.view, size.w, size.h, 0)).filter((n) => !ids.has(n.id) && n.type !== "line" && n.type !== "ink");
@@ -801,7 +906,13 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         const n = base.get(id);
         if (n) list.push({ ...n, x: oo.x + dx, y: oo.y + dy });
       }
-      stashNodes(list);
+      stashNodes(list, g.ports);
+      const target = list.length === 1 && sel.size === 1 && !g.dup ? insertionTarget(list[0]) : null;
+      if (o && target) {
+        const node = list[0];
+        const [incoming, outgoing] = splitEdge(target.e, target.a, node, target.b, "");
+        o.flowPreview = { paths: [edgePath(target.a, node, incoming).d, edgePath(node, target.b, outgoing).d], caption: anchor(node, "top") };
+      } else if (o) o.flowPreview = null;
     } else if (g.kind === "resize") {
       const n = byId.get(g.id);
       if (n) stashNodes([{ ...n, ...resizeRotated({ ...n, x: g.x, y: g.y }, g.start, p, g.w, g.h, snap) }]);
@@ -813,14 +924,31 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       g.now = p;
       if (o) o.marquee = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), width: Math.abs(p.x - g.start.x), height: Math.abs(p.y - g.start.y) };
       cam.invalidate();
+    } else if (g.kind === "reconnect") {
+      const entry = eng.scene.edgeGeo.get(g.edge.id);
+      if (!entry || !o) return;
+      const fixed = g.end === "from" ? entry.b : entry.a;
+      const m = magnet(eng.scene, p, fixed.id, k);
+      o.magnet = m.node ? { box: m.node, p: m.p } : null;
+      o.connect = m.node ? null : { from: g.end === "from" ? entry.geo.to : entry.geo.from, to: p, dashed: true };
+      if (m.node && m.side) {
+        const preview = reconnect(g.edge, g.end, m.node.id, m.side);
+        o.flowPreview = { paths: [edgePath(g.end === "from" ? m.node : fixed, g.end === "from" ? fixed : m.node, preview).d] };
+      } else o.flowPreview = null;
+      cam.invalidate();
     } else if (g.kind === "connect" || g.kind === "line") {
       g.now = g.kind === "line" && e.shiftKey ? snap45(g.start, p) : p;
       const m = magnet(eng.scene, g.now, g.from, k);
       if (o) {
+        o.flowPreview = null;
         const from = g.kind === "connect" ? byId.get(g.from) : null;
         const start = g.kind === "connect" ? (from ? anchor(from, g.side) : null) : g.start;
         o.connect = start ? { from: start, to: m.node ? m.p : g.now, dashed: g.kind === "connect" } : null;
         o.magnet = m.node ? { box: m.node, p: m.p } : null;
+        if (g.kind === "connect" && from && m.node && m.side) {
+          o.connect = null;
+          o.flowPreview = { paths: [edgePath(from, m.node, { fromSide: g.side, toSide: m.side, style: { route: "elbow" } }).d] };
+        }
       }
       cam.invalidate();
     } else if (g.kind === "lineEnd") {
@@ -844,7 +972,6 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
   };
 
-  const hitNode = (p: Point, exclude?: string): CanvasNode | null => eng.scene.hitNode(p, 0, (n) => n.id === exclude || n.type === "line");
 
   const onPointerUp = (e: RPE<HTMLDivElement>) => {
     const g = gRef.current;
@@ -869,19 +996,25 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (g.kind === "move" && g.dup && !g.moved) return;
     if (g.kind === "move" && g.moved) {
       // One write per drag: the stash goes into the document now.
-      // Connectors of moved nodes re-attach to the sides that now face each other.
-      const d = withStash(docRef.current);
+      const moved = withStash(docRef.current);
+      const d = g.ports?.size ? { ...moved, edges: moved.edges.map(e => {
+        const pin = g.ports!.get(e.id);
+        return pin ? { ...e, fromSide: e.fromSide ?? pin.fromSide, toSide: e.toSide ?? pin.toSide } : e;
+      }) } : moved;
+      const node = eng.stash.nodes.size === 1 && sel.size === 1 && !g.dup ? eng.stash.nodes.values().next().value : null;
+      const target = node && insertionTarget(node);
       eng.stash.clear();
-      const pos = new Map(d.nodes.map((n) => [n.id, n]));
-      const edges = d.edges.map((ed) => {
-        if (!g.orig.has(ed.fromNode) && !g.orig.has(ed.toNode)) return ed;
-        const a = pos.get(ed.fromNode);
-        const b = pos.get(ed.toNode);
-        if (!a || !b) return ed;
-        const [fromSide, toSide] = facingSides(a, b);
-        return ed.fromSide === fromSide && ed.toSide === toSide ? ed : { ...ed, fromSide, toSide };
-      });
-      commit({ ...d, edges }, g.before);
+      commit(target && node ? insertStep(d, target.e, node, newId("edge", taken())) : d, g.before);
+    } else if (g.kind === "reconnect") {
+      const d = docRef.current;
+      const edge = d.edges.find(ed => ed.id === g.edge.id);
+      if (!edge) return;
+      const fixed = g.end === "from" ? edge.toNode : edge.fromNode;
+      const m = magnet(eng.scene, p, fixed, cam.view.k);
+      if (m.node && m.side && (edge[g.end + "Node"] !== m.node.id || edge[g.end + "Side"] !== m.side)) {
+        const next = reconnect(edge, g.end, m.node.id, m.side);
+        commit({ ...d, edges: d.edges.map(ed => ed === edge ? next : ed) });
+      }
     } else if (g.kind === "resize" || g.kind === "lineEnd" || g.kind === "rotate") {
       if (eng.stash.nodes.size) {
         const d = withStash(docRef.current);
@@ -903,16 +1036,15 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         stepBeside(src, g.side);
         return;
       }
-      const target = hitNode(p, g.from) ?? magnet(eng.scene, p, g.from, cam.view.k).node;
-      const id = newId("edge", taken());
+      const target = magnet(eng.scene, p, g.from, cam.view.k).node;
       if (target) {
         if (doc.edges.some((x) => x.fromNode === g.from && x.toNode === target.id)) return;
-        commit({ ...doc, edges: [...doc.edges, { id, fromNode: g.from, fromSide: g.side, toNode: target.id, toSide: nearestSide(target, g.now) }] });
+        commit({ ...doc, edges: [...doc.edges, processEdge(src, g.side, target.id, nearestSide(target, p))] });
       } else {
         const t: Placeable = src.type === "shape" || src.type === "text" ? src.type : "sticky";
         const created = createNode(t, p, { color: src.color, shape: src.shape, style: src.style, text: "" });
-        const opposite: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
-        addNodes([created], [{ id, fromNode: g.from, fromSide: g.side, toNode: created.id, toSide: opposite[g.side] }], created.id);
+        if (src.shape === "decision") created.shape = "rect";
+        addNodes([created], [processEdge(src, g.side, created.id, opposite[g.side])], created.id);
       }
     } else if (g.kind === "line") {
       const end = magnet(eng.scene, g.now, g.from, cam.view.k);
@@ -965,10 +1097,21 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     addNodes([n], [], n.id);
   };
 
-  const commitText = (id: string, text: string) => {
+  const commitText = (id: string, text: string | null) => {
     setEditing(null);
     // Keep keyboard focus on the canvas so Tab / ⏎ continue the mindmap.
     refocus();
+    if (draft?.node.id === id) {
+      setDraft(null);
+      const base = docRef.current;
+      if (text === null || draft.edges.some(e => !base.nodes.some(n => n.id === e.fromNode))) {
+        setSel(new Set(draft.previous));
+        return;
+      }
+      commit({ ...base, nodes: [...base.nodes, { ...draft.node, text: text || undefined }], edges: [...base.edges, ...draft.edges] });
+      return;
+    }
+    if (text === null) return;
     const n = byId.get(id);
     if (!n) return;
     const key = n.type === "group" ? "label" : "text";
@@ -1169,13 +1312,28 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       return;
     }
     if (editing || editingEdge || cardQuery !== null || composer) return;
-    if ((e.target as HTMLElement).closest("input, textarea, [data-overlay]")) return;
+    if ((e.target as HTMLElement).closest("input, textarea, select, [data-overlay]")) return;
+    if ((e.target as HTMLElement).closest("button") && [" ", "Enter", "Tab"].includes(e.key)) return;
     if (help) {
       if (e.key === "Escape" || e.key === "?") setHelp(false);
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    if (gRef.current) {
+      if (e.key === "Escape") { e.preventDefault(); cancelGesture(); }
+      return;
+    }
+    if (!mod && !e.altKey && (k === "/" || (k === "j" && (edgeSel || single)))) {
+      e.preventDefault();
+      setFlowAction(k === "/" ? "find" : edgeSel ? (e.shiftKey ? "from" : "to") : e.shiftKey ? "insert" : "join");
+      return;
+    }
+    if (e.key === "F6" && barRef.current) {
+      e.preventDefault();
+      barRef.current.querySelector<HTMLElement>("select,button")?.focus();
+      return;
+    }
     if (fac.onKey(e)) return; // --- facilitation --- present, timer, vote, laser, reactions
     if (e.key === " ") {
       space.current = true;
@@ -1256,11 +1414,18 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      mindmap("child");
+      if (single?.type === "shape") stepBeside(single, e.shiftKey ? "bottom" : "right");
+      else mindmap("child");
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
+      if (edgeSel) { setEditingEdge(edgeSel); return; }
+      if (tool === "shape") {
+        const n = createNode("shape", centre());
+        addNodes([n], [], n.id);
+        setPanel(null); setTool("select"); return;
+      }
       if (sel.size === 1 && e.shiftKey) setEditing([...sel][0]);
       else if (sel.size === 1) mindmap("sibling");
       return;
@@ -1337,6 +1502,32 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     return out;
   }, [selNodes, doc.nodes, sel]);
   const selEdge = edgeSel ? doc.edges.find((e) => e.id === edgeSel) ?? null : null;
+  // --- process flow --- keyboard actions target the same edge IDs and commit once.
+  const pickFlowTarget = (id: string, extend: boolean) => {
+    setFlowAction(null);
+    refocus();
+    const edge = eng.scene.edgeGeo.get(id);
+    const node = byId.get(id);
+    if (flowAction === "find") {
+      setEdgeSel(edge ? id : null);
+      setSel(node ? expandGroups(doc.nodes, [...(extend ? sel : []), id]) : new Set());
+      const box = node ?? (edge ? { ...edge.geo.mid, width: 0, height: 0 } : null);
+      if (box) cam.set({ ...cam.view, ...revealStep(box, cam.view, size.w, size.h) });
+    } else if (flowAction === "insert" && single && edge && !single.locked && single.type === "shape") {
+      const step = { ...single, x: snap(edge.geo.mid.x - single.width / 2), y: snap(edge.geo.mid.y - single.height / 2) };
+      const d = { ...doc, nodes: doc.nodes.map(n => n.id === single.id ? step : n) };
+      commit(insertStep(d, edge.e, step, newId("edge", taken())));
+    } else if (flowAction === "join" && single && node && !doc.edges.some(e => e.fromNode === single.id && e.toNode === id)) {
+      const [start, end] = facingSides(single, node);
+      commit({ ...doc, edges: [...doc.edges, processEdge(single, start, id, end)] });
+    } else if ((flowAction === "from" || flowAction === "to") && selEdge && node) {
+      const fixed = byId.get(flowAction === "from" ? selEdge.toNode : selEdge.fromNode);
+      if (fixed) {
+        const next = reconnect(selEdge, flowAction, id, nearestSide(node, centerOf(fixed)));
+        commit({ ...doc, edges: doc.edges.map(e => e.id === selEdge.id ? next : e) });
+      }
+    }
+  };
   const votes = useMemo(() => doc.nodes.filter((n) => (n.votes ?? 0) > 0).sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)), [doc.nodes]); // --- engine --- memoised
   const g = gCursor; // --- engine --- the kind of gesture in progress (the gesture itself is in gRef)
 
@@ -1346,9 +1537,9 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     if (!o) return;
     o.sel = sel;
     o.edgeSel = edgeSel;
-    o.selGroups = selGroups;
+    o.selGroups = g?.startsWith("move:") ? [] : selGroups;
     cam.invalidate();
-  }, [eng.renderer, sel, edgeSel, selGroups, cam]);
+  }, [eng.renderer, sel, edgeSel, selGroups, cam, g]);
 
   const moveToDoc = async () => {
     if (!single) return;
@@ -1401,7 +1592,17 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
         return { x: m.x, y: m.y - 24, width: 0, height: 0 };
       })()
     : bounds(selNodes.map(nodeBox));
-  const showBar = tool === "select" && !editing && !g && (selEdge || selNodes.length > 0) && selBox && !fac.presenting;
+  const showBar = tool === "select" && !editing && !editingEdge && !g && (selEdge || selNodes.length > 0) && selBox && !fac.presenting;
+  const barShown = !!showBar && !flowAction;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el || !barShown) return;
+    const measure = () => setBarW(el.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [barShown]);
   // High enough to leave the rotate handle (28 px above the item) free.
   const barLift = single && !selEdge && single.type !== "group" && single.type !== "line" && single.type !== "ink" ? 88 : 56;
   const barPos = (v: View) =>
@@ -1428,10 +1629,20 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   const patchEdge = (patch: (e: CanvasEdge) => CanvasEdge) => commit({ ...doc, edges: doc.edges.map((e) => (e.id === edgeSel ? patch(e) : e)) });
 
 
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* --- guided workshop --- saved scripts reopen on their own board */}
+        {scriptOf(doc) && (
+          <WorkshopDesk path={board.path} doc={doc} current={() => docRef.current} commit={commit} flush={() => flush(true)} reload={takeIncoming}
+            showCard={(id) => {
+              const card = doc.nodes.find(n => n.node_ref === id);
+              if (!card) return;
+              setSel(new Set([card.id]));
+              setView(fitView(nodeBox(card), size.w, size.h, 140, 1.2));
+            }}
+          />
+        )}
         <div className="contents">
         {/* --- stage v4 --- tools live in the Dock at the bottom; the board actions float top right */}
         <div data-overlay="" className="absolute top-3 right-3 z-20 flex h-10 items-center gap-5 border border-rule px-4 whitespace-nowrap text-steel" style={{ background: "var(--stage-chrome)" }} onPointerDown={(e) => e.stopPropagation()}>
@@ -1456,7 +1667,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           </button>
         </div>
           {panel === "export" && (
-            <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
+            <ExportMenu workshop={!!scriptOf(doc)} hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
           )}
           {/* --- content --- */}
           {panel === "arrange" && <ArrangeMenu {...actionCtx} onClose={() => setPanel(null)} />}
@@ -1466,13 +1677,14 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           {panel && panel !== "export" && panel !== "facilitate" && panel !== "arrange" && panel !== "templates" && (
             <div data-overlay="" className="absolute bottom-20 left-1/2 z-30 -translate-x-1/2">
               {panel === "shapes" && (
-                <ShapePalette
-                  active={tool === "shape" ? shapeKind : null}
+                <MaterialPalette
+                  active={tool === "shape" ? materialId : null}
+                  onClose={() => { setPanel(null); refocus(); }}
                   onPick={(k) => {
-                    setShapeKind(k);
+                    setMaterialId(k);
                     setTool("shape");
                     setPanel(null);
-                    refocus();
+                    root.current?.focus({ preventScroll: true });
                   }}
                 />
               )}
@@ -1497,8 +1709,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               pen={pen}
               onTool={(t) => {
                 setTool(t);
-                if (t !== "shape" && t !== "icon") setPanel(null);
-                refocus();
+                // --- canvas materials --- the opening palette owns keyboard focus
+                if (t !== "shape" && t !== "icon") { setPanel(null); refocus(); }
               }}
               onPanel={(p) => setPanel(p)}
               onStickyColor={(c) => {
@@ -1521,18 +1733,24 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={cancelGesture}
+          onLostPointerCapture={cancelGesture}
+          onBlur={() => { space.current = false; }}
           onDoubleClick={onDoubleClick}
           onKeyDown={onKeyDown}
           onKeyUp={(e) => e.key === " " && (space.current = false)}
           onPaste={onPaste}
           onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(DRAG_MIME) || e.dataTransfer.types.includes("Files")) e.preventDefault();
+            if (e.dataTransfer.types.includes(MATERIAL_MIME) || e.dataTransfer.types.includes(DRAG_MIME) || e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}
           onDrop={(e) => {
             const p = world(e);
             const item = e.dataTransfer.getData(DRAG_MIME);
             e.preventDefault();
-            if (item) {
+            // --- canvas materials --- drag uses the same geometry and assigns fresh ids
+            const material = e.dataTransfer.getData(MATERIAL_MIME);
+            if (material) insertMaterial(material, p);
+            else if (item) {
               const it = JSON.parse(item) as { kind: "shape" | "icon"; shape?: string; icon?: string };
               const n = it.kind === "shape" ? createNode("shape", p, { shape: it.shape, ...(() => { const [w, h] = shapeDef(it.shape).size; return { width: w, height: h, x: snap(p.x - w / 2), y: snap(p.y - h / 2) }; })() }) : createNode("icon", p, { icon: it.icon });
               addNodes([n], [], n.type === "shape" ? n.id : undefined);
@@ -1562,6 +1780,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               sel={sel}
               editing={editing}
               editingEdge={editingEdge}
+              selectedEdge={tool === "select" && !g && !fac.presenting ? selEdge : null}
+              onStep={stepBeside}
               handlesFor={single && !editing && tool === "select" && !single.locked && (!g || g.startsWith("move") || g === "resize" || g === "rotate" || g === "lineEnd") ? single.id : null}
               voting={false}
               threads={threads}
@@ -1583,15 +1803,19 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
             />
             {fac.world /* --- facilitation --- hidden steps, vote marks */}
           </div>
-          {showBar && (
+          {flowAction && <FlowPicker doc={doc} action={flowAction}
+            exclude={flowAction === "find" ? undefined : selEdge ? (flowAction === "from" ? selEdge.toNode : selEdge.fromNode) : single?.id}
+            onPick={pickFlowTarget} onClose={() => { setFlowAction(null); refocus(); }} />}
+          {barShown && (
             <div
-              ref={(el) => {
-                barRef.current = el;
-                if (el && Math.abs(el.offsetWidth - barW) > 4) setBarW(el.offsetWidth);
-              }}
+              ref={barRef}
               className="absolute z-10"
-              style={{ left: barLeft, top: barTop, maxWidth: size.w - 16 }}
+              style={{ left: barLeft, top: barTop, width: "max-content", maxWidth: size.w - 16 }}
             >
+              {/* --- process flow --- keep the diagram visible until extended formatting is requested */}
+              <FlowBar key={selEdge?.id ?? single?.id} active={selNodes.length > 1 || single?.type === "shape" || !!selEdge} multi={selNodes.length > 1}
+                decision={single?.shape === "decision"} edge={!!selEdge}
+                onStep={side => single && stepBeside(single, side)} onConnect={() => setFlowAction("join")} onLabel={() => setEditingEdge(edgeSel)}>
               <StyleBar
                 nodes={selNodes}
                 edge={selEdge}
@@ -1612,6 +1836,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
                   if (b) setComposer({ target: selEdge?.id ?? single?.id, at: { x: b.x + b.width, y: b.y } });
                 }}
               />
+              </FlowBar>
             </div>
           )}
           {fac.overlay /* --- facilitation --- */}
@@ -1794,7 +2019,7 @@ const EXPORTS: { f: ExportFormat; label: string; note: string }[] = [
   { f: "json", label: "JSON Canvas", note: "the board file" },
 ];
 
-function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
+function ExportMenu({ workshop, hasSelection, onPick }: { workshop: boolean; hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
   const [selection, setSelection] = useState(hasSelection);
   return (
     <div role="menu" aria-label="Export" className="absolute top-14 right-3 z-30 w-72 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
@@ -1810,7 +2035,7 @@ function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (
       {EXPORTS.map((x) => (
         <button key={x.f} role="menuitem" onClick={() => onPick(x.f, selection && (x.f === "png" || x.f === "svg" || x.f === "pdf"))} className="flex w-full items-baseline justify-between gap-4 px-4 py-2 text-left hover:bg-graphite">
           <span className="text-bone">{x.label}</span>
-          <span className="text-[12px] text-steel">{x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>
+          <span className="text-[12px] text-steel">{workshop && (x.f === "json" || x.f === "md") ? "public workshop wall" : x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>
         </button>
       ))}
     </div>

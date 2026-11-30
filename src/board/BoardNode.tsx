@@ -10,6 +10,7 @@ import { useSlate } from "../lib/store";
 import { MarkdownView } from "../components/MarkdownView";
 import { colorOf } from "./model";
 import { rotationOf } from "./mural";
+import { shapeInk, shapeLabel } from "./shapeLabel";
 import { shapeDef } from "./shapes";
 import { ICONS } from "./icons";
 import { INK, INK_SOFT, paperOf, stickyLayout } from "./stage"; // --- stage v4 ---
@@ -20,7 +21,7 @@ interface Props {
   editing: boolean;
   live: NodeSummary | null;
   voting: boolean;
-  onCommitText: (id: string, text: string) => void;
+  onCommitText: (id: string, text: string | null) => void;
   onCommitCells: (id: string, cells: string[][]) => void;
   onOpen: (reference: string) => void;
 }
@@ -96,7 +97,11 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
         style={{ ...style, padding: pad, background: n.prompt ? `color-mix(in srgb, ${paperOf(n.color)} 72%, var(--stage))` : paperOf(n.color), color: INK, boxShadow: n.prompt ? "none" : "var(--sticky-shadow)" }}
       >
         {editing ? (
-          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-[1.25] caret-current" style={{ ...sticky, color: INK }} />
+          <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="flex-1 leading-[1.25] caret-current" style={{ ...sticky, color: sticky.color ?? INK }}
+            draftStyle={value => {
+              const draft = stickyLayout({ ...n, text: value }, voting);
+              return { fontSize: draft.size, paddingTop: Math.max(0, (draft.areaH - Math.max(1, draft.lines.length) * draft.size * 1.25) / 2) };
+            }} />
         ) : hidden ? (
           <span className="flex flex-1 items-center justify-center text-[14px]" style={{ color: INK_SOFT }}>
             Private until revealed
@@ -133,7 +138,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
         {editing ? (
           <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="h-full leading-snug text-bone" style={textStyle(n, 16)} />
         ) : (
-          <div className="h-full overflow-hidden" style={textStyle(n, 16)}>
+          <div className="board-text h-full overflow-hidden" style={{ ...textStyle(n, 16), fontWeight: st.bold ? 500 : 300 }}>
             <MarkdownView body={text || "Text"} transclusions={[]} onOpen={onOpen} />
           </div>
         )}
@@ -146,21 +151,20 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
     const stroke = selected ? "var(--color-signal)" : st.stroke ? colorOf(st.stroke) ?? st.stroke : color ?? "var(--color-wire)";
     const sw = st.strokeWidth ?? 1;
     const bg = st.fill === "none" ? "none" : fill ?? (color ? `color-mix(in srgb, ${color} 10%, var(--color-carbon))` : "var(--color-carbon)");
-    const actor = n.shape === "actor";
+    const L = shapeLabel(n);
     return (
-      <div data-id={n.id} className={`${base} flex ${actor ? "items-end pb-0" : "items-center"} justify-center`} style={style}>
+      <div data-id={n.id} className={base} style={style}>
         <svg className="absolute inset-0 overflow-visible" width={n.width} height={n.height} viewBox={`0 0 ${n.width} ${n.height}`} aria-hidden="true">
           <path d={def.path(n.width, n.height)} fill={bg} stroke={stroke} strokeWidth={sw} strokeDasharray={dashArray(st.dash, sw)} strokeLinecap="round" strokeLinejoin="round" />
           {def.detail && <path d={def.detail(n.width, n.height)} fill="none" stroke={stroke} strokeWidth={sw} />}
         </svg>
-        <div className={`relative z-[1] flex max-w-[86%] flex-col items-center gap-0.5 text-center ${actor ? "translate-y-7" : ""}`} style={{ width: st.align && st.align !== "center" ? "86%" : undefined }}>
+        <div className="absolute flex flex-col justify-center overflow-hidden leading-[1.25]" style={{ left: L.left, top: L.top, width: L.width, height: L.height, ...textStyle(n, L.size), color: st.textColor ? colorOf(st.textColor) ?? st.textColor : shapeInk(n.shape, fill, "var(--color-bone)"), textAlign: st.align ?? "center" }}>
           {editing ? (
-            <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-bone" style={textStyle(n, 14)} />
-          ) : (
-            <span className="w-full leading-snug whitespace-pre-wrap text-bone" style={textStyle(n, 14)}>
-              {text}
-            </span>
-          )}
+            <Editor initial={text} process onDone={(t) => onCommitText(n.id, t)} className="w-full leading-[1.25]" style={{ textAlign: st.align ?? "center" }} draftStyle={value => {
+              const draft = shapeLabel({ ...n, text: value });
+              return { fontSize: draft.size, height: L.height, paddingTop: Math.max(0, (L.height - Math.max(1, draft.lines.length) * draft.size * 1.25) / 2) };
+            }} />
+          ) : L.lines.map((line, i) => <span key={i} className="block whitespace-pre">{line || "\u00a0"}</span>)}
         </div>
       </div>
     );
@@ -386,7 +390,7 @@ function FileCard({ n, style, ring, onOpen }: { n: CanvasNode; style: CSSPropert
 }
 
 /** In-place text editor: ⏎ (single line) or ⌘⏎ / Esc / blur commits. */
-function Editor({ initial, onDone, className, single, style }: { initial: string; onDone: (t: string) => void; className: string; single?: boolean; style?: CSSProperties }) {
+function Editor({ initial, onDone, className, single, style, process, draftStyle }: { initial: string; onDone: (t: string | null) => void; className: string; single?: boolean; process?: boolean; style?: CSSProperties; draftStyle?: (value: string) => CSSProperties }) {
   const [v, setV] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
@@ -415,14 +419,16 @@ function Editor({ initial, onDone, className, single, style }: { initial: string
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (single || e.metaKey || e.ctrlKey))) {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") { e.preventDefault(); done.current = true; onDone(null); return; }
+        if (e.key === "Enter" && (single || (process && !e.shiftKey) || e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           commit();
         }
       }}
       spellCheck={false}
       aria-label="Edit text"
-      style={style}
+      style={draftStyle ? { ...style, overflowY: "auto", scrollbarWidth: "none", ...draftStyle(v) } : style}
       className={`selectable resize-none bg-transparent outline-none ${single ? "w-64" : "w-full"} ${className}`}
     />
   );

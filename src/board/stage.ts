@@ -67,19 +67,20 @@ export function lineCount(text: string, size: number, width: number, weight = 40
  * Largest font size between `min` and `max` px at which `text` fits a box of
  * `width` × `height` (line height 1.25).
  */
-export function fitText(text: string, width: number, height: number, max = 28, min = 12): number {
-  const key = `${width}|${height}|${max}|${min}|${text}`;
+export function fitText(text: string, width: number, height: number, max = 28, min = 12, weight = 400): number {
+  const key = `${width}|${height}|${max}|${min}|${weight}|${text}`;
   const hit = fitCache.get(key);
   if (hit) return hit;
   let lo = min;
   let hi = max;
   if (!text.trim()) return max;
-  while (hi - lo > 0.5) {
-    const mid = (lo + hi) / 2;
-    if (lineCount(text, mid, width) * mid * 1.25 <= height) lo = mid;
-    else hi = mid;
+  // Integer sizes keep the maximum reachable, even when it fits exactly.
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (lineCount(text, mid, width, weight) * mid * 1.25 <= height) lo = mid;
+    else hi = mid - 1;
   }
-  const size = Math.floor(lo);
+  const size = lo;
   if (fitCache.size > 4000) fitCache.clear();
   fitCache.set(key, size);
   return size;
@@ -98,14 +99,14 @@ export interface StickyLayout {
 }
 
 /** --- engine --- Layout of a paper sticky (BoardNode and the canvas scene share it). */
-export function stickyLayout(n: { width: number; height: number; text?: string; author?: string; tags?: string[]; votes?: number; style?: { fontSize?: number; bold?: boolean } }, voting: boolean): StickyLayout {
+export function stickyLayout(n: { width: number; height: number; text?: string; paperFormat?: unknown; author?: string; tags?: string[]; votes?: number; style?: { fontSize?: number; bold?: boolean } }, voting: boolean): StickyLayout {
   const text = n.text ?? "";
-  const pad = Math.max(12, Math.round(Math.min(n.width, n.height) * 0.08));
+  const pad = Math.max(12, Math.round(Math.min(n.width, n.height) * (n.paperFormat === "quote" || n.paperFormat === "observation" ? 0.12 : 0.08)));
   const footer = !!(n.author || n.tags?.length || n.votes || voting);
   const innerW = n.width - pad * 2;
   const areaH = n.height - pad * 2 - (footer ? 20 : 0);
-  // --- stage v4 --- calmer type: at most 1/9 of the note
-  const size = n.style?.fontSize ?? fitText(text, innerW, areaH, Math.round(Math.min(n.width, n.height) / 9));
   const weight = n.style?.bold ? 500 : 400;
+  const cap = Math.max(16, Math.min(n.paperFormat === "observation" ? 23 : n.paperFormat === "quote" ? 28 : 34, Math.round(Math.min(n.width, n.height) / 5)));
+  const size = n.style?.fontSize ?? fitText(text, innerW, areaH, cap, 12, weight);
   return { pad, footer, innerW, areaH, size, weight, lines: text ? wrapLines(text, size, innerW, weight) : [] };
 }

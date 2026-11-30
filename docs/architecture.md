@@ -28,7 +28,7 @@ flowchart TB
         parse["node · markdown · frontmatter<br/>byte-preserving round trip"]
         idx["index.rs + vecindex.rs + embedding.rs<br/>FTS5 · links · passages · vectors"]
         watch["watcher.rs (250 ms)"]
-        domain["canvas · board · board_ai · knowledge · work · priority<br/>database · formula · templates · capture · conventions"]
+        domain["canvas · board · workshop · work_batch · cycle_plan<br/>knowledge · priority · database · capture · conventions"]
         agent["agent.rs + review.rs<br/>dry run · journal · undo"]
         hist["history.rs · comments.rs"]
         ext["extensions.rs (sandbox host)"]
@@ -74,8 +74,8 @@ The vault is the only source of truth. Everything in the state dir is derived (r
 | Vault and data safety | `vault.rs`, `writelock.rs`, `safe_save.rs`, `secret_scan.rs`, `cloud.rs`, `lifecycle.rs`, `pages.rs` | Scan, read, write under one re-entrant lock (also across processes), atomic writes, editor saves that merge or keep a conflict copy, page rename/move, cloud-folder detection | [ai-readiness.md](ai-readiness.md#data-safety-for-parallel-agents-editors-and-other-programs-november-2026), [onboarding.md](onboarding.md) |
 | Index and search | `index.rs`, `vecindex.rs`, `embedding.rs`, `watcher.rs`, `assets.rs`, `ocr.rs` | SQLite (WAL, one writer, four readers): FTS5, links, blocks, passages with int8 vectors and in-memory signatures; watcher re-indexes external edits; PDF text and OCR | [performance.md](performance.md) |
 | Knowledge | `knowledge.rs`, `templates.rs`, `editor_files.rs`, `annotations.rs`, `conventions.rs`, `checklist.rs` | Outline, embeds, graph, templates, attachments and daily notes, PDF annotation layers, vault conventions, checkbox tasks | [knowledge.md](knowledge.md), [conventions.md](conventions.md) |
-| Boards | `canvas.rs`, `canvas_md.rs`, `canvas_mural.rs`, `canvas_facilitation.rs`, `board.rs`, `board_ai.rs`, `board_export.rs`, `excalidraw.rs` | JSON Canvas with extensions, topology and Mermaid, Markdown description for models, facilitation data, Doc ↔ Canvas, on-device clustering and board → notes, PDF export | [canvas.md](canvas.md) |
-| Work | `work.rs`, `work_board.rs`, `priority.rs`, `capture.rs`, `automation.rs`, `recurrence.rs`, `schedule.rs` | Work items with critical path, board settings and saved views, priority engine, quick capture, rules, recurrence, time blocks | [work.md](work.md), [work-automation.md](work-automation.md) |
+| Boards | `canvas.rs`, `canvas_md.rs`, `canvas_mural.rs`, `canvas_facilitation.rs`, `board.rs`, `board_ai.rs`, `workshop.rs`, `board_export.rs`, `excalidraw.rs` | JSON Canvas with extensions, topology and Mermaid, Markdown description for models, facilitation data, Doc ↔ Canvas, on-device clustering, workshop proposals and source-linked outcomes, PDF export | [canvas.md](canvas.md) |
+| Work | `work.rs`, `work_board.rs`, `work_batch.rs`, `cycle_plan.rs`, `planning_edits.rs`, `priority.rs`, `capture.rs`, `automation.rs`, `recurrence.rs`, `schedule.rs` | Work items with critical path, reviewed board edits, cycle capacity and blocker paths, board settings and saved views, priority engine, quick capture, rules, recurrence, time blocks | [work.md](work.md), [work-automation.md](work-automation.md) |
 | Databases | `database.rs`, `formula.rs` | `type: database` notes with typed properties and views; formulas and rollups | [databases.md](databases.md) |
 | Agents | `agent.rs`, `review.rs` | Every agent write as dry run → journaled write → audit log → undo; review inbox | [ai-readiness.md](ai-readiness.md) |
 | History and comments | `history.rs`, `comments.rs` | Content-addressed snapshots and Git commits per file; inline comment threads stored beside the note | [knowledge.md](knowledge.md#version-history-november-2026) |
@@ -87,7 +87,7 @@ The vault is the only source of truth. Everything in the state dir is derived (r
 ### MCP server (`src-tauri/src/mcp`)
 
 - **One engine, three transports:** stdio (`unboundslate-mcp` or `unboundslate mcp`), Streamable HTTP (`POST /mcp`) and HTTP+SSE (`GET /sse`) on `127.0.0.1`, plus a REST API (`/api/...`) that calls the same handlers and a live change stream (`GET /api/events`). The desktop app serves the same on port 4317 while it runs.
-- **More than 40 tools**: read tools (`get_vault_overview`, `get_schema`, `list_nodes`, `search_nodes`, `get_node_context`, `context_pack`, `open_items`, `recent_changes`, `get_canvas_topology`, `get_pdf_highlights`, `get_work_plan`, `query_database`, `list_events`, …) and write tools (`write_note`, `upsert_task`, `quick_capture`, `link_nodes`, `move_note`, `edit_canvas`, `annotate_pdf`, `upsert_row`, `cluster_board`, `board_to_notes`, `add_comment`, `restore_version`, `schedule_task`, …) plus `get_agent_activity`, `undo_agent_change` and `undo_agent_session`. `tools/list` is authoritative.
+- **More than 40 tools**: read tools (`get_vault_overview`, `get_schema`, `list_nodes`, `search_nodes`, `get_node_context`, `context_pack`, `open_items`, `recent_changes`, `get_canvas_topology`, `get_pdf_highlights`, `get_work_plan`, `get_cycle_plan`, `query_database`, `list_events`, …) and write tools (`write_note`, `upsert_task`, `quick_capture`, `link_nodes`, `move_note`, `edit_canvas`, `annotate_pdf`, `upsert_row`, `cluster_board`, `board_to_notes`, `propose_workshop`, `add_comment`, `restore_version`, `schedule_task`, …) plus `get_agent_activity`, `undo_agent_change` and `undo_agent_session`. `tools/list` is authoritative.
 - **Agent layer:** unknown arguments rejected, references resolved with ambiguity reported, response budgets (`max_tokens`, `detail`), scoped tokens and read-only mode (`mcp/scopes.rs`, `mcp/budget.rs`).
 - **Security:** bearer token, non-local `Origin` rejected, writes never leave the vault. See [SECURITY.md](../SECURITY.md) and [ai-readiness.md](ai-readiness.md).
 
@@ -108,7 +108,7 @@ flowchart LR
     tauri -- "vault-event" --> store
 ```
 
-- **Screens:** Today (one next step from time blocks and the priority engine), Work (Outline, Board, Gantt, Table, Matrix), Knowledge (page tree, editor, graph, PDF viewer), Canvas (board editor and "What agents read"), Calendar (time blocking, plan → run → undo), Agents (endpoints, token, activity, review), Settings, Onboarding. Shell and design: [ui-shell.md](ui-shell.md), [DESIGN.md](../DESIGN.md).
+- **Screens:** Today (one next step from time blocks and the priority engine), Work (Outline, Board, Planning, Gantt, Table, Matrix and Automations), Knowledge (page tree, editor, graph, PDF viewer), Canvas (board editor and "What agents read"), Calendar (time blocking, plan → run → undo), Agents (endpoints, token, activity, review), Settings, Onboarding. Shell and design: [ui-shell.md](ui-shell.md), [DESIGN.md](../DESIGN.md).
 - **Command line:** a sentence becomes a plan (rule-based, English and German, the same rules as `core/capture.rs`), Run executes, Undo reverts.
 - **Theme:** `lib/theme.ts` sets `data-theme` on `<html>` before the first render; all colours are tokens.
 
@@ -162,7 +162,7 @@ sequenceDiagram
     participant I as SQLite index
     participant UI as React UI
     A->>T: tools/call upsert_task {title, client, due_date}
-    T->>T: reject unknown arguments; dry_run → diff only
+    T->>T: reject unknown arguments, dry_run → diff only
     T->>V: agent_write: take the vault write lock<br/>(+ write.lock across processes)
     V->>V: validate frontmatter (dates, score 0–100, GitHub URL)
     V->>V: render_node: new file in full, existing file as a minimal diff

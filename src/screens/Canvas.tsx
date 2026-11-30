@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage, type BoardDoc, type NodeSummary } from "../lib/api";
 import { useSlate } from "../lib/store";
+import { QUESTION, newScript } from "../board/facilitation/workshop";
 import { BoardEditor } from "../board/BoardEditor";
 import { Empty, PrimaryButton, TextAction } from "../components/ui";
 import { useStage } from "../board/stage"; // --- stage v4 ---
@@ -64,6 +65,20 @@ export function Canvas() {
     }
   };
 
+  const [starting, setStarting] = useState(false);
+  const prepareWorkshop = async () => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const b = await api.createBoard(QUESTION, scope);
+      const saved = await api.saveBoard(b.path, { ...b.canvas, workshopScript: newScript() }, b.canvas);
+      await useSlate.getState().refresh();
+      setBoard(saved);
+      openCanvas(saved.id);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setStarting(false); }
+  };
+
   const header = (
     <div className="flex h-12 shrink-0 items-center gap-8 border-b border-line px-12">
       {current && (
@@ -93,6 +108,7 @@ export function Canvas() {
           History
         </TextAction>
       )}
+      <TextAction disabled={starting} onClick={() => void prepareWorkshop()}>Freigabe-Workshop</TextAction>
       {naming ? (
         <input
           autoFocus

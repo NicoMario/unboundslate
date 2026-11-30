@@ -5,6 +5,7 @@ import {
   conventionsApi,
   errorMessage,
   type AppInfo,
+  type CheckboxRef, // --- kanban --- source address for a note-backed card
   type ClientInfo,
   type ClientPriorities,
   type NodeDocument,
@@ -51,8 +52,11 @@ interface SlateState {
   taskId: string | null;
   /** Open document on Knowledge. */
   doc: NodeDocument | null;
+  checkboxSource: CheckboxRef | null; // --- kanban --- open its exact Markdown line
   /** Selected canvas id on Canvas. */
   canvasId: string | null;
+  // --- guided workshop --- a vault backlink can focus its original canvas item
+  canvasItem: string | null;
   commandOpen: boolean;
   commandText: string;
   focus: Focus | null;
@@ -87,7 +91,7 @@ interface SlateState {
   setScope: (client: string | null) => void;
   selectTask: (id: string | null) => void;
   /** Open a page (a checkbox task opens its note); `history: false` for back/forward. */
-  openDoc: (reference: string, opts?: { history?: boolean }) => Promise<void>;
+  openDoc: (reference: string, opts?: { history?: boolean; checkboxSource?: CheckboxRef | null }) => Promise<void>;
   back: () => void;
   forward: () => void;
   openSwitcher: () => void;
@@ -155,7 +159,9 @@ export const useSlate = create<SlateState>((set, get) => ({
   nodes: [],
   taskId: null,
   doc: null,
+  checkboxSource: null, // --- kanban ---
   canvasId: null,
+  canvasItem: null,
   commandOpen: false,
   commandText: "",
   focus: null,
@@ -237,10 +243,12 @@ export const useSlate = create<SlateState>((set, get) => ({
     const seq = ++docSeq;
     try {
       // --- conventions/ux --- a checkbox task opens the note it is written in
-      const doc = await api.getNode(checkboxNote(reference) ?? reference);
+      // --- guided workshop --- resolve the board and its item separately
+      const item = /^(.*\.canvas\.json)#\^(.+)$/.exec(reference);
+      const doc = await api.getNode(item?.[1] ?? checkboxNote(reference) ?? reference);
       if (seq !== docSeq) return;
       if (doc.context.node.kind === "canvas") {
-        set({ canvasId: doc.context.node.id });
+        set({ canvasId: doc.context.node.id, canvasItem: item?.[2] ?? null });
         get().go("canvas");
         return;
       }
@@ -252,7 +260,7 @@ export const useSlate = create<SlateState>((set, get) => ({
       }
       const recent = [id, ...st.recent.filter((r) => r !== id)].slice(0, 20);
       saveRecent(recent);
-      set({ doc, recent });
+      set({ doc, recent, checkboxSource: opts?.checkboxSource ?? null }); // --- kanban ---
       get().go("knowledge");
     } catch (e) {
       get().setError(errorMessage(e));
@@ -300,7 +308,7 @@ export const useSlate = create<SlateState>((set, get) => ({
   },
 
   openCanvas: (id) => {
-    set({ canvasId: id });
+    set({ canvasId: id, canvasItem: null });
     get().go("canvas");
   },
 

@@ -58,8 +58,10 @@ Status markers: ✅ shipped · ◐ partly built · planned items are listed unde
 ### Infinite canvas that language models can read
 - ✅ **Open format:** `.canvas.json` is compatible with [JSON Canvas 1.0](https://jsoncanvas.org/) and adds sticky notes, architecture shapes, live note and task cards and votes.
 - ✅ **Live topology and Mermaid:** every board compiles to clusters, labelled directed edges and a valid Mermaid flowchart; agents get the whole board as Markdown.
-- ✅ **Toolkit:** stickies, text, frames, 17 shapes, connectors with magnetic anchors, ink, tables, icons, images with OCR, mind-map shortcuts, smart guides, comments, reactions, groups, minimap, export as PNG / SVG / PDF / Markdown ([docs/canvas.md](docs/canvas.md)).
+- ✅ Open **Object library** to place one of 21 shapes, six editable assemblies or three complete walls. Search for a shape in English or German. Draw a branch from a decision, insert a step into an existing connection, or move a group with its arrows attached. [Object library](docs/canvas-stage.md#object-library-and-workshop-walls) · [Drawing a process](docs/canvas.md#drawing-and-revising-a-process)
+- ✅ Boards also support ink, tables, icons, images with OCR, mind-map shortcuts, smart guides, comments, reactions, a minimap and PNG, SVG, PDF and Markdown exports.
 - ✅ **Facilitation:** frames as slides, timer, dot voting, private mode, and a library of workshop templates with facilitation scripts.
+- ✅ In **Canvas → Freigabe-Workshop**, collect observations, review groups, vote and turn the outcome into a decision and an assigned task. Both link back to the original stickies. The guided script is in German and works offline. [Guided approval workshop](docs/canvas.md#guided-approval-workshop)
 - ◐ Real-time multi-user boards are not built yet.
 
 ### Databases on Markdown
@@ -68,6 +70,8 @@ Status markers: ✅ shipped · ◐ partly built · planned items are listed unde
 ### Multi-client projects and GitHub
 - ✅ **Client context:** every node can belong to a client; one switch scopes every screen.
 - ✅ **Priority engine** with a breakdown per task; **five views** of one task set: Outline, Board, Gantt (critical path), Table and a priority Matrix ([docs/work.md](docs/work.md)).
+- ✅ In **Work → Board**, insert a card between two others, review individual lines from pasted meeting notes and move selected cards together with one Undo. [Daily Kanban](docs/work.md#daily-kanban)
+- ✅ In **Work → Planning**, triage the inbox, compare cycle estimates with available calendar time and follow a blocker to its milestone. Agents can read the same figures and source references with `get_cycle_plan`. [Cycle planning](docs/work.md#cycle-planning)
 - ✅ **Quick capture** (`⌥Space`) that understands dates, durations, clients, priorities and tags.
 - ✅ **Two-way GitHub Issues sync**, pull-request status and automation rules ([docs/work-automation.md](docs/work-automation.md)).
 
@@ -95,7 +99,20 @@ my-vault/
 - **Three transports, one engine:** stdio, Streamable HTTP (`POST /mcp`) and HTTP+SSE (`GET /sse`), plus a REST API (`/api/...`) and a live change stream.
 - **Rust core with SQLite/FTS5.** The files are always the source of truth; the index can be rebuilt at any time. A watcher re-indexes external edits within about 250 ms.
 
-Details: [docs/architecture.md](docs/architecture.md).
+A workshop and its delivery plan share the same files:
+
+```mermaid
+flowchart LR
+    board["Workshop observations"] --> review["Group and vote"]
+    review --> decision["Decision note with source links"]
+    review --> task["Task note with source links"]
+    task --> kanban["Work board"]
+    task --> plan["Cycle planning"]
+    calendar["Local calendar and work hours"] --> plan
+    plan --> report["MCP: get_cycle_plan"]
+```
+
+[Architecture and storage formats](docs/architecture.md).
 
 ## Getting started
 
@@ -155,8 +172,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks on macOS and Windows for ev
 Done:
 - Rust core, node engine and MCP server: file watcher, SQLite/FTS5 index, Markdown/YAML round trip, links and transclusions, canvas topology, REST API.
 - Knowledge base, PDF viewer with annotations, knowledge graph, block editor, OCR and on-device embeddings.
-- Multi-client work model with five views, quick capture and two-way GitHub Issues sync.
-- Interactive canvas with Doc ↔ Canvas, facilitation tools and templates.
+- Multi-client work views, reviewed Kanban capture, calendar-based cycle planning and two-way GitHub Issues sync.
+- Editable workshop walls, direct process drawing, guided facilitation and source-linked decisions and tasks.
 - Agent write tools with dry runs, audit log and undo; schema; semantic search.
 - Databases on Markdown, importers, Google Calendar sync, end-to-end encrypted multi-device sync.
 - Hardening on copies of real-world vaults and on synthetic 25k/50k-note vaults: data safety, performance, Obsidian fidelity, a source-preserving editor, vault conventions and agent tooling ([docs/audit-2026-11.md](docs/audit-2026-11.md)).

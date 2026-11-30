@@ -1,6 +1,6 @@
 // Knowledge: the document. Tree of notes on the left, the page in reading
 // type (Newsreader) in the middle, its links on the right.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, type NodeSummary } from "../lib/api";
 import { cleanTitle, linkLabel, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
@@ -35,9 +35,9 @@ const GraphView = lazy(() => import("../graph/GraphView").then((m) => ({ default
 type View = "pages" | "notebooks" | "graph";
 
 export function Knowledge() {
-  const { nodes, doc, openDoc, recent } = useSlate();
+  const { nodes, doc, openDoc, recent, checkboxSource } = useSlate();
   const docs = useMemo(() => nodes.filter((n) => n.kind !== "canvas" && !TASK_TYPES.includes(n.node_type)), [nodes]);
-  const [view, setView] = useState<View>(() => (localStorage.getItem("us-knowledge-view") as View | null) ?? "pages");
+  const [view, setView] = useState<View>(() => checkboxSource ? "pages" : (localStorage.getItem("us-knowledge-view") as View | null) ?? "pages");
   const switchView = (v: View) => {
     localStorage.setItem("us-knowledge-view", v);
     setView(v);
@@ -56,6 +56,9 @@ export function Knowledge() {
     void openDoc(first.id);
   }, [doc, docs, openDoc, recent]);
 
+  useEffect(() => {
+    if (checkboxSource) usePanel.getState().setPanel("links");
+  }, [checkboxSource]);
   const current = doc?.context.node.id;
   const [wide, setWide] = useState(false);
   const isDb = doc?.context.node.node_type === "database" || wide;
@@ -416,8 +419,21 @@ function startsWithTitle(body: string, title: string): boolean {
 }
 
 function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void; compact?: boolean }) {
-  const { doc, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
-  const [mode, setMode] = useState<Mode>(doc?.context.node.node_type === "database" ? "database" : "page");
+  const { doc, checkboxSource, nodes, info, openDoc, openCanvas, refresh, setError, notify } = useSlate();
+  const [mode, setMode] = useState<Mode>(checkboxSource ? "source" : doc?.context.node.node_type === "database" ? "database" : "page");
+  const sourceInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const input = sourceInput.current;
+    if (!input || !checkboxSource || !doc || checkboxSource.note_id !== doc.context.node.id) return;
+    const body = doc.context.body.replace(/\r\n?/g, "\n");
+    const lines = body.split("\n");
+    const index = checkboxSource.line - 1;
+    const line = lines[index];
+    input.focus();
+    if (!input.value.endsWith(body) || !line?.trimEnd().endsWith(checkboxSource.text)) return;
+    const start = input.value.length - body.length + lines.slice(0, index).reduce((n, s) => n + s.length + 1, 0);
+    input.setSelectionRange(start, start + line.length);
+  }, [checkboxSource, doc?.context.node.id]);
   const [showProps, setShowProps] = useState<boolean | null>(null);
   const [row, setRow] = useState<RowContext | null>(null);
   const rowKey = `${doc?.context.node.id}|${doc?.raw?.length ?? 0}|${doc?.raw?.slice(0, 400) ?? ""}`;
@@ -588,6 +604,7 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
           </Suspense>
         ) : mode === "source" && isMarkdown ? (
           <textarea
+            ref={sourceInput}
             value={draft}
             onChange={(e) => {
               setDraft(e.target.value);

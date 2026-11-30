@@ -14,6 +14,9 @@ const TONE: Record<string, string> = { alert: "text-alert", amber: "text-amber",
 
 export interface CardProps {
   item: WorkItem;
+  blockers?: string[];
+  onInsert?: () => void;
+  onQuick?: (kind: "due" | "assignee", anchor: DOMRect) => void;
   density: Density;
   vault: string;
   focused: boolean;
@@ -63,26 +66,17 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
       style={{ outline: "none" }}
       {...p.dragHandle}
       onClick={p.onFocus}
-      onDoubleClick={p.onOpen}
-      className={`group relative flex cursor-grab touch-none flex-col rounded-[2px] border bg-graphite text-left outline-none focus-visible:outline-none transition-[opacity,border-color] duration-150 select-none active:cursor-grabbing ${
+      onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("[data-nodrag], textarea")) p.onOpen(); }}
+      className={`group relative flex scroll-mt-16 cursor-grab touch-none flex-col rounded-[2px] border bg-graphite text-left outline-none focus-visible:outline-none transition-[opacity,border-color] duration-150 select-none active:cursor-grabbing ${
         p.focused ? "border-signal" : p.selected ? "border-edge" : "border-line hover:border-rule"
       } ${p.dimmed ? "opacity-35" : ""} ${i.done ? "text-steel" : ""}`}
     >
       {p.selected && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[2px] bg-signal" />}
-      {i.cover && !compact && (
-        <img src={assetUrl(p.vault, i.cover)} alt="" draggable={false} className="h-24 w-full rounded-t-[1px] border-b border-line object-cover" />
-      )}
-      <div className={`flex flex-col ${compact ? "gap-1 px-2.5 py-2" : "gap-2 px-3 pt-2.5 pb-3"}`}>
-        {i.task.tags.length > 0 && !compact && (
-          <span className="flex flex-wrap gap-x-2.5 gap-y-0.5 pr-16 text-[12px] text-steel">
-            {i.task.tags.slice(0, 4).map((t) => (
-              <span key={t} className="flex min-w-0 items-center gap-1.5">
-                <span aria-hidden="true" className="size-2 shrink-0" style={{ background: tagColor(t) }} />
-                <span className="truncate">{t}</span>
-              </span>
-            ))}
-          </span>
-        )}
+      {p.onInsert && <button data-nodrag aria-label={`Insert before ${title}`} title="Insert card here"
+        className="absolute -top-[7px] right-8 left-3 z-10 flex h-3 items-center justify-center text-signal opacity-0 hover:opacity-100 focus-visible:opacity-100"
+        onClick={(e) => { e.stopPropagation(); p.onInsert?.(); }}><span className="h-px flex-1 bg-signal"/><span className="bg-graphite px-1">+</span><span className="h-px flex-1 bg-signal"/></button>}
+      {i.cover && !compact && <img src={assetUrl(p.vault, i.cover)} alt="" draggable={false} className="h-20 w-full rounded-t-[1px] border-b border-line object-cover"/>}
+      <div className={`flex flex-col ${compact ? "gap-1 px-2.5 py-2" : "gap-1.5 px-3 py-3"}`}>
         {p.editing ? (
           <textarea
             autoFocus
@@ -104,7 +98,8 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
             className="focus-line selectable w-full resize-none border-b border-signal bg-transparent text-[15px] leading-5 text-bone outline-none"
           />
         ) : (
-          <span className={`flex items-baseline gap-1.5 pr-1 ${compact ? "text-[14px] leading-[18px]" : "text-[15px] leading-5"}`}>
+          <span className={`flex items-baseline gap-1.5 pr-12 ${compact ? "text-[14px] leading-[18px]" : "text-[15px] leading-5"}`}>
+            {compact && i.cover && <img src={assetUrl(p.vault, i.cover)} alt="" draggable={false} className="size-6 shrink-0 self-center object-cover"/>}
             {compact && i.task.tags.length > 0 && (
               <span aria-hidden="true" className="flex shrink-0 gap-0.5 self-center">
                 {i.task.tags.slice(0, 3).map((t) => (
@@ -116,34 +111,29 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
             <span className={`min-w-0 break-words ${i.done ? "line-through decoration-edge" : "text-bone"}`}>{title}</span>
           </span>
         )}
-        <span className="flex min-w-0 items-baseline gap-2.5 font-mono text-[12px] text-steel">
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-          {key && <span className="shrink-0 text-dim">{key}</span>}
-          {i.blocked_by.length > 0 && !i.done ? (
-            <span className="shrink-0 text-amber">blocked</span>
-          ) : (
-            tone && (
-              <span className={`shrink-0 ${TONE[tone]}`} title={tone === "alert" ? "Overdue" : tone === "amber" ? "Due soon" : tone === "verified" ? "Done" : "Due"}>
-                {shortDate(i.task.due_date)}
-                {i.repeat ? " ↻" : ""}
-              </span>
-            )
-          )}
-          {check && (
-            <span className={`shrink-0 ${check.done === check.total ? "text-verified" : ""}`} title={`Checklist ${check.done} of ${check.total}`}>
-              <svg aria-hidden="true" viewBox="0 0 12 12" className="mr-1 inline size-2.5 align-[-1px]" fill="none" stroke="currentColor" strokeWidth="1.2">
-                <rect x="1" y="1" width="10" height="10" />
-                {check.done === check.total && <path d="M3.5 6l1.8 1.8L8.8 4" />}
-              </svg>
-              {check.done}/{check.total}
-            </span>
-          )}
+        {!i.done && i.blocked_by.length > 0 && <span className="line-clamp-2 text-[13px] leading-4 text-amber" title={p.blockers?.join(", ")}>
+          Blocked by {p.blockers?.[0] || i.blocked_by[0]}{i.blocked_by.length > 1 ? ` +${i.blocked_by.length - 1}` : ""}
+        </span>}
+        {i.task.tags.length > 0 && !compact && <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] leading-4 text-steel">
+          {i.task.tags.slice(0, 3).map((t) => <span key={t} className="inline-flex max-w-full items-center gap-1.5"><span className="size-1.5 shrink-0" style={{ background: tagColor(t) }}/><span className="truncate">{t}</span></span>)}
+          {i.task.tags.length > 3 && <span title={i.task.tags.slice(3).join(", ")}>+{i.task.tags.length - 3}</span>}
+        </span>}
+        {i.checkbox && <span className="truncate text-[12px] text-steel" title={`${i.checkbox.note_path} · line ${i.checkbox.line}`}>Tick here · {i.checkbox.note_title} · line {i.checkbox.line}</span>}
+        {((key && !i.checkbox) || tone || check || pr || i.story_points != null || i.assignee) && <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-steel">
+          {key && !i.checkbox && <span className="text-dim">{key}</span>}
+          {tone && <button data-nodrag disabled={!!i.checkbox} aria-label={`Due date ${shortDate(i.task.due_date)}`} className={`${TONE[tone]} hover:underline`}
+            onClick={(e) => { e.stopPropagation(); p.onQuick?.("due", e.currentTarget.getBoundingClientRect()); }}>
+            {tone === "alert" ? "Late · " : ""}{shortDate(i.task.due_date)}{i.repeat ? " ↻" : ""}
+          </button>}
+          {check && <button data-nodrag aria-label={`Checklist ${check.done} of ${check.total}`} className={`flex items-center gap-1 hover:text-bone ${check.done === check.total ? "text-verified" : ""}`}
+            onClick={(e) => { e.stopPropagation(); p.onOpen(); }}>
+            <span className="h-[3px] w-5 bg-rule"><span className="block h-full bg-current" style={{ width: `${100 * check.done / check.total}%` }}/></span>{check.done}/{check.total}
+          </button>}
           {pr && (
             <span className={`shrink-0 ${pr.state === "merged" ? "text-verified" : pr.state === "closed" ? "text-dim" : ""}`} title={`${pr.title} (${pr.state})`}>
               PR {pr.state}
             </span>
           )}
-          </span>
           {i.story_points !== null && i.story_points !== undefined && (
             <span className="shrink-0" title="Story points">
               <span className="text-soft">{+i.story_points.toFixed(1)}</span>
@@ -151,49 +141,32 @@ export const BoardCard = memo(function BoardCard(p: CardProps) {
             </span>
           )}
           {i.assignee && (
-            <span className="shrink-0 text-soft" title={i.assignee}>
-              {initials(i.assignee)}
-            </span>
+            <button data-nodrag disabled={!!i.checkbox} aria-label={`Assignee ${i.assignee}`} title={i.assignee}
+              onClick={(e) => { e.stopPropagation(); p.onQuick?.("assignee", e.currentTarget.getBoundingClientRect()); }}
+              className="ml-auto truncate text-soft hover:underline">{initials(i.assignee)}</button>
           )}
-        </span>
+        </span>}
       </div>
       {!p.editing && (
         <span
           data-nodrag
-          className={`absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-[2px] border border-line bg-graphite p-0.5 text-steel opacity-0 transition-opacity duration-100 group-hover:opacity-100 ${p.focused ? "opacity-100" : ""}`}
+          className="absolute top-1.5 right-1 flex flex-col items-end"
         >
           <button
-            aria-label={i.done ? "Reopen" : "Complete"}
-            title={i.done ? "Reopen (Space)" : "Complete (Space)"}
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onComplete();
-            }}
-            className={`grid size-6 place-items-center hover:text-bone ${i.done ? "text-verified" : ""}`}
-          >
-            <Icon d="M3.5 8.5l3 3 6-7" />
-          </button>
-          <button
-            aria-label="Open"
-            title="Open (⏎)"
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onOpen();
-            }}
-            className="grid size-6 place-items-center hover:text-bone"
-          >
-            <Icon d="M6 3.5h6.5V10M12.5 3.5L4 12" />
-          </button>
-          <button
-            aria-label="More"
-            title="More (s a p l d)"
+            aria-label={i.checkbox ? "Checkbox actions" : "Edit card"}
+            title="Card actions"
             onClick={(e) => {
               e.stopPropagation();
               p.onMore((e.currentTarget as HTMLElement).getBoundingClientRect());
             }}
-            className="grid size-6 place-items-center hover:text-bone"
+            className="grid size-6 place-items-center rounded-[2px] bg-graphite text-steel hover:text-bone"
           >
             <Icon d="M3.5 8h.5M8 8h.5M12 8h.5" />
+          </button>
+          <button data-nodrag aria-label={i.done ? "Reopen" : "Complete"} title={i.done ? "Reopen (Space)" : "Complete (Space)"}
+            onClick={(e) => { e.stopPropagation(); p.onComplete(); }}
+            className="absolute top-0 right-6 grid size-6 place-items-center rounded-[2px] border border-line bg-graphite text-steel opacity-0 hover:text-bone group-hover:opacity-100 group-focus-within:opacity-100">
+            <Icon d="M3.5 8.5l3 3 6-7"/>
           </button>
         </span>
       )}

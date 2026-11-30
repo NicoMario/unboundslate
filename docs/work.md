@@ -148,6 +148,8 @@ When a vault's conventions turn on `checkbox_tasks`, every open `- [ ]` line in 
 
 # Board v4
 
+This section records the original v4 release. For the current card, capture and move interactions see [Daily Kanban](#daily-kanban).
+
 The user found the board cramped and not intuitive enough. The target was Linear's speed and keyboard-first calm with Trello's card joy, inside design v3. The research behind it is in [research/linear.md](research/linear.md), [research/trello.md](research/trello.md) and [research/jira.md](research/jira.md); their gap lists named the code problems fixed here.
 
 ## Before
@@ -239,13 +241,14 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 | --- | --- |
 | Focus next / previous card (into the next lane at the end of a cell) | `j` `↓` / `k` `↑` |
 | Focus the column on the left / right | `←` / `→` |
-| Open card | `⏎`, double-click, open icon |
+| Open card details | `⏎`, double-click, card actions → Details |
 | Edit the title in place (⏎ saves, Esc cancels) | `e`, `F2` |
 | Complete or reopen | `Space`, tick icon |
 | Select card / extend the selection / select all visible | `x`, ⇧-click / `⇧J` `⇧K` / `⌘A` |
 | Set status, assignee, priority, label (toggle), due date on the selection | `s`, `a`, `p`, `l`, `d` (in-place picker; typed values allowed) |
 | Move to the previous / next column | `,` / `.` |
-| New card in this column | `c`, `n`, “+ Add card” |
+| Insert after focus / append to column | `c` or `n` / “+ Add card” |
+| Place selected cards together | `m`, arrows, Enter to drop or Esc to cancel |
 | Add to or remove from the current cycle | `y` |
 | Filter / only mine / clear the filter | `f` `/` / `q` / `x` in the empty filter field |
 | Collapse or expand the focused card's column | `z` |
@@ -272,7 +275,7 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 - **The optimistic overlay covers the board only.** The Inspector, Outline and Table show the vault after the next read (milliseconds later).
 - **Checkbox tasks are tick-only on the board.** Renaming, dates, assignee and other columns are refused with a message; edit the line in the note. With checkbox capture on, new lines appear on the board only when the vault's conventions count checkboxes.
 - **Swimlanes by epic do not change parents** on a drop between lanes.
-- **Cycles** have no capacity, cooldown or burn-up; a cycle file's own frontmatter is not read (a cycle always lasts 14 days).
+- **Cycles** last 14 days. Work → Planning explains calendar capacity. Cooldown and burn-up remain open.
 - **The column configuration** (status columns and grouping) is still per machine, as before; everything else in this section is per vault.
 - **The drop timing** was measured in a headless browser without a GPU; the desktop WebView is usually faster.
 
@@ -287,3 +290,129 @@ Also listed in ⌘K on the Work screen: an empty line shows all of them; `>` plu
 - FLIP animations: Paul Lewis, “FLIP Your Animations” https://aerotwist.com/blog/flip-your-animations/
 - Obsidian Tasks emoji format: https://publish.obsidian.md/tasks/Reference/Task+Formats/Tasks+Emoji+Format; Dataview inline fields: https://blacksmithgu.github.io/obsidian-dataview/annotation/add-metadata/
 - No YouTube videos were used.
+
+# Daily Kanban
+
+## Before
+
+Five points of friction surfaced on the Rich Board. A ninth task created between two planned steps needed a separate reorder. The paste prompt showed four lines of a longer note and required corrections on the resulting cards. Dragging a selection moved the card under the pointer. A blocked card displayed “blocked” in place of its due date, so finding the dependency meant opening details. A checkbox offered the same field pickers as a task note until the write path rejected the change.
+
+## Now
+
+A card leads with its title, followed by the first blocking task and a count of any additional blockers. The due date stays visible. Labels wrap with an overflow count. A checklist occupies a short progress bar and a fraction. The card and its inspector use the same cover image, with a thumbnail in compact density. A title-only task uses one row. Column headers stay above their cards during vertical and horizontal scrolling.
+
+- **Capture in order.** Use the plus in the gap above a card, or focus the previous card and press `c`. Type and press Enter repeatedly. The composer stays at the gap. **Add card** appends to the column.
+- **Use meeting notes.** Paste multiple lines into the composer. When a list is present, its open items start selected. Headings, prose around the list and completed checkboxes remain available to include. Edit the title, column or assignee in the review, then choose **Create**. A single Undo covers the entire confirmation.
+- **Replan together.** Click the first card and extend with Shift+↓, or toggle individual cards with Shift-click. Use `a` for assignee or `d` for due date. Drag any selected card. The preview shows the count, target column, one-based position and projected WIP. At the scroll edge the stack stays inside the window and the scrollbar gutter targets the adjacent column. For keyboard placement use `m`, ←/→ for column, ↑/↓ for position, Shift+↑/↓ for lane, then Enter. Esc cancels.
+- **Find or edit.** Press `f`, type part of a title, issue number or source note, and press Enter to jump to a match. The card menu also exposes rename, status, date and owner. Existing due dates and initials are clickable. Double-click, Enter or the checklist opens details. Closing the panel returns to the card and board scroll offset.
+- **Follow a checkbox.** Its card identifies the source and body line. Tick or reopen it on the board. Open its source note to change the wording and inline fields. Task files retain their node IDs. Checkbox writes carry the existing `cb:<note-id>:<line>` and expected line text so the backend can resolve a moved line or report an ambiguous one.
+
+```mermaid
+flowchart LR
+    capture["Composer or reviewed rows"] --> queue["Optimistic board and ordered saves"]
+    move["Pointer or keyboard placement"] --> queue
+    queue --> batch["work_board_batch under the vault lock"]
+    batch --> files["Task notes with rank or source checkboxes"]
+    files --> receipt["One journal receipt per gesture"]
+    receipt --> undo["Undo by receipt"]
+    batch -->|write failure| rollback["Restore earlier files and discard rule events"]
+    receipt --> read["Reread work items"]
+    rollback --> read
+```
+
+### Acceptance measurements
+
+The same Rich Board scenario took **28 actions before and 20 after**, with **zero task-detail openings in both runs**. The recorded path included eight meeting tasks, one corrected title, one corrected column and assignee, an omitted optional task, a ninth task between two named neighbours, a three-card reassignment and move, completion, one Undo and reopening the board. A click, shortcut, field edit, paste or drag counted once. The original path counted one selection of the eight contiguous source bullets before pasting. It used the existing bulk status picker. The current path pasted the whole note and used a single drag with horizontal autoscroll. These are scripted interaction counts.
+
+| Headless WebKit, Rich Board | Before | After |
+| --- | ---: | ---: |
+| Pointer release to first animation frame with card in destination, median | 12 ms | 12 ms |
+| Same interval, p95 | 14 ms | 18 ms |
+
+These measurements used 20 alternating single-card drops at 1440 px after two warm-ups, with reduced motion enabled. The probe checked the destination DOM at animation frames. It measures browser response, excluding display scan-out and disk completion.
+
+WebKit and Chromium completed the continuous workflow. The separate keyboard run changed a due date, moved three cards to an exact position, failed the second write, preserved the selection and retried. Three consecutive single-line submissions stayed ahead of the same neighbour. Undo of a two-row paste removed both cards. A real Rust failure after earlier writes restored the original file bytes, removed the extra task and discarded the batch’s rule events. A macOS desktop restart reopened nine newly written tasks in the expected order, including the inserted ninth card.
+
+## Watch out for
+
+- Inbox-checkbox capture follows the line order in the source note. Exact board ranks belong to task files. Moving between epic lanes requires editing the parent relationship.
+- The preview groups list syntax deterministically. A person decides whether an unmarked sentence is actionable.
+- Screenshots were reviewed with five and one hundred cards, in both themes, at 1024, 1440 and 1920 px. At 1024 px the review-column header remained visible after scrolling across and down. Closing the inspector restored the focused card and both scroll coordinates.
+- First-time discovery of the gap control and the keyboard shortcuts is an assumption. The measurements cover exercised paths on synthetic data. Native Windows and first-time user sessions were outside this run.
+
+## Sources
+
+The design used the repository’s [Trello interaction research](research/trello.md), [design system](../DESIGN.md) and [work automation model](work-automation.md). Measurements came from the Rich Board, synthetic density fixtures and a disposable demo vault. No additional external sources were used.
+
+## Cycle planning
+
+### Before
+
+Board already sorted tasks by fractional rank, saved filters in the vault and offered a reviewed rollover for open work in ended cycles. Outline read parent relations. Gantt showed dependency links and a calendar-day schedule. Calendar knew about working hours and task reservations. Checking whether a cycle was overcommitted required comparing these views by hand.
+
+### Now
+
+Open **Work → Planning**. Pick a 14-day cycle or create one by start date. The queue, Board, Outline and Calendar refer to the same task IDs. A client selection filters visible tasks. The capacity calculation covers the shared calendar and every client's commitments, with other clients' estimates shown as a total. Scoped reports omit calendar file paths and event metadata.
+
+| Decision | Operation |
+| --- | --- |
+| Triage new work | Capture in Inbox or use the existing capture command. Select a task or check several. Set client, epic and minutes, then choose backlog, defer or commit. Review lists the affected files and their diffs. Apply records one undoable action. |
+| Order and commit | Backlog uses Board's manual rank and priority fallback. Select a task to move it to the top or commit it to the selected cycle. Deferred work can re-enter the backlog the same way. |
+| Make room | Click the capacity balance to see the arithmetic and source files. When one independent task can cover the gap, the calculation offers a reviewed move into the next non-overlapping cycle. Any task can also be moved manually. Its calendar reservation keeps its date. |
+| Trace the impact | Click **Blocked** beside a commitment. Follow the direct prerequisite or a successor to its file and milestone. Review completion on the prerequisite. Other open prerequisites continue to appear after the change. |
+| Work by keyboard | Tab to a row. Use ↑/↓ or K/J to move, X for multiple selection, Enter to select, and → to enter the detail panel. Native selects and buttons support the remaining decisions. The app's Undo shortcut and the toast revert a batch. |
+
+```mermaid
+flowchart LR
+    Inbox -->|review client, epic, minutes| Backlog
+    Inbox --> Deferred
+    Deferred --> Backlog
+    Backlog -->|rank and cycle in Markdown| Commitments
+    Commitments --> Ledger
+    Calendar[Calendar notes and working hours] --> Ledger
+    Commitments --> Graph[Open prerequisite and milestone links]
+    Ledger --> Read[Planning and get_cycle_plan]
+    Graph --> Read
+    Read --> Preview[Review affected files]
+    Preview --> Apply[Apply under vault lock]
+    Apply --> Journal[Audit and undo]
+```
+
+The ledger clips timed busy events and legacy blocks to configured working days and hours, then merges their intervals. Duplicate reservations for the same task earn one credit. A minute shared with an ordinary meeting or a different task earns none. Credit is capped at that task's estimate. Free and all-day entries follow Calendar's scheduling convention. The calculation is in local wall-clock minutes.
+
+```text
+free       = working minutes − union of busy minutes
+to place   = estimated commitments − usable task reservation credits
+balance    = free − to place
+```
+
+**Read over MCP.** Use `list_nodes` to locate the dated cycle note, then call `get_cycle_plan` with its vault-relative path and optional client. Each commitment includes its ID and file, known estimate, reservation credit, direct blocker status, milestone paths and unfunded minutes in rank order. The dependency map resolves each hop. `scope_option`, when present, gives a one-task alternative, its balance and arguments for a `write_note` dry run. After approval, a write-enabled agent can apply that edit and undo it with the returned action ID through `undo_agent_change`. The read-only server can answer the planning question independently.
+
+```json
+{"cycle":"cycles/2026-11-30.md","client":"Acme Corp"}
+```
+
+**Reproduce the acceptance case.** Open a disposable copy of the [planning vault](../src-tauri/tests/fixtures/cycle-planning/) and select the cycle beginning 30 November 2026. It contains two clients, two epics, two dated cycle notes, twelve tasks and a delivery milestone.
+
+| Evidence | First cycle |
+| --- | --- |
+| Working hours | Ten weekdays × 8 h 30 min = 85 h |
+| Meetings | 09:00–13:00 and 12:00–14:00 on Monday occupy 5 h |
+| Reserved work | Tuesday's 09:00–11:00 block belongs to `activate`. Total busy time is 7 h. Free time is 78 h. |
+| Commitments | Six estimates total 84 h. Subtract 2 h reserved for `activate` to get 82 h still to place. `exceptions` has an unknown estimate. |
+| Forecast | 78 − 82 = **−4 h**. In rank order the four hours for `guide` fall beyond capacity. |
+| Dependency evidence | `approval` blocks `activate` and `verify`. Both lead to the milestone `launch`. |
+| One scope change | Move **Polish the field guide** into the 14 December cycle. The first cycle has 80 h estimated, 78 h outstanding and 78 h free. The known estimates fit exactly. The missing estimate and approval keep delivery open. The second cycle has 7 h estimated and no calendar entries. |
+
+The native acceptance test reopens the vault, checks Board membership, backlog fields, linked calendar block and MCP results, then restores the original task bytes with Undo. It also covers stale reviews, overlapping reservations, scoped redaction, bulk triage and resolving the shared approval. Run `cargo test --manifest-path src-tauri/Cargo.toml --test cycle_planning`. For a browser preview, use the existing fixture generator on a disposable copy and open `preview.html?screen=work&view=planning&fixtures=/planning.json&now=2026-11-30T08:00` on port 1525 with the generated JSON served at that URL.
+
+### Watch out for
+
+- This is a whole-cycle budget for one shared work calendar. The rank forecast allocates free time to known estimates in order. A missing estimate keeps the answer open. Earned progress, elapsed time, holidays recorded as all-day events, individual staff calendars and Calendar's optional scheduling buffer are outside this calculation.
+- The dependency graph represents open links already recorded in task files. A status-only blocker has no inferred cause. Milestone paths establish exposure. A slip date requires additional scheduling assumptions. A scoped-out prerequisite appears anonymously.
+- With no calendar entries, working hours provide a provisional upper bound. A capture without a dated cycle enters Inbox. Existing unassigned tasks with backlog status still appear in Backlog. Milestones use zero duration. Container epics, initiatives and inline note checkboxes keep their existing Outline and Board behavior.
+- Saved Board views retain their own filters and display settings. Planning shares ranks, relations and cycle membership. Its Inbox, Backlog, Cycle and Deferred queues have fixed meanings. Board rollover remains available for ended cycles.
+
+### Sources
+
+[Work automation](work-automation.md), [Calendar](calendar.md), [Jira research](research/jira.md), [synthetic acceptance](../src-tauri/tests/cycle_planning.rs). No additional external sources.

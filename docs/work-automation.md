@@ -1,6 +1,6 @@
 # Work: Trello and Jira parity (board, story points, milestones, recurrence, automations, GitHub)
 
-This document covers parity rows E3.2, E3.3 and E3.4: a task board with configurable columns and Trello-style cards, story points, Gantt milestones, recurring tasks, no-code automation rules, and the GitHub additions (pull-request status, issue comments, creating issues from local tasks). The base Work views (Outline, Board, Gantt, Table, Matrix), the critical path, quick capture and the GitHub issue sync are described in [work.md](work.md).
+This document covers parity rows E3.2, E3.3 and E3.4: a task board with configurable columns and Trello-style cards, story points, Gantt milestones, recurring tasks, no-code automation rules, and the GitHub additions (pull-request status, issue comments, creating issues from local tasks). The base Work views (Outline, Board, Gantt, Table, Matrix), the critical path, quick capture and the GitHub issue sync are described in [work.md](work.md). The [daily board](work.md#daily-kanban) supports reviewed batches. [Work → Planning](work.md#cycle-planning) shows calendar capacity and traces the impact of blocked tasks.
 
 ## Before
 

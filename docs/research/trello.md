@@ -270,12 +270,12 @@ sequenceDiagram
     C->>C: lift: rotate(4deg), shadow 0 8px 16px, opacity 1, cursor grabbing
     C->>L: source slot collapses (smooth 200 ms)
     U->>L: hover over target list
-    L->>L: placeholder slot (card height, grey) opens at nearest gap; neighbours slide
+    L->>L: placeholder slot (card height, grey) opens at nearest gap, neighbours slide
     U->>B: near edge (≤ 60 px)
     B->>B: auto-scroll, speed grows with proximity
     U->>L: drop
     L->>C: card animates into slot (~150 ms ease-out), rotation back to 0
-    L-->>U: change saved optimistically; toast only on failure
+    L-->>U: change saved optimistically, toast only on failure
 ```
 
 1. **Threshold before drag.** A few pixels of movement must happen before the drag starts, so a click still opens the card. HTML5 `draggable` gives you a fixed OS ghost image; Trello renders its own lifted clone (it moved from react-beautiful-dnd to Atlassian's **Pragmatic drag and drop** in 2023–24, and keeps a custom drag preview).

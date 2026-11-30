@@ -57,3 +57,18 @@ pub fn board_templates(state: State<'_, SlateState>) -> CmdResult<Vec<Value>> {
 pub fn save_board_template(state: State<'_, SlateState>, meta: Value, canvas: Canvas) -> CmdResult<String> {
     Ok(state.vault().save_board_template(&meta, &canvas)?.0)
 }
+
+#[tauri::command(async)]
+pub fn workshop_review(state: State<'_, SlateState>, path: String, base: Canvas, next: Canvas) -> CmdResult<crate::core::board::BoardDoc> {
+    let vault = state.vault();
+    Ok(vault.agent_write("workshop_review", Some("Facilitator"), || vault.review_workshop(&path, &base, &next))?.0)
+}
+
+#[tauri::command(async)]
+pub fn workshop_finish(state: State<'_, SlateState>, path: String, input: crate::core::workshop::Finish, dry_run: bool) -> CmdResult<crate::core::workshop::Results> {
+    let vault = state.vault();
+    if dry_run {
+        return Ok(vault.finish_workshop(&path, &input, true)?.0);
+    }
+    Ok(vault.agent_write("workshop_finish", Some("Facilitator"), || vault.finish_workshop(&path, &input, false))?.0)
+}

@@ -56,7 +56,7 @@ sequenceDiagram
     participant B as Backend
     E->>B: refresh (Git: pull)
     E->>B: get store.json, verify key check
-    E->>V: scan files (size, mtime; hash when changed)
+    E->>V: scan files (size, mtime, hash when changed)
     E->>S: compare with last synced state
     Note over E: each change → new version<br/>(version vector + 1 for this device),<br/>deletes → tombstones, renames detected
     E->>B: list devices/, get sealed manifests
@@ -302,7 +302,7 @@ sequenceDiagram
     end
     E->>V: removed files → copy into the vault trash, re-index changed files
     E->>L: release
-    E->>R: push HEAD:branch (rejected → fetch, merge, retry; never --force)
+    E->>R: push HEAD:branch (rejected → fetch, merge, retry, never --force)
 ```
 
 **Conflicts.** Git does the merge; every path git cannot merge is resolved from the index stages (1 base, 2 ours, 3 theirs) with the same three-way merge the encrypted engine uses (`core/sync/merge.rs`: Markdown per frontmatter key and line, boards and annotation layers per element and field, other text per line). Boards that git merged line by line but that no longer parse as JSON are merged structurally too.

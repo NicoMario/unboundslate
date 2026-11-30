@@ -38,6 +38,8 @@ export interface VotingSession {
   scope: string[];
   anonymous: boolean;
   onlyStickies: boolean;
+  /** Guided cause vote on these frame ids. */
+  causes?: string[];
   startedAt: string;
   endedAt?: string;
   by?: string;
@@ -161,6 +163,8 @@ export interface SessionOptions {
   scope: string[];
   anonymous: boolean;
   onlyStickies: boolean;
+  /** Guided cause vote on these frame ids. */
+  causes?: string[];
 }
 
 export function startSession(doc: CanvasDoc, o: SessionOptions, by: string, now = new Date()): { doc: CanvasDoc; id: string } {
@@ -175,6 +179,7 @@ export function startSession(doc: CanvasDoc, o: SessionOptions, by: string, now 
     scope: o.scope,
     anonymous: o.anonymous,
     onlyStickies: o.onlyStickies,
+    ...(o.causes ? { causes: o.causes } : {}),
     startedAt: localIso(now),
     by,
     votes: {},
@@ -186,6 +191,7 @@ const VOTABLE = new Set(["sticky", "text", "shape", "icon", "file", "node_card",
 
 /** Whether `n` can receive votes in session `s`. */
 export function eligible(doc: CanvasDoc, s: VotingSession, n: CanvasNode): boolean {
+  if (s.causes) return n.type === "group" && s.causes.includes(n.id);
   if (s.onlyStickies ? n.type !== "sticky" : !VOTABLE.has(n.type)) return false;
   if (!s.scope.length) return true;
   const cx = n.x + n.width / 2;

@@ -49,6 +49,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     // --- history ---
     "restore_version", "add_comment", "resolve_comment",
     // --- content ---
+    // --- guided workshop --- opt-in proposal inbox
+    "propose_workshop",
     "cluster_board",
     "board_to_notes",
 ];
@@ -208,6 +210,14 @@ pub fn definitions() -> Value {
                 "dry_run": {"type": "boolean", "default": false}
             }, "required": ["text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        // --- work planning --- same cycle ledger and dependency evidence as the desktop
+        {
+            "name": "get_cycle_plan",
+            "title": "Explain cycle commitments",
+            "description": "Open commitments, direct dependency graph and affected milestones by stable task IDs and paths. Includes working hours, union of busy time, credited task reservations, missing estimates and the cycle balance in minutes. With client, calendar files and other clients’ task details are private. To propose moving a task, preview write_note with its ref, fields.cycle and dry_run, then apply after review and use undo_agent_change.",
+            "inputSchema": {"type":"object","properties":{"cycle":{"type":"string","description":"Vault-relative cycle note path, e.g. cycles/2026-11-30.md"},"client":{"type":"string"}},"required":["cycle"]},
+            "annotations":{"readOnlyHint":true,"openWorldHint":false}
         },
         {
             "name": "get_work_plan",
@@ -818,6 +828,8 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
             })?;
             logged(json!({ "created": true, "capture": cap, "task": task }), action)
         }
+        // --- work planning --- shared Rust report
+        "get_cycle_plan" => Ok(vault.cycle_plan(&args(arguments)?)?),
         "get_work_plan" => {
             let a: WorkPlanArgs = args(arguments)?;
             let mut items = vault.work_items(a.client.as_deref(), None)?;

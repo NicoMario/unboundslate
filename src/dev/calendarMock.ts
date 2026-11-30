@@ -42,6 +42,20 @@ const events: Any[] = [
   event("event-globex-standup", "Globex pilot check-in", "2026-11-24T15:00", "2026-11-24T15:30", { client: "Globex Retail", meet_url: "https://meet.google.com/glo-bexp-ilt", attendees: ["sam.patel@globex.example", ME], color: "2" }),
   event("event-team-offsite", "Team offsite", "2026-11-27", "2026-11-27", { free: true }),
 ];
+/** Calendar notes from an explicitly supplied preview vault. */
+export function loadCalendarFixture(fx: Any) {
+  events.length = 0;
+  for (const node of fx.nodes as Any[]) {
+    const fm = fx.docs[node.id]?.context.frontmatter;
+    if (node.node_type !== "event" || !fm?.start) continue;
+    const task = fx.nodes.find((n: Any) => [n.id,n.path,n.title].includes(fm.task)) ?? null;
+    events.push(event(node.id,node.title,fm.start,fm.end ?? fm.start,{
+      path:node.path, client:node.client ?? task?.client ?? null, task,
+      kind:task ? "block" : "event", all_day:!!fm.all_day || fm.start.length === 10, free:!!fm.free,
+      gcal_event_id:null, account:null, calendar:null,
+    }));
+  }
+}
 const actions = new Map<string, string[]>();
 let seq = 0;
 

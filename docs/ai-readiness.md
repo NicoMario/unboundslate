@@ -318,3 +318,31 @@ The same 29 tasks were also run locally on copies of two real-world vaults with 
 
 - Data safety: the November 2026 audit reports (local, not committed) and [audit-2026-11.md](audit-2026-11.md); Rust `std::fs::File::lock` / `try_lock` (advisory `flock` on Unix, stable since Rust 1.89): https://doc.rust-lang.org/std/fs/struct.File.html; the macOS manual pages `flock(2)`, `fsync(2)` and `rename(2)` (`man 2 flock`). The secret patterns use the publicly known token prefixes (GitHub `ghp_`/`github_pat_`, Google `GOCSPX-` and `AIza`, AWS `AKIA`, Stripe `sk_live_`, Slack `xox…`, OpenAI `sk-`, Anthropic `sk-ant-`); no external list or study was used.
 - No YouTube videos were used.
+
+## Optional proposals for the guided approval workshop
+
+### Before
+
+The facilitator could run board clustering and synthesis directly. An agent had no separate place to submit a suggestion for partial acceptance during a workshop.
+
+### Now
+
+Call `propose_workshop` with a guided board’s `canvas` path, `kind` of `group` or `action`, and `rows` containing a `label` and `members` (original public sticky IDs). Set `dry_run` to preview the same validated operation. The real call records the agent identity and the original text, position and size. The moderator sees these suggestions in the workshop. Existing direct board tools keep their original contracts.
+
+```mermaid
+flowchart LR
+    Agent --> Preview[Dry run]
+    Preview --> Inbox[Submit under vault lock and record in audit]
+    Inbox --> Review[Facilitator reviews rows and source stickies]
+    Review --> Accept[Apply selected changes]
+    Review --> Discard[Discard suggestion]
+    Accept --> Undo[Undo via agent log]
+```
+
+### Watch out for
+
+Changed, hidden, locked or missing members cannot be accepted as originally proposed. The desktop review checks its base board again under the lock. An action suggestion supplies wording for a cause. The facilitator still selects the decision, task and assignee at closeout. Read-only mode, token scope and unknown-argument checks also apply to this tool.
+
+### Sources
+
+[Workshop implementation and integration tests](../src-tauri/src/core/workshop.rs) and [guided workshop acceptance](canvas.md#guided-approval-workshop). No external sources were used for this addition.

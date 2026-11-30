@@ -46,7 +46,7 @@ export function enrichBoard(fx: Any) {
     item(fx, "rich-4", "Write onboarding guide for store managers", { client: "Globex Retail", status: "backlog", who: "dana", due: "2026-12-09", tags: ["docs"], pt: 2, score: 40 }),
     item(fx, "rich-5", "Export inventory snapshots nightly", { client: "Globex Retail", status: "todo", due: "2026-12-04", tags: ["data"], pt: 3, score: 55 }),
     item(fx, "rich-6", "Map Nordlicht fleet data to the new schema", { client: "Nordlicht Energie", status: "in_progress", who: "alex.morgan", due: "2026-11-26", tags: ["data", "api"], pt: 8, check: [1, 4], score: 77 }),
-    item(fx, "rich-7", "Clarify NAS access with the IT team", { client: "Nordlicht Energie", status: "todo", due: "2026-11-28", cb: 12, score: 70 }),
+    item(fx, "cb:n-kickoff:3", "Clarify NAS access with the IT team", { client: "Nordlicht Energie", status: "todo", due: "2026-11-28", cb: 3, score: 70 }),
     item(fx, "rich-8", "Kickoff notes sent", { client: "Nordlicht Energie", status: "done", due: "2026-11-20", score: 0 }),
     item(fx, "rich-9", "Dashboard for turbine uptime", { client: "Nordlicht Energie", status: "backlog", who: "alex", tags: ["ui"], pt: 5, score: 35 }),
     item(fx, "rich-10", "Rotate API keys for the staging cluster", { client: "Acme Corp", status: "in_progress", who: "alex", due: "2026-11-23", tags: ["security"], pt: 1, score: 90, pr: 160, prState: "merged" }),
@@ -54,6 +54,11 @@ export function enrichBoard(fx: Any) {
     item(fx, "rich-12", "Price list for the support retainer", { client: "Globex Retail", status: "review", who: "alex", due: "2026-12-01", tags: ["sales"], score: 60 }),
   ];
   fx.work.push(...add);
+  const checkbox = add.find((w) => w.checkbox)!.checkbox;
+  const source = { ...fx.nodes[0], id: checkbox.note_id, title: checkbox.note_title, path: checkbox.note_path, node_type: "meeting", client: "Nordlicht Energie" };
+  const body = `# ${source.title}\n\n- [ ] ${checkbox.text}\n`;
+  fx.nodes.push(source);
+  fx.docs[source.id] = { raw: body, context: { node: source, body, frontmatter: {}, outgoing: [], backlinks: [], open_blockers: [], related: [], transclusions: [], unlinked_mentions: [] } };
   // Two cycles; two open cards still sit in the ended one (rollover).
   const node0 = (fx.nodes as Any[]).find((n) => n.kind === "markdown");
   for (const key of ["2026-11-09", "2026-11-23"]) fx.nodes.push({ ...node0, id: `cycle-${key}`, path: `cycles/${key}.md`, title: key, node_type: "note", client: null });
@@ -65,8 +70,77 @@ export function enrichBoard(fx: Any) {
   for (const id of ["rich-5", "rich-12"]) cycle(id, "2026-11-09");
 }
 
+const receipts = new Map<string, () => void>();
+
 export function boardMock(cmd: string, a: Any, fx: Any): unknown {
   switch (cmd) {
+    case "undo_agent_action": {
+      const undo = receipts.get(a.id);
+      if (!undo) return undefined;
+      undo();
+      receipts.delete(a.id);
+      return { id: a.id, undone_at: new Date().toISOString() };
+    }
+    case "work_board_batch": {
+      const before = new Map<string, Any | undefined>();
+      const documents = new Map<string, Any | undefined>();
+      const undo = () => {
+        fx.work = fx.work.filter((w: Any) => !before.has(w.task.id)).concat([...before.values()].filter(Boolean));
+        for (const [id, doc] of documents) {
+          if (doc) fx.docs[id] = doc;
+          else { delete fx.docs[id]; fx.nodes = fx.nodes.filter((n: Any) => n.id !== id); }
+        }
+      };
+      const tasks = [];
+      try {
+        for (const edit of a.edits) {
+          if (edit.kind === "append") {
+            let n = fx.nodes.find((n: Any) => n.path === edit.inbox);
+            if (!n) {
+              n = { ...fx.nodes[0], id: crypto.randomUUID(), path: edit.inbox, title: edit.inbox, node_type: "note" };
+              fx.nodes.push(n);
+            }
+            if (!documents.has(n.id)) documents.set(n.id, structuredClone(fx.docs[n.id]));
+            const doc = fx.docs[n.id] ??= { context: { node: n, body: "", outgoing: [], backlinks: [] } };
+            doc.context.body += `\n- [ ] ${edit.text}`;
+            const line = doc.context.body.split("\n").length;
+            const id = `cb:${n.id}:${line}`;
+            const w = item(fx, id, edit.text, {});
+            w.checkbox = { note_id: n.id, note_path: n.path, note_title: n.title, line, text: edit.text };
+            before.set(id, undefined);
+            fx.work.push(w);
+            continue;
+          }
+          const input = edit.kind === "tick" ? { id: edit.id, status: edit.done ? "done" : "todo" } : edit.input;
+          let w = input.id && fx.work.find((w: Any) => w.task.id === input.id);
+          if (input.id && !w) throw new Error(`Missing task ${input.id}`);
+          if (!w) {
+            w = item(fx, crypto.randomUUID(), input.title, {});
+            fx.work.push(w);
+            before.set(w.task.id, undefined);
+          } else if (!before.has(w.task.id)) before.set(w.task.id, structuredClone(w));
+          if (edit.kind === "tick" && w.checkbox) {
+            const { note_id, line } = w.checkbox;
+            const doc = fx.docs[note_id];
+            if (doc) {
+              if (!documents.has(note_id)) documents.set(note_id, structuredClone(doc));
+              const original = doc.context.body;
+              const lines = original.split("\n");
+              lines[line - 1] = lines[line - 1].replace(/\[[ xX]\]/, edit.done ? "[x]" : "[ ]");
+              doc.context.body = lines.join("\n");
+              doc.raw = doc.raw?.replace(original, () => doc.context.body);
+            }
+          }
+          Object.assign(w.task, input);
+          w.done = ["done", "closed", "cancelled"].includes(w.task.status);
+          boardMock("update_fields", { reference: w.task.id, fields: edit.fields ?? {} }, fx);
+          tasks.push(w.task);
+        }
+      } catch (err) { undo(); throw err; }
+      const action = crypto.randomUUID();
+      receipts.set(action, undo);
+      return { tasks, action };
+    }
     case "work_board_prefs":
       return { ...(params.get("density") ? { density: params.get("density") } : {}), ...(params.get("lanes") ? { lanes: params.get("lanes") } : {}), ...prefs };
     case "save_work_board_prefs":

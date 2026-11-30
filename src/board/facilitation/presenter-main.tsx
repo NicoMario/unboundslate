@@ -3,6 +3,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { initTheme, revealWindow } from "../../lib/theme";
+import { Audience } from "./WorkshopWall";
 import { Presenter } from "./Presenter";
 import "../../styles.css";
 
@@ -10,7 +11,7 @@ initTheme();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Presenter />
+    {new URLSearchParams(location.search).has("wall") ? <Audience /> : <Presenter />}
   </React.StrictMode>,
 );
 revealWindow();

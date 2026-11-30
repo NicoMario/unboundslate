@@ -19,9 +19,9 @@ Every area doc is a changelog with the sections *Before*, *Now*, *Watch out for*
 - [knowledge.md](knowledge.md) — editor with byte fidelity, transclusions, PDF annotation, graph, Obsidian fidelity, version history, inline comments.
 - [conventions.md](conventions.md) — vault conventions, checkbox tasks, navigation and the command line rules.
 - [databases.md](databases.md) — databases on Markdown: properties, views, relations, formulas.
-- [canvas.md](canvas.md) — the whiteboard: tools, what agents read, facilitation v4, templates and AI actions, rendering engine v4.
-- [canvas-stage.md](canvas-stage.md) — the board stage v4: paper stickies, dock, full-screen stage.
-- [work.md](work.md) — work model, five views, quick capture, GitHub Issues, Board v4.
+- [canvas.md](canvas.md) — the whiteboard: tools, agent-readable topology, direct process drawing, guided approval workshops and rendering benchmarks.
+- [canvas-stage.md](canvas-stage.md) — the board stage v4: paper formats, searchable object library, assemblies, example walls and full-screen stage.
+- [work.md](work.md) — daily Kanban, meeting-note capture, cycle planning with calendar capacity, milestone dependencies and GitHub Issues.
 - [work-automation.md](work-automation.md) — Trello and Jira parity: board details, story points, milestones, recurrence, rules.
 - [calendar.md](calendar.md) — Google Calendar two-way sync, time blocking, smart schedule, meeting notes.
 - [ai-readiness.md](ai-readiness.md) — agent writes with dry run, audit and undo, data safety, semantic search, OCR, agent tooling.

@@ -85,7 +85,8 @@ flowchart LR
 | E2.2 | Author shown on stickies | ✅ | Filled from the display name |
 | E2.2 | Emoji reactions, tagging | ✅ | Monochrome reactions (+1, ✓, ?, !) and sticky tags, read by agents |
 | E2.2 | Automatic clustering by colour, tag or frame | ✅ | Cluster by topic on the device (local model or TF-IDF + k-means) with preview, labelled frames, one undo; MCP `cluster_board` ([canvas.md](canvas.md#templates-layout-and-ai-actions-v4)). Colour and frame clusters in the topology |
-| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 17 shapes with process roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
+| E2.2 | Magnetic anchors, labelled arrows, architecture shapes, Tab / Enter mindmap | ✅ | 21 shapes with process and system roles, curved / straight / elbow connectors, click-to-add-next-step, free arrows, stroke width and dash ([canvas.md](canvas.md)) |
+| E2.2 | Direct process drawing and revision | ✅ | Named successors and decisions, drop-to-insert, reattach either end, group move, cancellation and single-intent undo. Desktop save and restart preserve the six-edge loop in MCP JSON and Mermaid. Routing considers the two endpoints. [Canvas acceptance](canvas.md#drawing-and-revising-a-process) |
 | E2.2 | Templates, tables, icons, images, smart guides, clipboard (Mural features) | ✅ | 25 templates in 7 categories with facilitation scripts, own templates in the vault, tables, 194 icons, images via paste / drop / picker with OCR |
 | E2.2 | Frames as slides, outline | ✅ | Outline with custom order, facilitator notes and hidden steps; animated camera ([canvas.md](canvas.md#facilitation-v4)) |
 | E2.2 | Follow-me mode | ✗ | Needs real-time collaboration; the `summon` / `follow` messages exist (`facilitation/session.ts`) for that layer |
@@ -109,12 +110,14 @@ flowchart LR
 | E3.2 | Board v4: fixed 300 px columns, card tiles, density, collapsible columns, colour marks, WIP tint | ✅ | [work.md § Board v4](work.md#board-v4); settings per vault in `.unboundslate/work-board.json` |
 | E3.2 | Board drag and drop with physics, manual order (`rank:`), one line per drop | ✅ | Pointer events, slot + FLIP, edge auto-scroll, Esc cancels; Rust test holds a drop to one frontmatter line |
 | E3.2 | Optimistic board writes (UI first, write behind, rollback) | ✅ | Board only; Outline, Table and Inspector still refresh after a write |
-| E3.2 | "+ Add card" per column with capture tokens, multi-line paste | ✅ | `c`/`n`; `@person`, `#tag`, `^date` on top of the ⌥Space grammar |
+| E3.2 | Capture at a position and review meeting lines | ✅ | Editable titles, destinations and owners, line selection, one Undo for the paste. Repeated inserts use vault ranks. [Daily Kanban](work.md#daily-kanban) |
+| E3.2 | Move selected cards to an exact slot | ✅ | Pointer and keyboard share ranks and WIP preview. Three-card move, side scroll, failed save and retry exercised. [Daily Kanban](work.md#daily-kanban) |
 | E3.2 | Keyboard-first board: focus, multi-select, bulk pickers, ⌘K actions with shortcuts | ✅ | One Undo step per bulk action |
 | E3.2 | Board filter bar and saved views in the vault | ✅ | `.unboundslate/views/*.json`; no AND/OR builder |
 | E3.2 | Swimlanes by client, assignee, epic, priority (collapsible) | ✅ | Dropping into another epic lane does not change the parent |
 | E3.2 | Checkbox tasks from notes on the board | ◐ | Tick/untick (one byte) and "+ Add card" into an inbox note; moving them to non-done columns is refused |
-| E3.2 | Cycles | ◐ | Two-week cycles as files in `cycles/`, filter, rollover as one reviewed change; no burn-up, capacity or cooldown |
+| E3.2 | Inbox → ranked backlog → cycle scope and blocker review | ✅ | Reviewed multi-file edits with one undo, ranked capacity forecast, milestone chains and read-only `get_cycle_plan`. Synthetic acceptance includes reopening the vault. [Work planning](work.md#cycle-planning) |
+| E3.2 | Cycles | ◐ | Two-week cycle files, reviewed rollover, working-hours capacity and task reservation credits. Burn-up and cooldown remain open. |
 | E3.2 | Gantt: drag duration, dependency arrows, critical path | ✅ | |
 | E3.2 | Gantt milestones | ✅ | Diamonds, part of the critical path |
 | E3.2 | Table: free column types, formulas, rollups, saved views | ◐ | Databases have typed columns, formulas, rollups, calendar and timeline views and two-way relations; the task table itself still has fixed columns |
@@ -143,7 +146,7 @@ flowchart LR
 | Area | Status | Notes |
 | --- | --- | --- |
 | Cold start < 800 ms, note switch < 30 ms, RAM < 250 MB | ◐ | Not measured |
-| 60 FPS with 3 000+ canvas elements | ✅ | Rendering engine v4: 10,000 items pan, pinch zoom and 200-item drag at 60 fps (p95 17–18 ms) in the real app window (WKWebView, DPR 2) and Playwright WebKit; 25,000 items p95 17–18 ms; first frame of 10k 83 ms (docs/performance.md § Board rendering) |
+| 60 FPS with 3 000+ canvas elements | ◐ | Material-wall measurements in the native 2× window: 10k first paint 83 ms, 200-item drag 60 fps, pan p95 18–19 ms, zoom p95 20 ms. The strict 16.7 ms interval remains open ([canvas-stage.md](canvas-stage.md#visual-acceptance-and-renderer-budgets)). |
 | Canvas motion: eased zoom, drag inertia, native pinch, zoom 2 %–800 % | ✅ | `flyTo` ease-out 200 ms for buttons, keys, fit, selection, frames; hand / Space fling with friction; ctrl-wheel and WebKit gesture events (engine/camera.ts, input.ts) |
 | Canvas accessibility of canvas-drawn items (screen reader list, Tab between items) | ✗ | Items drawn on the scene canvas are invisible to VoiceOver; planned as an off-screen list of visible items |
 | 25 000+ file vaults | ◐ | Not measured |
@@ -183,8 +186,9 @@ The teardowns in [research/](research/) compared each area with the tool people 
 
 | Gap | Status | Notes |
 | --- | --- | --- |
-| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 ([canvas-stage.md](canvas-stage.md)); shapes, connectors and frames not yet restyled |
-| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ✅ | Rendering engine v4: p95 18 ms at 10k and 25k items in the real WebKit window ([performance.md](performance.md#board-rendering)); not yet measured in WebView2 on Windows |
+| Calm full-screen stage, paper stickies, quiet tool dock | ◐ | Stage v4 ([canvas-stage.md](canvas-stage.md)); material-library shapes and paper implemented; connector routing and facilitation tracked separately |
+| Workshop object library and example walls | ✅ | Three paper formats, 21 shapes, six editable assemblies, three complete walls, bilingual search, device-local recents and matched text layout in export ([canvas-stage.md](canvas-stage.md#object-library-and-workshop-walls)) |
+| 10,000+ items at 60 fps, animated zoom, inertia, pinch | ◐ | Native 25k pan/zoom p95 18–19 ms and 59.9 fps dragging 200 items. The 10k p95 target and native Windows measurements remain open ([canvas-stage.md](canvas-stage.md#visual-acceptance-and-renderer-budgets)). |
 | Presentation outline with custom order, notes, hidden steps | ✅ | C1-facilitation: `outline` extension, drag to reorder, notes, hide until revealed, eased camera (≤ 540 ms), `03 / 08` progress; agents read `## Outline` |
 | Timer pause, +1/+5 min, end chime, focus sound | ✅ | C1-facilitation: WebAudio chime and focus sound (off by default), no audio files |
 | Voting sessions (topic, votes per person, anonymous, scope, results, export) | ◐ | C1-facilitation: all settings, live counter, results panel, Select top N, Markdown to board/clipboard, `## Voting sessions` for agents. Missing: CSV, voting from participants' own devices |
@@ -192,9 +196,10 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Summon / Follow / presenter view on a second screen | ◐ | C1-facilitation: presenter view window (notes, outline, timer, remote control), tested in the preview with two windows, not yet run in the desktop build; Summon / Follow defined as messages, need the multi-user layer |
 | Private mode reveal with or without authors | ✅ | C1-facilitation; without authors removes the names from the file |
 | Templates with facilitation guidance (duration, group size, steps), save own templates | ✅ | 25 templates, picker with categories, thumbnails from data, purpose/duration/group/steps; script stored on the board (`workshops`); save board or selection to `templates/boards/`. No how-to videos |
+| Guided offline approval workshop | ✅ | Editable four-step script, separate public wall, local and MCP proposal review, two source-linked outcomes and repeatable closeout. Two native macOS windows on one display, Work status verified on the board. [Canvas acceptance](canvas.md#guided-approval-workshop) |
 | Tidy up / grid / mind-map auto-layout | ✅ | Tidy (⌥G), arrange in frames (⌥F), mind-map tree (⌥M), stack (⌥S), spread (⌥D); one undo step each |
 | In-app clustering, summary, board to spec/backlog | ✅ | Arrange ▾ → Cluster by topic (preview, apply, ⌘Z), Summary / Spec / Backlog / Checklist / Markdown notes (dry run, write, one Undo removes notes and sticky links); same over MCP. Summary is extractive (no LLM in the app); `summarize_board` prompt for an external agent |
-| Ghost layer: agent proposals shown in place to accept/reject | ◐ | Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
+| Ghost layer: agent proposals shown in place to accept/reject | ◐ | The guided approval workshop supports partial review of agent suggestions via `propose_workshop` ([canvas.md](canvas.md#guided-approval-workshop)). Clustering previews as outlines in place; agent `edit_canvas` changes appear live (≤ 1 s, merged with local edits) with a fading outline, but are applied, not proposed |
 | Mermaid paste becomes editable shapes | ✗ | Mermaid export only |
 | GIFs, link previews, PDF/PowerPoint import, embeds | ✗ | |
 | Visitor links, cursors, real-time co-editing | ✗ | Foundation planned (CRDT-ready model) |
@@ -210,8 +215,8 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | Keyboard grammar (j/k, x multi-select, s/a/p/l/d pickers, G-then-X) | ◐ | All but G-then-X navigation |
 | Filter bar on the board, saved views as vault files | ✅ | `f` or `/`; views in `.unboundslate/views/`; column setup still per machine |
 | Checkbox lines from notes as first-class tasks | ◐ | Shown and ticked on the board (one line changed); other edits of checkbox tasks refused |
-| Triage inbox and AI triage suggestions | ✗ | |
-| Cycles / sprints with rollover and capacity | ◐ | Cycles as files, current-cycle filter, rollover as dry run; no capacity, cooldown or burn-up |
+| Triage inbox and AI triage suggestions | ◐ | Work → Planning supports manual triage with reviewed bulk edits. AI triage suggestions remain open. [Cycle planning](work.md#cycle-planning) |
+| Cycles / sprints with rollover and capacity | ◐ | Cycle files, current-cycle filter, reviewed rollover and calendar-based capacity. Cooldown and burn-up remain open. |
 | Query language over frontmatter (JQL-like) | ✗ | |
 | Time-in-status history, insights, project health updates | ✗ | |
 

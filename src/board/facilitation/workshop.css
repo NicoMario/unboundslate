@@ -1,0 +1,343 @@
+.ws {
+  color: var(--color-bone);
+  background: var(--color-void);
+  font-size: 14px;
+  line-height: 1.45;
+  user-select: text;
+}
+.ws-desk {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+}
+.ws-audience {
+  min-height: 100vh;
+}
+.ws > header,
+.ws > header div,
+.ws-clock,
+.ws-material,
+.ws-review footer {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.ws > header {
+  justify-content: space-between;
+  min-height: 50px;
+  padding: 8px 26px;
+  border-bottom: 1px solid var(--color-line);
+}
+.ws header button,
+.ws-muted,
+.ws small,
+.ws label,
+.ws-kicker {
+  color: var(--color-steel);
+}
+.ws button {
+  cursor: pointer;
+  text-align: left;
+}
+.ws button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ws button:hover:enabled {
+  color: var(--color-signal);
+}
+.ws button.ws-primary {
+  background: var(--color-bone);
+  color: var(--color-void);
+  padding: 10px 16px;
+  font-weight: 500;
+  border-radius: 2px;
+}
+.ws :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-rule);
+  background: var(--color-carbon);
+  color: var(--color-bone);
+  font: inherit;
+}
+.ws textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+.ws :focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 1px;
+}
+.ws h1,
+.ws h2,
+.ws h3,
+.ws p {
+  margin: 0;
+}
+.ws h1 {
+  max-width: 27ch;
+  font-size: clamp(28px, 3.4vw, 52px);
+  font-weight: 300;
+  letter-spacing: -0.044em;
+  line-height: 1.09;
+  margin: 8px 0 28px;
+}
+.ws h2 {
+  font-size: 24px;
+  line-height: 1.18;
+  font-weight: 400;
+  letter-spacing: -0.035em;
+}
+.ws h3 {
+  font-size: 17px;
+  font-weight: 450;
+}
+.ws-kicker,
+.ws-num,
+.ws time,
+.ws small {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ws-kicker,
+.ws small {
+  font-size: 12px;
+}
+.ws-prep {
+  width: min(840px, 100%);
+  margin: 0 auto;
+  padding: clamp(20px, 4vh, 54px) 32px;
+  overflow: auto;
+}
+.ws-prep h1 {
+  max-width: 22ch;
+}
+.ws-material {
+  justify-content: space-between;
+  gap: 15px;
+  flex-wrap: wrap;
+  color: var(--color-steel);
+}
+.ws-material strong {
+  font-weight: 500;
+  color: var(--color-bone);
+}
+.ws-prep ol {
+  list-style: none;
+  margin: 20px 0;
+  padding: 0;
+  border-top: 1px solid var(--color-rule);
+}
+.ws-prep li {
+  border-bottom: 1px solid var(--color-line);
+}
+.ws-prep li > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 0;
+}
+.ws-stepname {
+  flex: 1;
+  font-size: 17px;
+}
+.ws-edit {
+  padding: 0 0 14px 36px;
+}
+.ws-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(275px, 25vw, 360px);
+  min-height: 0;
+  flex: 1;
+}
+.ws-surface {
+  overflow: auto;
+  padding: clamp(20px, 2.8vw, 46px);
+}
+.ws-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.ws-group {
+  min-width: 0;
+  border-top: 2px solid var(--color-wire);
+  padding-top: 8px;
+}
+.ws-group h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ws-group small {
+  overflow-wrap: anywhere;
+}
+.ws-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
+}
+.ws-card {
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--color-wire);
+  padding: 12px 14px;
+  min-height: 70px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.ws-card button,
+.ws-card small {
+  align-self: flex-start;
+  color: var(--color-steel);
+  font-size: 12px;
+}
+.ws-card input[type="checkbox"] {
+  margin-right: 6px;
+  accent-color: var(--color-signal);
+}
+.ws-card label {
+  color: var(--color-bone);
+}
+.ws-body aside {
+  padding: 20px;
+  overflow: auto;
+  border-left: 1px solid var(--color-line);
+  background: var(--color-carbon);
+}
+.ws-rail-head h2 {
+  margin: 7px 0;
+}
+.ws-clock {
+  justify-content: space-between;
+  margin: 8px 0 14px;
+}
+.ws time {
+  font-size: 27px;
+  font-weight: 350;
+}
+.ws-notes {
+  display: block;
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
+}
+.ws-notes textarea {
+  min-height: 66px;
+}
+.ws-controls {
+  display: grid;
+  gap: 10px;
+  border-block: 1px solid var(--color-line);
+  margin: 15px 0;
+  padding: 15px 0;
+}
+.ws-controls:empty {
+  display: none;
+}
+.ws-controls :is(h3, p) {
+  margin-bottom: 6px;
+}
+.ws aside nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 15px 0;
+}
+.ws nav button {
+  padding: 5px 0;
+  color: var(--color-steel);
+}
+.ws nav button[aria-current] {
+  color: var(--color-bone);
+}
+.ws nav span {
+  font-family: var(--font-mono);
+  margin-right: 6px;
+}
+.ws-next {
+  border-bottom: 1px solid var(--color-rule);
+  padding-bottom: 3px;
+}
+.ws-review > p {
+  margin: 8px 0 16px;
+}
+.ws-review footer {
+  position: sticky;
+  bottom: 0;
+  padding: 14px 0;
+  background: var(--color-void);
+}
+.ws-empty {
+  color: var(--color-steel);
+  border-top: 1px solid var(--color-line);
+  padding-top: 20px;
+}
+.ws-outcomes {
+  margin: 24px 0;
+}
+.ws-outcomes section {
+  border-top: 1px solid var(--color-line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.ws-outcomes small,
+.ws-outcomes button {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.ws-return {
+  position: absolute;
+  top: 62px;
+  right: 12px;
+  z-index: 22;
+  background: var(--color-carbon);
+  border: 1px solid var(--color-rule);
+  padding: 8px 14px;
+}
+.ws-error {
+  padding: 10px 20px;
+  border-top: 1px solid var(--color-amber);
+  color: var(--color-amber);
+  overflow-wrap: anywhere;
+}
+.ws-error button {
+  margin-left: 12px;
+}
+.ws-audience .ws-surface {
+  max-width: 1720px;
+  margin: auto;
+}
+.ws-audience .ws-card {
+  font-size: clamp(16px, 1.4vw, 22px);
+  min-height: 92px;
+}
+.ws-audience .ws-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.ws-ballot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 0 10px;
+  color: var(--color-soft);
+}
+.ws-ballot button {
+  border: 1px solid var(--color-rule);
+  padding: 4px 10px;
+}
+.ws-desk ~ .contents {
+  visibility: hidden;
+}

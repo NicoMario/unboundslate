@@ -69,9 +69,17 @@ const widthCache = new Map<string, number>();
 export function measureWidth(text: string, size: number, weight = 400): number {
   const c = measureCtx();
   if (!c) return text.length * size * 0.52;
+  // Fitting revisits the same words at a handful of integer sizes, often
+  // across many notes on the same wall. Font loads invalidate this cache.
+  const key = `${weight}|${size}|${text}`;
+  const hit = widthCache.get(key);
+  if (hit !== undefined) return hit;
   const f = font(size, weight);
   if (c.font !== f) c.font = f;
-  return c.measureText(text).width;
+  const width = c.measureText(text).width;
+  if (widthCache.size >= 24000) widthCache.clear();
+  widthCache.set(key, width);
+  return width;
 }
 
 const wrapCache = new Map<string, string[]>();

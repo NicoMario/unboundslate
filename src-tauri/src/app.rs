@@ -1238,6 +1238,9 @@ pub fn run() {
             gitsync::gitsync_now,
             gitsync::gitsync_disconnect,
             // --- content ---
+            // --- guided workshop --- reviewed changes and linked synthesis
+            board_ai::workshop_review,
+            board_ai::workshop_finish,
             board_ai::board_cluster_plan,
             board_ai::board_notes,
             board_ai::board_summary,
@@ -1264,6 +1267,12 @@ pub fn run() {
             history::extension_set_enabled,
             history::extension_apply_edit,
             // --- C2-work ---
+            // --- kanban --- one vault transaction per board gesture
+            work_board::work_board_batch,
+            // --- work planning --- shared decision report and reviewed file edits
+            work_board::cycle_plan,
+            work_board::planning_cycles,
+            work_board::edit_plan,
             work_board::work_board_prefs,
             work_board::save_work_board_prefs,
             work_board::work_views,

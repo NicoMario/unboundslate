@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "capture",
-    "presenter"
+    "presenter",
+    "workshop-wall"
   ],
   "permissions": [
     "core:default",

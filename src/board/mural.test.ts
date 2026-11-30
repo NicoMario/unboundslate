@@ -169,7 +169,9 @@ describe("export", () => {
     );
     const svg = boardToSvg(d, null, { measure })!;
     expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-    expect(svg).toContain("Fast &amp; &lt;safe&gt;");
+    // Fitted paper can wrap this phrase across multiple SVG text elements.
+    const words = [...svg.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map(m => m[1]).join(" ");
+    expect(words).toContain("Fast &amp; &lt;safe&gt;");
     expect(svg).toContain('transform="rotate(15 100 90)"');
     expect(svg).toContain(">then<");
     expect(svg).toContain(">+1 1<");

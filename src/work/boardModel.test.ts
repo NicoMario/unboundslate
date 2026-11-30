@@ -93,6 +93,10 @@ describe("board model", () => {
     expect(matchesBoard(b, { ...f, mine: true }, "Alex Morgan")).toBe(true);
     expect(matchesBoard(a, { ...f, mine: true }, "Alex Morgan")).toBe(false);
     expect(isMe("AM", "Alex Morgan")).toBe(true);
+    expect(matchesBoard(a, { ...f, assignee: "" })).toBe(false);
+    expect(matchesBoard(item("unassigned"), { ...f, assignee: "" })).toBe(true);
+    const fromNote = { ...a, checkbox: { note_id: "n1", note_path: "notes/Weekly.md", note_title: "Weekly review", text: "Deploy cluster", line: 4 } };
+    expect(matchesBoard(fromNote, { ...f, text: "Weekly deploy" })).toBe(true);
   });
 
   test("due chip tones", () => {
@@ -169,4 +173,12 @@ describe("cycles", () => {
     expect(plan.map((c) => [c.item.task.id, c.fields, c.fieldsBefore])).toEqual([["open", { cycle: "2026-11-23" }, { cycle: "2026-11-09" }]]);
     expect(matchesBoard(applyChange(open, plan[0]), { ...EMPTY_BOARD_FILTER, cycle: "2026-11-23" })).toBe(true);
   });
+});
+
+test("a meeting paste keeps context and finished lines available for review", async () => {
+  const { meetingLines } = await import("./boardCapture");
+  expect(meetingLines("# Weekly review\r\nContext\r\n- [ ] Draft brief\r\n- [x] Confirm date\r\n2. Share notes")).toEqual([
+    { title: "# Weekly review", include: false }, { title: "Context", include: false },
+    { title: "Draft brief", include: true }, { title: "Confirm date", include: false }, { title: "Share notes", include: true },
+  ]);
 });

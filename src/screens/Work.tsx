@@ -2,7 +2,7 @@
 // (Outline, Board, Gantt, Table, Matrix) and an inspector. The items come
 // from `work_items` (core/work.rs): hierarchy, dependencies, priority and a
 // critical-path schedule.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSlate } from "../lib/store";
 import { Empty, Tabs, Telemetry, TextAction } from "../components/ui";
 import { Outline } from "../work/Outline";
@@ -16,10 +16,13 @@ const Gantt = lazy(() => import("../work/Gantt").then((m) => ({ default: m.Gantt
 const Matrix = lazy(() => import("../work/Matrix").then((m) => ({ default: m.Matrix })));
 const Automations = lazy(() => import("../work/Automations").then((m) => ({ default: m.Automations })));
 
-type View = "outline" | "board" | "gantt" | "table" | "matrix" | "automations";
+const Planning = lazy(() => import("../work/planning/Planning").then(m => ({ default: m.Planning })));
+
+type View = "planning" | "outline" | "board" | "gantt" | "table" | "matrix" | "automations";
 const VIEWS: { id: View; label: string }[] = [
   { id: "outline", label: "Outline" },
   { id: "board", label: "Board" },
+  { id: "planning", label: "Planning" },
   { id: "gantt", label: "Gantt" },
   { id: "table", label: "Table" },
   { id: "matrix", label: "Matrix" },
@@ -36,17 +39,36 @@ export function Work() {
   const [showDone, setShowDone] = useState(() => localStorage.getItem("us-show-done") === "1");
   // --- lead/work-layout --- Board and Gantt get the full width: no object tree,
   // a compact header, and the task details as a column you open with `i`.
-  const wide = view === "board" || view === "gantt";
+  const planning = view === "planning";
+  const wide = view === "board" || view === "gantt" || planning;
   const [details, setDetails] = useState(() => localStorage.getItem("us-work-details") === "1");
-  const toggleDetails = () =>
-    setDetails((d) => {
-      localStorage.setItem("us-work-details", d ? "0" : "1");
-      return !d;
+  const boardReturn = useRef<{ id: string; left: number; top: number } | null>(null);
+  const setPanel = (open: boolean, id = taskId) => {
+    const board = document.querySelector<HTMLElement>("[data-work-board]");
+    if (open && id && board) {
+      boardReturn.current = { id, left: board.scrollLeft, top: board.scrollTop };
+      selectTask(id);
+    }
+    setDetails(open);
+    localStorage.setItem("us-work-details", open ? "1" : "0");
+    requestAnimationFrame(() => {
+      if (open) document.querySelector<HTMLElement>("aside[aria-label='Selected task']")?.focus({ preventScroll: true });
+      else if (board && boardReturn.current) {
+        const { id, left, top } = boardReturn.current;
+        board.scrollTo(left, top);
+        board.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }
     });
+  };
+  const toggleDetails = () => setPanel(!details);
   useEffect(() => {
-    if (!wide) return;
+    if (!wide || planning) return;
     const onKey = (e: KeyboardEvent) => {
       const s = useSlate.getState();
+      if (e.key === "Escape" && details && (e.target as HTMLElement)?.closest("aside") && !s.commandOpen) {
+        setPanel(false); return;
+      }
+      if (document.querySelector("dialog[open]")) return;
       if (e.key !== "i" || e.metaKey || e.ctrlKey || e.altKey || s.commandOpen || s.switcherOpen || s.screen !== "work") return;
       if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable='true']")) return;
       e.preventDefault();
@@ -54,7 +76,7 @@ export function Work() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [wide]);
+  });
 
   const items = useMemo(() => (project ? work.filter((t) => (t.task.project ?? "") === project) : work), [work, project]);
   const open = items.filter((i) => !i.done);
@@ -79,7 +101,7 @@ export function Work() {
     <div
       className={
         wide
-          ? `grid min-h-0 flex-1 ${details ? "grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-cols-[minmax(0,1fr)_360px]" : "grid-cols-[minmax(0,1fr)]"}`
+          ? `grid min-h-0 flex-1 ${details && !planning ? "grid-cols-[minmax(0,1fr)_320px] min-[1440px]:grid-cols-[minmax(0,1fr)_360px]" : "grid-cols-[minmax(0,1fr)]"}`
           : "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[208px_minmax(0,1fr)_300px] min-[1440px]:grid-cols-[232px_minmax(0,1fr)_360px]"
       }
     >
@@ -94,10 +116,10 @@ export function Work() {
       <main className={`flex min-w-0 flex-col overflow-y-auto px-8 min-[1440px]:px-10 ${wide ? "gap-5 py-6" : "gap-7 py-8"}`}>
         <div className="flex items-end justify-between gap-8">
           <div className="flex min-w-0 flex-col gap-2">
-            <span className="text-steel">{crumbs}</span>
-            <h1 className={`m-0 truncate font-light tracking-[-0.035em] ${wide ? "text-[28px]" : "text-[40px]"}`}>{heading}</h1>
+            <span className="text-steel">{planning ? scope ?? "All clients" : crumbs}</span>
+            <h1 className={`m-0 truncate font-light tracking-[-0.035em] ${wide ? "text-[28px]" : "text-[40px]"}`}>{planning ? "Cycle planning" : heading}</h1>
           </div>
-          <div className="flex shrink-0 gap-9">
+          {!planning && <div className="flex shrink-0 gap-9">
             <Telemetry size="md" value={open.length} label="open" />
             <Telemetry size="md" value={blocked} label="blocked" tone={blocked ? "amber" : undefined} />
             {late ? (
@@ -107,7 +129,7 @@ export function Work() {
             ) : (
               <Telemetry size="md" value={nextDue ?? "–"} unit={nextDue !== undefined ? "d" : undefined} label="to next deadline" />
             )}
-          </div>
+          </div>}
         </div>
 
         <div className="flex items-end gap-8">
@@ -122,12 +144,12 @@ export function Work() {
               options={VIEWS}
             />
           </div>
-          {wide && (
+          {wide && !planning && (
             <button aria-pressed={details} onClick={toggleDetails} title="Task details (i)" className={`pb-2.5 ${details ? "text-bone" : "text-steel hover:text-bone"}`}>
               Details
             </button>
           )}
-          {view !== "matrix" && view !== "automations" && done > 0 && (
+          {!planning && view !== "matrix" && view !== "automations" && done > 0 && (
             <button
               aria-pressed={showDone}
               onClick={() => {
@@ -141,16 +163,16 @@ export function Work() {
           )}
         </div>
 
-        {view === "automations" ? (
+        {planning ? <Suspense fallback={null}><Planning key={scope ?? ""}/></Suspense> : view === "automations" ? (
           <Suspense fallback={null}>
             <Automations />
           </Suspense>
-        ) : !items.length ? (
+        ) : !items.length && view !== "board" ? (
           <WorkEmpty />
         ) : (
           <Suspense fallback={null}>
             {view === "outline" && <Outline items={items} showDone={showDone} />}
-            {view === "board" && <Board items={items} all={work} showDone={showDone} />}
+            {view === "board" && <Board onDetails={(id) => setPanel(true, id)} items={items} all={work} showDone={showDone} />}
             {view === "gantt" && <Gantt items={items} showDone={showDone} />}
             {view === "table" && <Table items={items} showDone={showDone} />}
             {view === "matrix" && <Matrix items={items} />}
@@ -158,7 +180,7 @@ export function Work() {
         )}
       </main>
 
-      {(!wide || details) && <Inspector item={selected} all={work} />}
+      {!planning && (!wide || details) && <Inspector item={selected} all={work} />}
     </div>
   );
 }

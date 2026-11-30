@@ -133,6 +133,8 @@ Mean / p95 frame interval in ms (dropped frames in brackets). Idle p95 (calibrat
 
 Budgets: 10k pan and zoom p95 ≤ 16.7 ms (60 fps) — **met** (p95 equals the idle calibration of the harness, 17–18 ms, in the app and in Playwright); 25k p95 ≤ 25 ms — **met** (17–18 ms); first paint of 10k ≤ 1 s — **met** (83 ms in the app, 155 ms in Playwright); 200-item drag ≥ 50 fps — **met** (60 fps, no dropped frame in the app). The DOM under the board went from 9,000–78,000 elements to 15.
 
+The [material-library rerun](canvas-stage.md#visual-acceptance-and-renderer-budgets) records the newer object renderer on the same mixed workload, including the native 10k zoom p95 of 20 ms and the 25k zoom p95 of 19 ms. The table above is the original engine-v4 measurement.
+
 ### How to run the benchmark
 
 ```bash
@@ -170,3 +172,72 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 - fastembed-rs `InitOptions` (`with_intra_threads`, `with_max_length`), https://docs.rs/fastembed/5.17.4/fastembed/.
 - The performance audit (local, not committed: it quotes real notes) and its prototype fix for `resolve_links`.
 - No studies or videos were used.
+
+
+## Process drawing benchmark
+
+### Before
+
+The rendering-engine measurements above used the original side-dot editor. The direct manipulation changes add transient paths, larger ports and endpoint-aware elbow routing. Bulk drags exercise the existing spatial index and scene patch path.
+
+### Now
+
+Measured in foreground Playwright WebKit 27.2 on macOS 27.2, Apple M4 with 10 CPU cores and 24 GiB RAM. The window was 1440 × 900 at DPR 2, with a 1440 × 724 board. Both runs used the seeded mixed board, the same seven scenarios and no concurrent build or test from this worktree. Before starting each board, three successive 1.4-second CPU samples had to show at least 84% idle. The samples were 94/88/90% at 10k and 87/85/85% at 25k. The drag check also compared the preview positions of all 200 selected items to their committed positions at the midpoint of the gesture.
+
+| Foreground run | 10,000 items, 6,856 edges | 25,000 items, 17,143 edges |
+| --- | ---: | ---: |
+| Idle calibration | 18 ms / 60 fps / 0 | 19 ms / 60 fps / 0 |
+| Pan at fit | 19 ms / 60 fps / 0 | 19 ms / 59.4 fps / 1 |
+| Pan at 10% | 19 ms / 60 fps / 0 | 18 ms / 60 fps / 0 |
+| Pan at 40% | 18 ms / 60 fps / 0 | 19 ms / 60 fps / 0 |
+| Pan at 100% | 18 ms / 60 fps / 0 | 18 ms / 60 fps / 0 |
+| Pinch sweep | 19 ms / 59.5 fps / 2 | 21 ms / 60 fps / 2 |
+| Drag 200 items | 19 ms / 60 fps / 0 | 18 ms / 60 fps / 1 |
+| First painted frame | 157 ms | 553 ms |
+
+Values are p95 frame interval / mean frame rate / number of intervals above 25 ms. The 200-item drag averaged 60 fps on both boards. The 25k sweep stayed within its 25 ms p95 budget. At 10k the 19 ms worst-case p95 was one millisecond above this run's idle calibration and above the nominal 16.7 ms target.
+
+The debug desktop app repeated the scenarios in its foreground WKWebView at the same board size and DPR. The three idle CPU samples before launch were 84/88/85% for 10k and 84/85/90% for 25k.
+
+| Desktop run | 10k | 25k |
+| --- | ---: | ---: |
+| Idle calibration, p95 | 18 ms | 18 ms |
+| Pan at fit, 10%, 40% and 100%, p95 | 18 ms at each zoom | 18 ms at each zoom |
+| Pinch sweep, p95 | 19 ms | 18 ms |
+| Drag 200, p95 / fps / intervals over 25 ms | 18 ms / 60 / 0 | 18 ms / 59.9 / 1 |
+| First paint | 131 ms | 504 ms |
+
+The same desktop harness also ran the base revision (`2527639`) at 10k on this machine. First paint was 133 ms, the drag was 60 fps, and the pinch sweep was 18 ms p95 against 17 ms idle. The new editor's 19 ms sweep was also 1 ms above its idle calibration. These are individual runs, with two intervals over 25 ms in the new sweep and one in the base sweep.
+
+### Watch out for
+
+WebKit's integer frame timestamps include display scheduling and other activity on the host. The initial CPU samples describe the start of each run. The first pinch through a dense area includes cold raster work.
+
+### Sources
+
+The measurements use the [in-page benchmark](../src/board/engine/bench.ts) and its [seeded board generator](../src/board/engine/synth.ts). No external measurements were used.
+
+## Integrated Canvas and Work measurements
+
+### Before
+
+The five feature branches changed board rendering, process editing, workshop facilitation, Kanban and cycle planning. The comparison below uses their common starting commit `2527639`.
+
+### Now
+
+The same Mac ran the original and integrated previews in sequence in headed WebKit. Each run opened the seeded mixed board at 1440 × 900 and DPR 2, brought the page to the foreground and ran `window.__boardBenchAll()`. Pan covers fit, 10%, 40% and 100% zoom. The idle column measures frame intervals without input.
+
+| Revision | Items | First paint | Idle p95 | Pan p95 | Zoom p95 | 200-item drag |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starting commit | 10,000 | 183 ms | 17 ms | 17–18 ms | 17 ms | 60 fps |
+| Starting commit | 25,000 | 522 ms | 17 ms | 17–18 ms | 18 ms | 60 fps |
+| Integrated | 10,000 | 157 ms | 18 ms | 18 ms | 18 ms | 60 fps |
+| Integrated | 25,000 | 533 ms | 18 ms | 17–18 ms | 20 ms | 60 fps |
+
+### Watch out for
+
+An earlier integrated run recorded 114–119 ms p95 for the two widest pans at 10k. At 25k it also recorded 228 ms p95 while idle and 145 ms at fit zoom. The paired run did not reproduce those stalls. Their cause remains unknown. The strict 16.7 ms target at 10k and native Windows measurements remain open.
+
+### Sources
+
+[Board benchmark scenarios](../src/board/engine/bench.ts) and [synthetic board generator](../src/board/engine/synth.ts). No external sources were used.

@@ -36,6 +36,12 @@ const GROUPS: [string, [string, string][]][] = [
   [
     "Flow and view",
     [
+      ["Tab / ⇧Tab", "Add a step right / below a shape"],
+      ["/", "Find shape or connector (⇧⏎ adds to selection)"],
+      ["J / ⇧J", "Connect selected shape / insert it into a connector"],
+      ["J / ⇧J on connector", "Move end / start to a named shape"],
+      ["F6", "Focus selection controls"],
+      ["⏎ on connector", "Edit label"],
       ["Tab / ⏎", "Child / sibling (mindmap)"],
       [kbd("⇧⏎"), "Edit text"],
       ["0", "Fit the board"],

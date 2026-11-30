@@ -6,6 +6,7 @@
 import type { CanvasEdge, CanvasNode, Dash } from "../../lib/api";
 import { colorOf, type EdgeGeometry } from "../model";
 import { rotationOf } from "../mural";
+import { shapeInk, shapeLabel } from "../shapeLabel";
 import { shapeDef } from "../shapes";
 import { INK, INK_SOFT, paperOf, stickyLayout } from "../stage";
 import { baselineIn, font, MONO_STACK, measureWidth, truncate, wrapLines } from "./text";
@@ -272,19 +273,20 @@ export function paintShape(g: CanvasRenderingContext2D, n: CanvasNode, env: Pain
   g.restore();
   const text = n.text ?? "";
   if (text) {
-    const size = st.fontSize ?? 14;
-    const weight = st.bold ? 500 : 400;
-    const lh = size * 1.375;
-    const maxW = n.width * 0.86;
-    const ls = wrapLines(text, size, maxW, weight);
-    const block = ls.length * lh;
-    const actor = n.shape === "actor";
-    const top = actor ? n.y + n.height - block + 28 : n.y + (n.height - block) / 2;
-    g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : P.bone;
-    setFont(g, size, weight);
-    const align = st.align && st.align !== "center" ? st.align : "center";
-    const ax = align === "center" ? n.x + n.width / 2 : align === "right" ? n.x + n.width / 2 + maxW / 2 : n.x + n.width / 2 - maxW / 2;
-    lines(g, ls, ax, top, size, lh, weight, align as CanvasTextAlign);
+    const L = shapeLabel(n);
+    const lh = L.size * 1.25;
+    const top = n.y + L.top + (L.height - L.lines.length * lh) / 2;
+    const align = st.align ?? "center";
+    const left = n.x + L.left;
+    const ax = left + (align === "center" ? L.width / 2 : align === "right" ? L.width : 0);
+    g.save();
+    g.beginPath();
+    g.rect(left, n.y + L.top, L.width, L.height);
+    g.clip();
+    g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : shapeInk(n.shape, fill, P.bone);
+    setFont(g, L.size, L.weight);
+    lines(g, L.lines, ax, top, L.size, lh, L.weight, align);
+    g.restore();
   }
 }
 
@@ -501,7 +503,8 @@ export function paintFace(g: CanvasRenderingContext2D, n: CanvasNode, env: Paint
     g.clip();
     g.fillStyle = st.textColor ? colorOf(st.textColor) ?? st.textColor : P.bone;
     setFont(g, size, st.bold ? 500 : 400);
-    lines(g, wrapLines(plainMarkdown(n.text || "Text"), size, w, 400), x, y, size, size * 1.5, 400);
+    const weight = st.bold ? 500 : 400;
+    lines(g, wrapLines(plainMarkdown(n.text || "Text"), size, w, weight), x, y, size, size * (st.fontSize ? 1.25 : 1.5), weight);
     g.restore();
     return;
   }
@@ -621,16 +624,21 @@ export function paintEdge(g: CanvasRenderingContext2D, e: CanvasEdge, geo: EdgeG
   g.stroke(path);
   g.setLineDash([]);
   const n = pts.length;
-  if ((e.toEnd ?? "arrow") === "arrow" && n >= 4) arrowHead(g, geo.to, pts[n - 2] - pts[n - 4], pts[n - 1] - pts[n - 3], 8 * sw);
-  if (e.fromEnd === "arrow" && n >= 4) arrowHead(g, geo.from, pts[0] - pts[2], pts[1] - pts[3], 8 * sw);
+  const arrowSize = Math.min(16, Math.max(8, sw * k + 7)) / k;
+  if ((e.toEnd ?? "arrow") === "arrow" && n >= 4) arrowHead(g, geo.to, pts[n - 2] - pts[n - 4], pts[n - 1] - pts[n - 3], arrowSize);
+  if (e.fromEnd === "arrow" && n >= 4) arrowHead(g, geo.from, pts[0] - pts[2], pts[1] - pts[3], arrowSize);
   if (e.label && !noLabel) {
-    const lw = e.label.length * 6.8 + 16;
-    g.fillStyle = P.void;
-    g.fillRect(geo.mid.x - lw / 2, geo.mid.y - 10, lw, 20);
-    g.fillStyle = selected ? P.bone : P.steel;
+    g.save();
+    g.translate(geo.mid.x, geo.mid.y);
+    g.scale(1 / k, 1 / k);
     setFont(g, 12);
+    const lw = g.measureText(e.label).width + 12;
+    g.fillStyle = P.void;
+    g.fillRect(-lw / 2, -9, lw, 18);
+    g.fillStyle = selected ? P.bone : P.steel;
     g.textAlign = "center";
     g.textBaseline = "alphabetic";
-    g.fillText(e.label, geo.mid.x, geo.mid.y + 4);
+    g.fillText(e.label, 0, 4);
+    g.restore();
   }
 }

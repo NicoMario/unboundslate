@@ -48,7 +48,7 @@ sequenceDiagram
     App-->>App: top bar shows "N clients and M open checkboxes found · review"
     App->>Core: save_conventions (after Apply in Settings)
     Core->>Core: write conventions.json, invalidate Markdown hashes, re-index
-    App-->>App: Today/Work show the clients and action items; ⌘Z restores the old rules
+    App-->>App: Today/Work show the clients and action items, ⌘Z restores the old rules
 ```
 
 The detector scans frontmatter keys (`customer`, `kunde`, `mandant`, …), client types, folders named like `Kunden`/`Clients` and their children, task and meeting subfolders, inbox folders, title-style vs. slug file names, dated meeting names (`2026-11-22 – …`), German/English status words and open checkboxes. Template folders and placeholder values never count as evidence.

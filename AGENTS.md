@@ -11,7 +11,7 @@ flowchart TB
     subgraph ui["src/ (React UI)"]
         app["App.tsx · main.tsx"] --> screens["screens/<br/>Today · Work · Knowledge · Canvas · Calendar · Agents · Settings · Onboarding"]
         screens --> board["board/<br/>BoardEditor · engine/ · facilitation/ · ai/ · Dock · stage.ts"]
-        screens --> work["work/<br/>Board · Outline · Gantt · Table · Matrix · workStore"]
+        screens --> work["work/<br/>Board · Planning · Outline · Gantt · Table · Matrix · workStore"]
         screens --> editor["editor/<br/>HybridEditor (TipTap) · fidelity.ts · schema.ts"]
         screens --> more["history/ · comments/ · extensions/ · database/ · calendar/ · graph/ · pdf/"]
         lib["lib/<br/>api.ts (IPC) · store.ts (zustand) · planner.ts · theme.ts"]

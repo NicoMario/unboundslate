@@ -31,7 +31,7 @@ permissions:
 
 env:
   # Bump in its own pull request; the nightly canary runs the newest stable.
-  RUST_TOOLCHAIN: "1.95.0"
+  RUST_TOOLCHAIN: "1.100.1"
   NODE_VERSION: "22"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"

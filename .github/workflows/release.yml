@@ -123,9 +123,13 @@ jobs:
           key: release-${{ matrix.target }}
 
       # No APPLE_* or TAURI_SIGNING_* secrets on purpose: unsigned preview.
+      # The linker ad-hoc signs arm64 binaries by itself, x86_64 ones only with
+      # -adhoc_codesign; codesign refuses a bundle whose extra binaries
+      # (unboundslate-cli, unboundslate-mcp) carry no signature at all.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-Wl,-adhoc_codesign
         with:
           releaseId: ${{ needs.draft.outputs.release_id }}
           args: ${{ matrix.args }}

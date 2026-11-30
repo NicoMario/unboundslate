@@ -98,7 +98,9 @@ impl Git {
         crate::core::platform::background(&mut cmd); // --- windows --- no console window per call
         cmd.arg("-C").arg(&self.dir);
         // No pager, no colours, stable messages, no fsmonitor daemons.
-        for c in ["core.pager=cat", "color.ui=false", "core.quotepath=false", "advice.detachedHead=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30"] {
+        // core.autocrlf=false: files stay byte-exact. Git for Windows turns it
+        // on system-wide, which would rewrite every note with CRLF on checkout.
+        for c in ["core.pager=cat", "color.ui=false", "core.quotepath=false", "advice.detachedHead=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30", "core.autocrlf=false"] {
             cmd.arg("-c").arg(c);
         }
         cmd.args(args);

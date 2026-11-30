@@ -24,6 +24,8 @@ fn git(dir: Option<&Path>, args: &[&str]) -> CoreResult<String> {
     if let Some(d) = dir {
         cmd.arg("-C").arg(d);
     }
+    // Sealed blobs must stay byte-exact; Git for Windows enables autocrlf system-wide.
+    cmd.args(["-c", "core.autocrlf=false"]);
     let out = cmd
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -4,7 +4,9 @@
 //! embeds the passages the model has not seen yet.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
+#[cfg(feature = "semantic")]
+use std::sync::Weak;
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +41,7 @@ struct State {
     error: Option<String>,
     #[cfg(feature = "semantic")]
     model: Option<Arc<crate::core::embedding::neural::NeuralEmbedder>>,
+    #[cfg(feature = "semantic")] // --- release --- only the neural model starts workers
     workers: Vec<Weak<Vault>>,
 }
 
@@ -82,6 +85,7 @@ pub fn status(vault: &Vault) -> SemanticStatus {
 }
 
 /// Embed pending passages of `vault` in the background until it is closed.
+#[cfg(feature = "semantic")] // --- release --- builds without ONNX Runtime (Intel Mac)
 fn start_worker(vault: &Arc<Vault>) {
     let fresh = with_state(|s| {
         s.workers.retain(|w| w.strong_count() > 0);

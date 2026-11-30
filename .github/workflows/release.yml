@@ -66,6 +66,13 @@ jobs:
               --target "$GITHUB_SHA"
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
                    --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)
+          else
+            draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .draft)
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $tag is already published; raise the version." && exit 1
+            fi
+            # A re-run builds this commit: point the draft (and its future tag) at it.
+            gh release edit "$tag" --target "$GITHUB_SHA" --notes-file .github/release-notes.md
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
@@ -83,7 +90,9 @@ jobs:
           - name: macOS (Intel)
             os: macos-latest
             target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
+            # ONNX Runtime (feature "semantic") has no prebuilt binaries for
+            # Intel Macs: this build searches with the word-hashing fallback.
+            args: --target x86_64-apple-darwin -- --no-default-features
           - name: Windows (x64)
             os: windows-latest
             target: x86_64-pc-windows-msvc

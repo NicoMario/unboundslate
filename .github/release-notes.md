@@ -5,7 +5,7 @@
 | System | File |
 | --- | --- |
 | macOS 11+ on Apple Silicon (M1 and later) | `UnboundSlate_<version>_aarch64.dmg` |
-| macOS 11+ on Intel | `UnboundSlate_<version>_x64.dmg` |
+| macOS 11+ on Intel | `UnboundSlate_<version>_x64.dmg` (without the optional on-device semantic search model; full-text search works) |
 | Windows 10/11 x64 (experimental) | `UnboundSlate_<version>_x64-setup.exe` (per-user install) or `UnboundSlate_<version>_x64_en-US.msi` |
 | Command-line tool (macOS Apple Silicon / Intel, Windows) | `unboundslate-cli_<version>_macos-aarch64.zip`, `…_macos-x64.zip`, `…_windows-x64.zip` |
 

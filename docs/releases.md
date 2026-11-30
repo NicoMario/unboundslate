@@ -17,7 +17,7 @@ There was no download. The repository was public, but the only way to use Unboun
 | Asset | For | Built by |
 | --- | --- | --- |
 | `UnboundSlate_<v>_aarch64.dmg` | macOS 11+ on Apple Silicon | `tauri-action`, `--target aarch64-apple-darwin` |
-| `UnboundSlate_<v>_x64.dmg` | macOS 11+ on Intel | `tauri-action`, `--target x86_64-apple-darwin` (cross-compiled on the Apple Silicon runner) |
+| `UnboundSlate_<v>_x64.dmg` | macOS 11+ on Intel | `tauri-action`, `--target x86_64-apple-darwin -- --no-default-features` (cross-compiled on the Apple Silicon runner, **without** the `semantic` feature) |
 | `UnboundSlate_<v>_x64-setup.exe`, `UnboundSlate_<v>_x64_en-US.msi` | Windows 10/11 x64, **experimental** | `tauri-action` with `tauri.windows.conf.json` (NSIS per-user, MSI, WebView2 bootstrapper) |
 | `unboundslate-cli_<v>_{macos-aarch64,macos-x64,windows-x64}.zip` | the command-line tool alone, with `LICENSE` and `NOTICE` | the same build; zipped and uploaded with `gh release upload` |
 
@@ -108,6 +108,7 @@ Verified on a copy of the fictional demo vault (debug build): the server refuses
 
 ## Watch out for
 
+- **Intel Macs have no on-device semantic model.** ONNX Runtime (`ort-sys`, used by the `semantic` feature) ships no prebuilt binaries for `x86_64-apple-darwin`; the first release run failed there with "no prebuilt binaries available". The Intel build therefore uses `--no-default-features`: full-text search and the word-hashing fallback for "related by meaning" work, the app reports the semantic model as not available (`available: false`; an install attempt answers "this build has no semantic model"). `cargo clippy --no-default-features --all-targets` is clean.
 - **Not run in CI yet.** The release workflow has not been executed on GitHub; the first run is the test. The Intel build is cross-compiled and the Windows build has never run on a PC ([platforms.md](platforms.md)).
 - **No updater.** Users download new versions by hand. Tauri's updater needs its own signing key pair (`TAURI_SIGNING_PRIVATE_KEY`), independent of Apple; a later step.
 - **Unsigned forever?** Ad-hoc signing does not survive macOS policy changes for certain; if Apple tightens Gatekeeper for ad-hoc apps, a Developer ID becomes necessary. The macOS keychain identifies the app by its signature: an ad-hoc signature changes with every build, so macOS may ask again for access to stored secrets (GitHub token, sync key) after an update.

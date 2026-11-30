@@ -13,7 +13,7 @@
 [![MCP server built in](https://img.shields.io/badge/AI-MCP%20server%20built--in-38BDF8.svg)](#ai-native-architecture-everything-is-a-node)
 [![Local-first](https://img.shields.io/badge/Architecture-Local--first-10B981.svg)](#ai-native-architecture-everything-is-a-node)
 
-[Why](#why-unboundslate) · [Status](#project-status) · [Features](#features) · [Architecture](#ai-native-architecture-everything-is-a-node) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [How we build](#how-we-build) · [Contributing](#contributing) · [Licence](#licence)
+[Why](#why-unboundslate) · [Status](#project-status) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#ai-native-architecture-everything-is-a-node) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [How we build](#how-we-build) · [Contributing](#contributing) · [Licence](#licence)
 
 </div>
 
@@ -35,7 +35,18 @@ UnboundSlate is an early, actively developed project (version 0.1). It runs on m
 
 ## Screenshots
 
-There are no screenshots in the repository yet. You can see every screen without building the desktop app: run `npm run dev` and open `http://localhost:1420/preview.html?screen=today` (also `work`, `knowledge`, `canvas`, `calendar`, `onboarding`; add `&theme=light` for the light theme). The preview uses a mocked backend with the fictional demo data, see [docs/ui-shell.md](docs/ui-shell.md).
+The same fictional workspace in both themes, captured in the WebKit browser preview. Select an image to open it at full resolution.
+
+| View | Dark | Light |
+| --- | --- | --- |
+| **Canvas · Idea wall** | [![Workshop wall with visitor quotes, sticky notes and a proposed experiment in dark mode](docs/screenshots/canvas-ideas-dark.png)](docs/screenshots/canvas-ideas-dark.png) | [![Workshop wall with visitor quotes, sticky notes and a proposed experiment in light mode](docs/screenshots/canvas-ideas-light.png)](docs/screenshots/canvas-ideas-light.png) |
+| **Canvas · System architecture** | [![Canvas showing a reservation system, its retry policy and connected services in dark mode](docs/screenshots/canvas-dark.png)](docs/screenshots/canvas-dark.png) | [![Canvas showing a reservation system, its retry policy and connected services in light mode](docs/screenshots/canvas-light.png)](docs/screenshots/canvas-light.png) |
+| **Work** | [![Kanban board with backlog, work in progress, review and blocked cards in dark mode](docs/screenshots/work-dark.png)](docs/screenshots/work-dark.png) | [![Kanban board with backlog, work in progress, review and blocked cards in light mode](docs/screenshots/work-light.png)](docs/screenshots/work-light.png) |
+| **Knowledge** | [![Acme kickoff note with an agenda, an embedded requirement and backlinks in dark mode](docs/screenshots/knowledge-dark.png)](docs/screenshots/knowledge-dark.png) | [![Acme kickoff note with an agenda, an embedded requirement and backlinks in light mode](docs/screenshots/knowledge-light.png)](docs/screenshots/knowledge-light.png) |
+| **Today** | [![Current focus block, priority reasons and the rest of the day in dark mode](docs/screenshots/today-dark.png)](docs/screenshots/today-dark.png) | [![Current focus block, priority reasons and the rest of the day in light mode](docs/screenshots/today-light.png)](docs/screenshots/today-light.png) |
+| **Calendar** | [![Week of 23 November with meetings, time blocks and the task backlog in dark mode](docs/screenshots/calendar-dark.png)](docs/screenshots/calendar-dark.png) | [![Week of 23 November with meetings, time blocks and the task backlog in light mode](docs/screenshots/calendar-light.png)](docs/screenshots/calendar-light.png) |
+
+To explore the demo, run `npm run dev` and open `http://localhost:1420/preview.html?screen=today`. Add `&theme=light` to switch themes. See the [preview guide](docs/ui-shell.md#how-to-work-on-the-ui).
 
 ## Features
 

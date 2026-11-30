@@ -172,7 +172,7 @@ flowchart LR
 | Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
 | Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
 | Signed and notarised app | ✗ | |
-| Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | Current tree cleaned and credited; CC BY-SA canvases credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
+| Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | The [screenshot gallery](../README.md#screenshots) uses fictional data. CC BY-SA canvases are credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
 
 ### Tools outside the specification
 

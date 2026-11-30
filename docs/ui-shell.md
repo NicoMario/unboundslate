@@ -53,7 +53,7 @@ flowchart LR
 - **One set of roles.** Components use token classes or `var(--color-*)` (also in SVG attributes, which WebKit resolves); nothing in the UI names a hex value for a token any more. `src/lib/theme.ts` sets `data-theme` on `<html>`, follows macOS while the choice is "system", and gives canvas-drawn views the resolved colours (`cssColor`, `useTheme`).
 - **The light palette keeps the v3 rules:** paper instead of Void, ink (`bone` = `#0B0D10`) for text and for the single primary button, hairlines instead of cards, Signal only for nodes, focus and live state. Contrast as in dark: text ≥ 4.5:1 (bone 18:1, steel 6.2:1, dim 5.0:1 on Void), outlines ≥ 3:1 (edge 3.5:1), Signal 5.5:1.
 - **Content colours stay as stored:** sticky and pen presets, PDF highlight colours and Google Calendar event colours are data in the files, so they look the same in both themes.
-- **Preview:** `preview.html?screen=today&theme=light`.
+- Compare the five main views in the [dark and light screenshot gallery](../README.md#screenshots). To open Today in light mode, use `preview.html?screen=today&theme=light`.
 - **Window and exports:** the window opens in its theme without a dark flash, and board exports use the current theme (see *Watch out for*).
 
 ### Shell

@@ -19,18 +19,27 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
+# --- contribution-pipeline --- actions pinned to SHAs, the toolchain pinned
+# like ci.yml, no build caches (a release is built clean), write access per job.
+permissions: {}
+
+env:
+  RUST_TOOLCHAIN: "1.95.0"
 
 jobs:
   draft:
     name: Draft release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the draft release
     outputs:
       release_id: ${{ steps.release.outputs.id }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check that all versions agree
         id: version
@@ -99,34 +108,37 @@ jobs:
             args: ""
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    permissions:
+      contents: write # upload the bundles to the draft release
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
+          package-manager-cache: false
 
       - name: Install npm packages
         run: npm ci
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: release-${{ matrix.target }}
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$TARGET"
+          rustup default "$RUST_TOOLCHAIN"
 
       # No APPLE_* or TAURI_SIGNING_* secrets on purpose: unsigned preview.
       # The linker ad-hoc signs arm64 binaries by itself, x86_64 ones only with
       # -adhoc_codesign; codesign refuses a bundle whose extra binaries
       # (unboundslate-cli, unboundslate-mcp) carry no signature at all.
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-Wl,-adhoc_codesign
@@ -141,9 +153,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.draft.outputs.version }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          case "${{ matrix.target }}" in
+          case "$TARGET" in
             aarch64-apple-darwin) dir=src-tauri/target/aarch64-apple-darwin/release; exe=unboundslate-cli; label=macos-aarch64 ;;
             x86_64-apple-darwin)  dir=src-tauri/target/x86_64-apple-darwin/release;  exe=unboundslate-cli; label=macos-x64 ;;
             *)                    dir=src-tauri/target/release;                       exe=unboundslate-cli.exe; label=windows-x64 ;;

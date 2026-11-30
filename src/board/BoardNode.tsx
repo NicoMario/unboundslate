@@ -20,7 +20,7 @@ interface Props {
   editing: boolean;
   live: NodeSummary | null;
   voting: boolean;
-  onCommitText: (id: string, text: string) => void;
+  onCommitText: (id: string, text: string | null) => void;
   onCommitCells: (id: string, cells: string[][]) => void;
   onOpen: (reference: string) => void;
 }
@@ -155,7 +155,7 @@ export const BoardNode = memo(function BoardNode({ node: n, selected, editing, l
         </svg>
         <div className={`relative z-[1] flex max-w-[86%] flex-col items-center gap-0.5 text-center ${actor ? "translate-y-7" : ""}`} style={{ width: st.align && st.align !== "center" ? "86%" : undefined }}>
           {editing ? (
-            <Editor initial={text} onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-bone" style={textStyle(n, 14)} />
+            <Editor initial={text} process onDone={(t) => onCommitText(n.id, t)} className="w-full text-center text-bone" style={textStyle(n, 14)} />
           ) : (
             <span className="w-full leading-snug whitespace-pre-wrap text-bone" style={textStyle(n, 14)}>
               {text}
@@ -386,7 +386,7 @@ function FileCard({ n, style, ring, onOpen }: { n: CanvasNode; style: CSSPropert
 }
 
 /** In-place text editor: ⏎ (single line) or ⌘⏎ / Esc / blur commits. */
-function Editor({ initial, onDone, className, single, style }: { initial: string; onDone: (t: string) => void; className: string; single?: boolean; style?: CSSProperties }) {
+function Editor({ initial, onDone, className, single, style, process }: { initial: string; onDone: (t: string | null) => void; className: string; single?: boolean; process?: boolean; style?: CSSProperties }) {
   const [v, setV] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
@@ -415,7 +415,9 @@ function Editor({ initial, onDone, className, single, style }: { initial: string
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (single || e.metaKey || e.ctrlKey))) {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") { e.preventDefault(); done.current = true; onDone(null); return; }
+        if (e.key === "Enter" && (single || (process && !e.shiftKey) || e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           commit();
         }

@@ -5,7 +5,7 @@
 // connector geometry cache. During a drag the editor `patch`es the moving
 // items here (the stash) and commits to the document once on release.
 import type { CanvasDoc, CanvasEdge, CanvasNode } from "../../lib/api";
-import { edgePath, nodeBox, type Box, type EdgeGeometry, type Point } from "../model";
+import { facingSides, edgePath, nodeBox, type Box, type EdgeGeometry, type Point } from "../model";
 import { rotatePoint, rotationOf } from "../mural";
 import { paintMargin, pathPoints } from "./paint";
 import { SpatialIndex } from "./spatial";
@@ -70,8 +70,24 @@ export class Scene {
     if (changed) this.version++;
   }
 
+  /** Capture the originally visible ports of imported connectors when only one end moves. */
+  pinMovingPorts(moving: ReadonlyMap<string, Point>): Map<string, CanvasEdge> {
+    const pins = new Map<string, CanvasEdge>();
+    for (const id of moving.keys()) {
+      for (const edgeId of this.attached.get(id) ?? []) {
+        const entry = this.edgeGeo.get(edgeId);
+        if (!entry) continue;
+        const { e, a, b } = entry;
+        if ((e.fromSide && e.toSide) || (moving.has(a.id) && moving.has(b.id))) continue;
+        const [from, to] = facingSides(a, b);
+        pins.set(edgeId, { ...e, fromSide: e.fromSide ?? from, toSide: e.toSide ?? to });
+      }
+    }
+    return pins;
+  }
+
   /** Move items without a document commit (drag, resize, rotate in progress). */
-  patch(nodes: CanvasNode[]) {
+  patch(nodes: CanvasNode[], ports?: ReadonlyMap<string, CanvasEdge>) {
     if (!nodes.length) return;
     const edges = new Set<string>();
     for (const n of nodes) {
@@ -81,7 +97,7 @@ export class Scene {
     }
     for (const id of edges) {
       const g = this.edgeGeo.get(id);
-      if (g) this.edge(g.e);
+      if (g) this.edge(ports?.get(id) ?? g.e);
     }
     this.version++;
   }
@@ -187,15 +203,15 @@ export class Scene {
   }
 
   /** The connector under `p` within `tol` world units (its label counts too). */
-  hitEdge(p: Point, tol: number): string | null {
+  hitEdge(p: Point, tol: number, skipNode?: string, k = 1): string | null {
     let best: string | null = null;
     let bestD = Infinity;
     for (const id of this.edgeIndex.point(p.x, p.y, tol)) {
       const g = this.edgeGeo.get(id);
-      if (!g) continue;
+      if (!g || g.e.fromNode === skipNode || g.e.toNode === skipNode) continue;
       if (g.e.label) {
         const lw = g.e.label.length * 6.8 + 16;
-        if (Math.abs(p.x - g.geo.mid.x) <= lw / 2 && Math.abs(p.y - g.geo.mid.y) <= 10) return id;
+        if (Math.abs(p.x - g.geo.mid.x) <= lw / (2 * k) && Math.abs(p.y - g.geo.mid.y) <= 10 / k) return id;
       }
       const d = distToPath(g, p);
       if (d <= tol && d < bestD) {

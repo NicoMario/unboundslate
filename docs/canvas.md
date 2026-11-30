@@ -15,7 +15,7 @@ Since Phase 1 every `.canvas.json` board (JSON Canvas 1.0 plus stickies, shapes,
 | Feature | How |
 | --- | --- |
 | **Shape library** (Shapes ▾, R) | 17 shapes in three groups. **Basic:** box, rounded, circle, triangle, star, block arrow, callout. **Process:** start/end, decision, input/output, document, subprocess, preparation, manual step. **Systems:** database, cloud, actor. Click a shape and then the board, or drag it onto the board. Every shape carries its flowchart meaning (start/end, decision, data store, ...), which agents read. |
-| **Process charts that snap** | Drag a side dot of an item onto another item: the connector snaps to the nearest side (the target and the anchor light up). **Click** a side dot instead and the next step appears beside it, in the same shape, connected and ready for typing. If something is already there, it moves on to the next free spot. Connectors follow when items move. |
+| **Process charts that snap** | Drag a side dot of an item onto another item: the connector snaps to the nearest side (the target and the anchor light up). **Click** a side dot instead and the next step appears beside it, connected and ready for typing. A decision creates a rectangular process step. If something is already there, it moves on to the next free spot. Connectors follow when items move. |
 | **Connectors** | Select a connector to set its route (**curved, straight, elbow** with right angles), width, line style (solid, dashed, dotted), colour and arrowheads at either end. Double-click to label it. Templates for processes use elbow routes. |
 | **Lines and arrows** (L) | Drag a free line or arrow (Shift snaps to 45°). From one item to another it becomes a real connector. Free lines keep their own ends: drag an end onto an item and it snaps to its side, and agents then read the line as a connection between the two. |
 | **Style** | A bar above the selection holds the controls that apply to it: colour, fill (none, tint, solid; frames as coloured areas), stroke width (1, 2, 4, 6), stroke style, text size (S M L XL), bold, alignment, shape, arrowheads, layer order (front, back, ⌘] / ⌘[) and lock (⌘L). |
@@ -128,7 +128,7 @@ flowchart LR
 | Create | Tools **Sticky (S)**, **Text (T)**, **Frame (F)**, **Shape (R)** (box, database, decision, actor, service), **Pen (P)** for ink, **Card (K)** for a live task or note; click to place. Double-click empty space for a sticky. |
 | Edit text | Double-click a node; ⌘⏎ or Esc finishes. Frames: double-click the label. |
 | Move, resize | Drag (frames carry what sits inside them), drag the corner; arrows nudge by 8 px (⇧ 32 px). Everything snaps to an 8 px grid. |
-| Connect | Select a node and drag one of its four side dots onto another node; the arrow docks to the side nearest the pointer. Release on empty space to create a connected sticky. Double-click a connector to label it (`Webhook JSON`), select and ⌫ to delete. Moving nodes re-docks their connectors to the facing sides. |
+| Connect | Select a node and drag one of its four side dots onto another node; the arrow docks to the side nearest the pointer. Release on empty space to create a connected sticky. Double-click a connector to label it (`Webhook JSON`), select and ⌫ to delete. Moving nodes keeps their connector ports. |
 | Mindmap | **Tab** adds a child to the right, **⏎** a sibling below (connected to the same parent); both open for typing. |
 | Select | Click, ⇧-click, drag a box on empty space, ⌘A. ⌘D duplicates (with connectors among the copies), ⌫ deletes. |
 | Navigate | Two-finger scroll pans, pinch or ⌘-scroll zooms at the pointer, Space-drag pans, **0** fits, + / − zoom. The Frames list on the right jumps to a frame. |
@@ -600,3 +600,56 @@ flowchart LR
 - MDN: GestureEvent, https://developer.mozilla.org/en-US/docs/Web/API/GestureEvent ; WheelEvent.deltaMode, https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent/deltaMode ; `@font-face` `font-feature-settings`, https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-feature-settings ; `imageSmoothingQuality`, https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingQuality .
 - Yjs, https://github.com/yjs/yjs ; Automerge, https://automerge.org ; Loro, https://loro.dev ; fractional indexing (David Greenspan), https://observablehq.com/@dgreensp/implementing-fractional-indexing .
 - These pages were not re-read in this session; they are the references the research teardowns cite. No studies or videos were used. All numbers are our own measurements.
+
+## Drawing and revising a process
+
+### Before
+
+The side dots could create a neighbour. Naming it took a second undo entry. Inserting a step meant deleting one connector and drawing two. Moving an item could change a deliberately chosen port on release. The selection toolbar could cover adjacent steps.
+
+### Now
+
+Select a shape and click a **+** at the side where the process continues. Type the name and press Enter. The camera follows a successor that would otherwise fall off screen. Drag the same handle onto an existing shape to close a loop, or into free space to choose a new step's position. A decision offers **Yes branch** and **No branch**. Rename a condition by double-clicking its connector or choosing **Label**. **Style** opens the formatting controls.
+
+Move a single shape with its centre over a connector. Two dashed paths and **Insert on release** preview the split. Release to commit the move and split together. The source half keeps the original edge ID, branch label, comments and extension data. The continuation inherits the line style. Drag either circular end of a selected connector to change its attachment. The target port lights up before release. Esc restores the previous state. Undo reverses one completed creation with its name, move with its split, or endpoint change.
+
+| Keyboard on the board | Action |
+| --- | --- |
+| Enter while naming a shape / Shift+Enter | Accept / insert a newline |
+| Tab / Shift+Tab on a selected shape | Add a connected step on the right / below |
+| / then Enter / Shift+Enter | Select a named item or connector / extend the node selection |
+| J on a shape | Connect it to a named shape, including an earlier step |
+| Shift+J on a shape | Choose the connector into which to insert it |
+| Enter on a connector | Edit its label |
+| J / Shift+J on a connector | Choose a new target / source |
+| F6 | Focus the selection controls |
+| Arrow / Shift+Arrow with items selected | Move the selection by 8 / 32 world units |
+
+The return path goes through the revision step and back to the review. This flow was drawn on the existing fictional **System Architecture** board, saved by the desktop editor, reopened in a fresh application process and checked with both JSON and Mermaid output from `get_canvas_topology`.
+
+```mermaid
+flowchart LR
+    A[Anfrage] --> P[Prüfung] --> D[Datenschutzcheck] --> E{Entscheidung}
+    E -->|Ja| F[Freigabe]
+    E -->|Nein| U[Überarbeitung] --> P
+```
+
+| Observed pointer workflow | Before | Now |
+| --- | ---: | ---: |
+| Explicit tool activations | 5 | 3 |
+| Menu openings | 5 | 3 |
+| Manual edge edits to insert the check | 3 | 0 |
+| Manual edge edits after moving the right half | 0 | 0 |
+
+The count starts on the open board with the selection tool. Each explicit activation of Shapes also opens its palette. Automatic return to Select, typing and selecting diagram items are excluded. Both runs used boxes for the ordinary steps and the existing decision diamond. The original run placed the two branch boxes from the palette. The direct run dragged them from the decision. In a separate chain, five successive connected shapes were named with zero visits to the dock.
+
+### Watch out for
+
+- The elbow router considers the two endpoint bounds, including the space available for its short leads. It checks a fixed set of at most 15 paths and uses a clear middle route when possible. It can route backwards around the endpoints. A third shape, a neighbouring connector or a long label can occupy the same lane. Choose another port or move a shape to leave clearance. Overlapping endpoints can leave no clear lane.
+- Insertion uses a 12-screen-pixel centre-to-path tolerance. Preview the intended connector where it is separate from crossing lines. Place the step where there is room. Group and multiple-item drags preserve their internal and external edges.
+- At overview scale (below 12%) the renderer batches straight segments. Zoom in to inspect bends, labels and arrowheads.
+- WebKit and Chromium input checks use browser-generated mouse and keyboard events and synthetic trackpad wheel/pinch events. Native persistence was checked on macOS.
+
+### Sources
+
+The interaction references were the [Mural teardown](research/mural.md#5-design-and-interaction-notes) and the [stage design](../DESIGN.md). Flow counts, persistence checks and routing tests come from the local editor. The board benchmark conditions and results are in [performance](performance.md#process-drawing-benchmark).

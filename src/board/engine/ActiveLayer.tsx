@@ -62,6 +62,8 @@ interface Props {
   sel: Set<string>;
   editing: string | null;
   editingEdge: string | null;
+  selectedEdge: CanvasEdge | null;
+  onStep: (node: CanvasNode, side: typeof SIDES[number]) => void;
   /** The single selected item that shows handles, if any. */
   handlesFor: string | null;
   voting: boolean;
@@ -69,7 +71,7 @@ interface Props {
   activeThread: string | null;
   commentsOpen: boolean;
   me: string;
-  onCommitText: (id: string, text: string) => void;
+  onCommitText: (id: string, text: string | null) => void;
   onCommitCells: (id: string, cells: string[][]) => void;
   onOpen: (reference: string) => void;
   onReact: (id: string, key: string) => void;
@@ -181,10 +183,22 @@ export const ActiveLayer = memo(function ActiveLayer(p: Props) {
         />
       ))}
       {editingEdge && edgeMid && (
-        <div className="absolute" style={{ left: edgeMid.x - 90, top: edgeMid.y - 14, width: 180, height: 28 }}>
+        <div className="absolute" style={{ left: edgeMid.x, top: edgeMid.y, width: 160, height: 28, transform: `translate(-50%, -50%) ${inv}` }}>
           <EdgeLabelEditor initial={editingEdge.label ?? ""} onDone={(label) => p.onEdgeLabel(editingEdge.id, label)} />
         </div>
       )}
+      {p.selectedEdge && !editingEdge && (["from", "to"] as const).map(end => {
+        const edge = p.selectedEdge!;
+        const a = nodeOf(edge.fromNode), b = nodeOf(edge.toNode);
+        if (!a || !b) return null;
+        const pt = edgePath(a, b, edge)[end];
+        return <span key={end} data-handle={end} data-edge={edge.id}
+          title={`Drag connector ${end === "from" ? "start" : "end"} to another shape`}
+          className="absolute grid size-7 cursor-crosshair place-items-center"
+          style={{ left: pt.x, top: pt.y, transform: `translate(-50%, -50%) ${inv}` }}>
+          <span className="size-3 rounded-full border-2 border-signal bg-carbon" />
+        </span>;
+      })}
       {single && (
         <>
           {single.type === "line" &&
@@ -203,14 +217,15 @@ export const ActiveLayer = memo(function ActiveLayer(p: Props) {
             SIDES.map((s) => {
               const a = anchor(single, s);
               return (
-                <span
-                  key={s}
-                  data-handle={s}
-                  data-node={single.id}
-                  title="Drag to connect · click to add the next step here"
-                  className="absolute size-2.5 cursor-crosshair rounded-full border border-signal bg-void hover:bg-signal"
-                  style={{ left: a.x, top: a.y, transform: `translate(-50%, -50%) ${inv}` }}
-                />
+                <button type="button"
+                  key={s} data-handle={s} data-node={single.id}
+                  aria-label={`Add step ${s}`}
+                  title={`Add ${single.shape === "decision" && (s === "right" || s === "bottom") ? (s === "right" ? "Yes branch" : "No branch") : "step"} ${s} · drag to connect`}
+                  onClick={e => { if (e.detail === 0) p.onStep(single, s); }}
+                  className="absolute grid size-7 cursor-crosshair place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-signal"
+                  style={{ left: a.x, top: a.y, transform: `translate(-50%, -50%) ${inv}` }}>
+                  <span className="grid size-4 place-items-center rounded-full border border-signal bg-carbon font-mono text-[13px] leading-none text-signal">+</span>
+                </button>
               );
             })}
           {single.type !== "line" &&
@@ -314,10 +329,10 @@ export const ActiveLayer = memo(function ActiveLayer(p: Props) {
 
 function EdgeLabelEditor({ initial, onDone }: { initial: string; onDone: (v: string) => void }) {
   const [v, setV] = useState(initial);
-  const [done, setDone] = useState(false);
+  const done = useRef(false);
   const finish = () => {
-    if (done) return;
-    setDone(true);
+    if (done.current) return;
+    done.current = true;
     onDone(v.trim());
   };
   return (
@@ -329,7 +344,9 @@ function EdgeLabelEditor({ initial, onDone }: { initial: string; onDone: (v: str
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter" || e.key === "Escape") finish();
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") finish();
+        if (e.key === "Escape") { done.current = true; onDone(initial); }
       }}
       placeholder="Label"
       aria-label="Connector label"

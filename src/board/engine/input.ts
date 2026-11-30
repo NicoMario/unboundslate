@@ -13,7 +13,7 @@ interface GestureLike extends UIEvent {
   clientY: number;
 }
 
-export function attachCameraInput(el: HTMLElement, camera: Camera, skip: (target: EventTarget | null) => boolean): () => void {
+export function attachCameraInput(el: HTMLElement, camera: Camera, skip: (target: EventTarget | null) => boolean, dragging: () => boolean = () => false): () => void {
   let pinch: { k0: number } | null = null;
   const local = (cx: number, cy: number) => {
     const r = el.getBoundingClientRect();
@@ -22,6 +22,7 @@ export function attachCameraInput(el: HTMLElement, camera: Camera, skip: (target
   const onWheel = (e: WheelEvent) => {
     if (skip(e.target)) return;
     e.preventDefault();
+    if (dragging()) return;
     const { dx, dy } = normalizeWheel(e, el.clientHeight);
     if (e.ctrlKey || e.metaKey) {
       if (pinch) return;
@@ -32,11 +33,12 @@ export function attachCameraInput(el: HTMLElement, camera: Camera, skip: (target
   const onGestureStart = (e: Event) => {
     if (skip(e.target)) return;
     e.preventDefault();
-    pinch = { k0: camera.view.k };
+    pinch = dragging() ? null : { k0: camera.view.k };
   };
   const onGestureChange = (e: Event) => {
     if (!pinch) return;
     e.preventDefault();
+    if (dragging()) { pinch = null; return; }
     const g = e as GestureLike;
     const p = local(g.clientX, g.clientY);
     camera.zoomAt(p.x, p.y, (pinch.k0 * g.scale) / camera.view.k);

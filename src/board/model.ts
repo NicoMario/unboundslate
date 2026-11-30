@@ -1,5 +1,6 @@
 // Pure board logic for the interactive canvas: geometry, connectors, frame
 // membership, mindmap placement, culling and history. No React, unit-tested.
+import { orthogonal } from "./orthogonal";
 import type { CanvasDoc, CanvasEdge, CanvasNode, Side } from "../lib/api";
 import { dropOrphanComments, regroup, rotatePoint, rotatedBounds, rotationOf } from "./mural";
 
@@ -114,7 +115,7 @@ export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "t
     return { d: `M${rd(p1.x)} ${rd(p1.y)} L${rd(p2.x)} ${rd(p2.y)}`, mid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, from: p1, to: p2 };
   }
   if (route === "elbow") {
-    const pts = elbowPoints(p1, sa, p2, sb);
+    const pts = orthogonal(p1, sa, p2, sb, [nodeBox(from), nodeBox(to)]);
     const d = pts.map((p, i) => `${i ? "L" : "M"}${rd(p.x)} ${rd(p.y)}`).join(" ");
     return { d, mid: polylineMid(pts), from: p1, to: p2 };
   }
@@ -134,28 +135,7 @@ export function edgePath(from: Box, to: Box, e: Pick<CanvasEdge, "fromSide" | "t
 
 /** Right-angled route: leave each side by a stub, then meet in the middle. */
 export function elbowPoints(p1: Point, s1: Side, p2: Point, s2: Side, stub = 24): Point[] {
-  const a = { x: p1.x + DIR[s1].x * stub, y: p1.y + DIR[s1].y * stub };
-  const b = { x: p2.x + DIR[s2].x * stub, y: p2.y + DIR[s2].y * stub };
-  const horizontal = s1 === "left" || s1 === "right";
-  const pts: Point[] = [p1, a];
-  if (horizontal === (s2 === "left" || s2 === "right")) {
-    if (horizontal) {
-      const mx = (a.x + b.x) / 2;
-      pts.push({ x: mx, y: a.y }, { x: mx, y: b.y });
-    } else {
-      const my = (a.y + b.y) / 2;
-      pts.push({ x: a.x, y: my }, { x: b.x, y: my });
-    }
-  } else if (horizontal) pts.push({ x: b.x, y: a.y });
-  else pts.push({ x: a.x, y: b.y });
-  pts.push(b, p2);
-  // Drop points that do not turn.
-  return pts.filter((p, i) => {
-    if (i === 0 || i === pts.length - 1) return true;
-    const prev = pts[i - 1];
-    const next = pts[i + 1];
-    return !((prev.x === p.x && p.x === next.x) || (prev.y === p.y && p.y === next.y));
-  });
+  return orthogonal(p1, s1, p2, s2, [], stub);
 }
 
 function polylineMid(pts: Point[]): Point {

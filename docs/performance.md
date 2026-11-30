@@ -170,3 +170,35 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 - fastembed-rs `InitOptions` (`with_intra_threads`, `with_max_length`), https://docs.rs/fastembed/5.17.4/fastembed/.
 - The performance audit (local, not committed: it quotes real notes) and its prototype fix for `resolve_links`.
 - No studies or videos were used.
+
+
+## Process drawing benchmark
+
+### Before
+
+The rendering-engine measurements above used the original side-dot editor. The direct manipulation changes add transient paths, larger ports and endpoint-aware elbow routing. Bulk drags exercise the existing spatial index and scene patch path.
+
+### Now
+
+Measured in foreground Playwright WebKit 27.2 on macOS 27.2, Apple M4 with 10 CPU cores and 24 GiB RAM. The window was 1440 × 900 at DPR 2, with a 1440 × 724 board. Both runs used the seeded mixed board, the same seven scenarios and no concurrent build or test from this worktree. Before starting each board, three successive 1.4-second CPU samples had to show at least 84% idle. The samples were 94/88/90% at 10k and 87/85/85% at 25k. The drag check also compared the preview positions of all 200 selected items to their committed positions at the midpoint of the gesture.
+
+| Foreground run | 10,000 items, 6,856 edges | 25,000 items, 17,143 edges |
+| --- | ---: | ---: |
+| Idle calibration | 18 ms / 60 fps / 0 | 19 ms / 60 fps / 0 |
+| Pan at fit | 19 ms / 60 fps / 0 | 19 ms / 59.4 fps / 1 |
+| Pan at 10% | 19 ms / 60 fps / 0 | 18 ms / 60 fps / 0 |
+| Pan at 40% | 18 ms / 60 fps / 0 | 19 ms / 60 fps / 0 |
+| Pan at 100% | 18 ms / 60 fps / 0 | 18 ms / 60 fps / 0 |
+| Pinch sweep | 19 ms / 59.5 fps / 2 | 21 ms / 60 fps / 2 |
+| Drag 200 items | 19 ms / 60 fps / 0 | 18 ms / 60 fps / 1 |
+| First painted frame | 157 ms | 553 ms |
+
+Values are p95 frame interval / mean frame rate / number of intervals above 25 ms. The 200-item drag averaged 60 fps on both boards. The 25k sweep stayed within its 25 ms p95 budget. At 10k the 19 ms worst-case p95 was one millisecond above this run's idle calibration and above the nominal 16.7 ms target.
+
+### Watch out for
+
+WebKit's integer frame timestamps include display scheduling and other activity on the host. The initial CPU samples describe the start of each run. The first pinch through a dense area includes cold raster work.
+
+### Sources
+
+The measurements use the [in-page benchmark](../src/board/engine/bench.ts) and its [seeded board generator](../src/board/engine/synth.ts). No external measurements were used.

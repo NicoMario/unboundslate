@@ -621,16 +621,21 @@ export function paintEdge(g: CanvasRenderingContext2D, e: CanvasEdge, geo: EdgeG
   g.stroke(path);
   g.setLineDash([]);
   const n = pts.length;
-  if ((e.toEnd ?? "arrow") === "arrow" && n >= 4) arrowHead(g, geo.to, pts[n - 2] - pts[n - 4], pts[n - 1] - pts[n - 3], 8 * sw);
-  if (e.fromEnd === "arrow" && n >= 4) arrowHead(g, geo.from, pts[0] - pts[2], pts[1] - pts[3], 8 * sw);
+  const arrowSize = Math.min(16, Math.max(8, sw * k + 7)) / k;
+  if ((e.toEnd ?? "arrow") === "arrow" && n >= 4) arrowHead(g, geo.to, pts[n - 2] - pts[n - 4], pts[n - 1] - pts[n - 3], arrowSize);
+  if (e.fromEnd === "arrow" && n >= 4) arrowHead(g, geo.from, pts[0] - pts[2], pts[1] - pts[3], arrowSize);
   if (e.label && !noLabel) {
-    const lw = e.label.length * 6.8 + 16;
-    g.fillStyle = P.void;
-    g.fillRect(geo.mid.x - lw / 2, geo.mid.y - 10, lw, 20);
-    g.fillStyle = selected ? P.bone : P.steel;
+    g.save();
+    g.translate(geo.mid.x, geo.mid.y);
+    g.scale(1 / k, 1 / k);
     setFont(g, 12);
+    const lw = g.measureText(e.label).width + 12;
+    g.fillStyle = P.void;
+    g.fillRect(-lw / 2, -9, lw, 18);
+    g.fillStyle = selected ? P.bone : P.steel;
     g.textAlign = "center";
     g.textBaseline = "alphabetic";
-    g.fillText(e.label, geo.mid.x, geo.mid.y + 4);
+    g.fillText(e.label, 0, 4);
+    g.restore();
   }
 }

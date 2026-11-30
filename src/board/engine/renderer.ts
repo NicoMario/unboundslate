@@ -73,6 +73,7 @@ export interface OverlayState {
   selGroups: Box[];
   guides: { xs: number[]; ys: number[] };
   marquee: Box | null;
+  flowPreview: { paths: string[]; caption?: Point } | null;
   connect: { from: Point; to: Point; dashed: boolean } | null;
   magnet: { box: Box; p: Point } | null;
   ink: { points: Point[]; color: string; width: number; dash: number[] } | null;
@@ -89,6 +90,7 @@ export const emptyOverlay = (): OverlayState => ({
   selGroups: [],
   guides: { xs: [], ys: [] },
   marquee: null,
+  flowPreview: null,
   connect: null,
   magnet: null,
   ink: null,
@@ -592,6 +594,25 @@ export class Renderer {
         g.lineTo(vis.x + vis.w, y);
       }
       g.stroke();
+    }
+    if (ov.flowPreview) {
+      g.save();
+      g.strokeStyle = P.signal;
+      g.lineWidth = 2 / k;
+      g.setLineDash([6 / k, 3 / k]);
+      for (const path of ov.flowPreview.paths) g.stroke(new Path2D(path));
+      const at = ov.flowPreview.caption;
+      if (at) {
+        g.translate(at.x, at.y);
+        g.scale(1 / k, 1 / k);
+        g.font = "12px system-ui";
+        g.textAlign = "center";
+        g.fillStyle = P.carbon;
+        g.fillRect(-50, -28, 100, 22);
+        g.fillStyle = P.signal;
+        g.fillText("Insert on release", 0, -13);
+      }
+      g.restore();
     }
     if (ov.connect) {
       g.strokeStyle = P.signal;

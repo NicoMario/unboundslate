@@ -51,7 +51,7 @@ pub fn sig_to_blob(sig: &Signature) -> Vec<u8> {
 
 pub fn sig_from_blob(b: &[u8]) -> Signature {
     let n = b.len() / 8 * 8;
-    let bits = b[..n].chunks_exact(8).map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])).collect();
+    let bits = b[..n].as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect();
     let scale = b.get(n..n + 4).map_or(1.0, |s| f32::from_le_bytes([s[0], s[1], s[2], s[3]]));
     Signature { bits, scale }
 }

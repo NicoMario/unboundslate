@@ -1308,8 +1308,7 @@ impl Vault {
             (Choice::Theirs, false) | (Choice::Mine, true) => Some(Side::Theirs),
             (Choice::Both, _) => None,
         };
-        let summary;
-        match pick {
+        let summary = match pick {
             Some(side) => {
                 if side != c.in_place {
                     match self.side_bytes(&c, side)? {
@@ -1333,7 +1332,7 @@ impl Vault {
                     self.trash_file(cp)?;
                 }
                 let who = if side == Side::Mine { &c.mine } else { &c.theirs };
-                summary = format!("Resolved the sync conflict on {}: kept the version from {}", c.path, who.device_name);
+                format!("Resolved the sync conflict on {}: kept the version from {}", c.path, who.device_name)
             }
             None => {
                 let other = if c.in_place == Side::Mine { Side::Theirs } else { Side::Mine };
@@ -1351,12 +1350,12 @@ impl Vault {
                         copy = Some(name);
                     }
                 }
-                summary = match copy {
+                match copy {
                     Some(p) => format!("Resolved the sync conflict on {}: kept both, the other version is {p}", c.path),
                     None => format!("Resolved the sync conflict on {}: kept the file", c.path),
-                };
+                }
             }
-        }
+        };
         st.resolved.insert(c.id.clone());
         st.conflicts.retain(|x| x.id != c.id);
         self.save_sync_state(&st)?;

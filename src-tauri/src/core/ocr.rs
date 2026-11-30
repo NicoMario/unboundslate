@@ -86,7 +86,7 @@ pub fn parse_path(d: &str) -> Vec<Vec<(f32, f32)>> {
     let mut nums: Vec<f32> = Vec::new();
     let mut cmd = 'M';
     let flush = |cmd: char, nums: &mut Vec<f32>, paths: &mut Vec<Vec<(f32, f32)>>| {
-        for (i, pair) in nums.chunks_exact(2).enumerate() {
+        for (i, pair) in nums.as_chunks::<2>().0.iter().enumerate() {
             if (cmd == 'M' && i == 0) || paths.is_empty() {
                 paths.push(Vec::new());
             }

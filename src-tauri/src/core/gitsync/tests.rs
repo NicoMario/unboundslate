@@ -60,7 +60,7 @@ fn files_of(v: &Vault) -> Vec<String> {
         .into_iter()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().strip_prefix(v.root()).unwrap().to_string_lossy().to_string())
+        .map(|e| e.path().strip_prefix(v.root()).unwrap().to_string_lossy().replace('\\', "/")) // vault paths use "/" on every OS
         .filter(|p| (!p.starts_with(".git/") && !p.starts_with(".unboundslate/")) || KEPT_META_FILES.iter().any(|k| p == &format!(".unboundslate/{k}")))
         .collect();
     out.sort();

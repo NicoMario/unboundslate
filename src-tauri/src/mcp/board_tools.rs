@@ -11,11 +11,18 @@ use crate::core::board_ai::{BoardNotesInput, ClusterInput};
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::vault::Vault;
 
-pub const NAMES: &[&str] = &["cluster_board", "board_to_notes", "summarize_board"];
-pub const WRITE: &[&str] = &["cluster_board", "board_to_notes"];
+pub const NAMES: &[&str] = &["propose_workshop", "cluster_board", "board_to_notes", "summarize_board"];
+pub const WRITE: &[&str] = &["propose_workshop", "cluster_board", "board_to_notes"];
 
 pub fn definitions() -> Vec<Value> {
     vec![
+        json!({
+            "name":"propose_workshop","description":"Submit group or action suggestions to the facilitator's review inbox. Each row names actual public sticky ids. No cards move until human review. dry_run previews the inbox entry. Logged and undoable.",
+            "inputSchema":{"type":"object","additionalProperties":false,"properties":{
+                "canvas":{"type":"string"},"kind":{"enum":["group","action"],"type":"string"},
+                "rows":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"label":{"type":"string"},"members":{"type":"array","items":{"type":"string"}}},"required":["label","members"]}},
+                "dry_run":{"type":"boolean"}},"required":["canvas","kind","rows"]}
+        }),
         json!({
             "name": "cluster_board",
             "title": "Cluster stickies by topic",
@@ -62,6 +69,11 @@ fn parse<T: serde::de::DeserializeOwned>(a: &Value) -> CoreResult<T> {
 /// Run one of [`NAMES`]; `None` for other tools.
 pub fn call(vault: &Vault, name: &str, a: &Value, agent: Option<&str>) -> Option<CoreResult<(Value, Option<ActionView>)>> {
     Some((|| match name {
+        "propose_workshop" => {
+            let input: crate::core::workshop::Suggest = parse(a)?;
+            if input.dry_run { return Ok((vault.propose_workshop(&input, agent)?.0, None)); }
+            vault.agent_write(name, agent, || vault.propose_workshop(&input, agent))
+        }
         "cluster_board" => {
             let input: ClusterInput = parse(a)?;
             if input.dry_run {

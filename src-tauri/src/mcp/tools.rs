@@ -49,6 +49,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     // --- history ---
     "restore_version", "add_comment", "resolve_comment",
     // --- content ---
+    // --- guided workshop --- opt-in proposal inbox
+    "propose_workshop",
     "cluster_board",
     "board_to_notes",
 ];

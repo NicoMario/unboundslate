@@ -53,6 +53,8 @@ interface SlateState {
   doc: NodeDocument | null;
   /** Selected canvas id on Canvas. */
   canvasId: string | null;
+  // --- guided workshop --- a vault backlink can focus its original canvas item
+  canvasItem: string | null;
   commandOpen: boolean;
   commandText: string;
   focus: Focus | null;
@@ -156,6 +158,7 @@ export const useSlate = create<SlateState>((set, get) => ({
   taskId: null,
   doc: null,
   canvasId: null,
+  canvasItem: null,
   commandOpen: false,
   commandText: "",
   focus: null,
@@ -237,10 +240,12 @@ export const useSlate = create<SlateState>((set, get) => ({
     const seq = ++docSeq;
     try {
       // --- conventions/ux --- a checkbox task opens the note it is written in
-      const doc = await api.getNode(checkboxNote(reference) ?? reference);
+      // --- guided workshop --- resolve the board and its item separately
+      const item = /^(.*\.canvas\.json)#\^(.+)$/.exec(reference);
+      const doc = await api.getNode(item?.[1] ?? checkboxNote(reference) ?? reference);
       if (seq !== docSeq) return;
       if (doc.context.node.kind === "canvas") {
-        set({ canvasId: doc.context.node.id });
+        set({ canvasId: doc.context.node.id, canvasItem: item?.[2] ?? null });
         get().go("canvas");
         return;
       }
@@ -300,7 +305,7 @@ export const useSlate = create<SlateState>((set, get) => ({
   },
 
   openCanvas: (id) => {
-    set({ canvasId: id });
+    set({ canvasId: id, canvasItem: null });
     get().go("canvas");
   },
 

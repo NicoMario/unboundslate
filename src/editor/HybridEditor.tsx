@@ -182,7 +182,7 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
     if (!editor || !outline) return;
     let timer: number | undefined;
     let frame = 0;
-    const scroller = scrollerOf(editor.view.dom as HTMLElement);
+    let scroller: HTMLElement | null = null;
     const publish = () => {
       if (editor.isDestroyed) return;
       const { headings, links } = collectOutline(editor.state.doc);
@@ -207,14 +207,22 @@ export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, n
       });
     };
     const onFocus = () => publish();
-    // Off the opening path: the note paints first.
-    timer = window.setTimeout(publish, 0);
     editor.on("update", onChange);
     editor.on("focus", onFocus);
-    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    // A StrictMode remount may reattach EditorContent after this effect.
+    const bindScroller = () => {
+      scroller?.removeEventListener("scroll", onScroll);
+      scroller = scrollerOf(editor.view.dom as HTMLElement);
+      scroller?.addEventListener("scroll", onScroll, { passive: true });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(publish, 0);
+    };
+    editor.on("mount", bindScroller);
+    if (!editor.isDestroyed) bindScroller();
     return () => {
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
+      editor.off("mount", bindScroller);
       editor.off("update", onChange);
       editor.off("focus", onFocus);
       scroller?.removeEventListener("scroll", onScroll);

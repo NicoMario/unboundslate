@@ -18,6 +18,9 @@
 // what agents read; the right column shows it live.
 import { Dock } from "./Dock"; // --- stage v4 ---
 import { useStage } from "./stage"; // --- stage v4 ---
+// --- guided workshop --- private desk beside the ordinary board
+import { WorkshopDesk } from "./facilitation/WorkshopDesk";
+import { scriptOf } from "./facilitation/workshop";
 import { useBoardFacilitation } from "./facilitation/useBoardFacilitation"; // --- facilitation ---
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -314,7 +317,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
 
   // ---- persistence -------------------------------------------------------
 
-  const flush = useCallback(async () => {
+  // --- guided workshop --- dependent actions need to receive a save failure
+  const flush = useCallback(async (requireSaved = false) => {
     window.clearTimeout(saveTimer.current);
     const current = docRef.current;
     const text = JSON.stringify(current);
@@ -332,6 +336,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
     } catch (e) {
       setSaving("dirty");
       setError(errorMessage(e));
+      if (requireSaved) throw e;
     }
   }, [board.path, onSaved, setError]);
 
@@ -415,7 +420,12 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
       cam.setSize(el.clientWidth, el.clientHeight); // --- engine ---
       if (!fitted.current && el.clientWidth > 0) {
         fitted.current = true;
-        cam.set(fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
+        // --- guided workshop --- a provenance link opens the actual source sticky
+        const item = useSlate.getState().canvasItem;
+        const source = item && docRef.current.nodes.find(n => n.id === item);
+        if (source) setSel(new Set([source.id]));
+        cam.set(source ? fitView(nodeBox(source), el.clientWidth, el.clientHeight, 140, 1.2) : fitView(bounds(docRef.current.nodes), el.clientWidth, el.clientHeight));
+        if (item) useSlate.setState({ canvasItem: null });
       }
     });
     ro.observe(el);
@@ -1432,6 +1442,17 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* --- guided workshop --- saved scripts reopen on their own board */}
+        {scriptOf(doc) && (
+          <WorkshopDesk path={board.path} doc={doc} current={() => docRef.current} commit={commit} flush={() => flush(true)} reload={takeIncoming}
+            showCard={(id) => {
+              const card = doc.nodes.find(n => n.node_ref === id);
+              if (!card) return;
+              setSel(new Set([card.id]));
+              setView(fitView(nodeBox(card), size.w, size.h, 140, 1.2));
+            }}
+          />
+        )}
         <div className="contents">
         {/* --- stage v4 --- tools live in the Dock at the bottom; the board actions float top right */}
         <div data-overlay="" className="absolute top-3 right-3 z-20 flex h-10 items-center gap-5 border border-rule px-4 whitespace-nowrap text-steel" style={{ background: "var(--stage-chrome)" }} onPointerDown={(e) => e.stopPropagation()}>
@@ -1456,7 +1477,7 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
           </button>
         </div>
           {panel === "export" && (
-            <ExportMenu hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
+            <ExportMenu workshop={!!scriptOf(doc)} hasSelection={sel.size > 0} onPick={(f, selection) => void runExport(f, selection)} />
           )}
           {/* --- content --- */}
           {panel === "arrange" && <ArrangeMenu {...actionCtx} onClose={() => setPanel(null)} />}
@@ -1794,7 +1815,7 @@ const EXPORTS: { f: ExportFormat; label: string; note: string }[] = [
   { f: "json", label: "JSON Canvas", note: "the board file" },
 ];
 
-function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
+function ExportMenu({ workshop, hasSelection, onPick }: { workshop: boolean; hasSelection: boolean; onPick: (f: ExportFormat, selection: boolean) => void }) {
   const [selection, setSelection] = useState(hasSelection);
   return (
     <div role="menu" aria-label="Export" className="absolute top-14 right-3 z-30 w-72 border border-rule bg-carbon" onPointerDown={(e) => e.stopPropagation()}>
@@ -1810,7 +1831,7 @@ function ExportMenu({ hasSelection, onPick }: { hasSelection: boolean; onPick: (
       {EXPORTS.map((x) => (
         <button key={x.f} role="menuitem" onClick={() => onPick(x.f, selection && (x.f === "png" || x.f === "svg" || x.f === "pdf"))} className="flex w-full items-baseline justify-between gap-4 px-4 py-2 text-left hover:bg-graphite">
           <span className="text-bone">{x.label}</span>
-          <span className="text-[12px] text-steel">{x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>
+          <span className="text-[12px] text-steel">{workshop && (x.f === "json" || x.f === "md") ? "public workshop wall" : x.f === "pdf" && selection ? "the selection on one page" : x.note}</span>
         </button>
       ))}
     </div>

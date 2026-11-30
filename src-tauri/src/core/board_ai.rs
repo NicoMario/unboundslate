@@ -44,7 +44,7 @@ fn text_of(n: &CanvasNode) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-fn is_content_sticky(n: &CanvasNode) -> bool {
+pub(super) fn is_content_sticky(n: &CanvasNode) -> bool {
     n.kind == CanvasNodeKind::Sticky && !is_prompt(n) && text_of(n).is_some() && n.extra.get("hidden").and_then(Value::as_bool) != Some(true)
 }
 
@@ -747,7 +747,7 @@ pub fn summary_markdown(c: &Canvas, board_title: &str) -> String {
     out
 }
 
-fn add_link(n: &mut CanvasNode, link: Value) {
+pub(super) fn add_link(n: &mut CanvasNode, link: Value) {
     let list = n.extra.entry("links".to_string()).or_insert_with(|| json!([]));
     if let Some(a) = list.as_array_mut() {
         if !a.contains(&link) {
@@ -798,7 +798,7 @@ impl Vault {
         Ok(summary_markdown(&b.canvas, &title))
     }
 
-    fn note_path(&self, client: Option<&str>, title: &str, folder: Option<&str>, taken: &HashSet<String>) -> CoreResult<String> {
+    pub(super) fn note_path(&self, client: Option<&str>, title: &str, folder: Option<&str>, taken: &HashSet<String>) -> CoreResult<String> {
         let mut rel = self.conventional_path("note", client, title, folder)?;
         let mut n = 1;
         while taken.contains(&rel) {

@@ -523,3 +523,29 @@ The browser preview mocks the new commands too. In dev builds the editor instanc
 - Git documentation, `git log --follow` and `git show <rev>:<path>`: https://git-scm.com/docs/git-log , https://git-scm.com/docs/git-show
 - The teardowns in `docs/research/obsidian.md`, `notion.md` and `onenote.md` (history and comment features of those products).
 - No studies or YouTube videos were used.
+
+## Opening decisions from the workshop
+
+### Before
+
+Opening a workshop decision could mount the outline effect while the TipTap view was detached during a React StrictMode remount. The decision file existed, but its contents could fail to appear.
+
+### Now
+
+The outline binds its scroll listener when the editor view mounts and releases the listener on cleanup. The decision opens in Knowledge and each source link focuses its original board sticky.
+
+```mermaid
+flowchart LR
+    Decision[Workshop decision] --> Knowledge[Knowledge editor]
+    Knowledge --> Mount[Bind outline to mounted view]
+    Knowledge --> Link[Select a source link]
+    Link --> Sticky[Focus original board sticky]
+```
+
+### Watch out for
+
+The large-note measurement used a synthetic 5,000-line, 461,886-byte note in the production WebKit preview. The longest frame during each of three warm reopens was 213, 187 and 252 ms. A synchronous single-character TipTap edit took 8, 5 and 4 ms. These numbers measure the editor UI, separately from the indexed note-switch benchmark.
+
+### Sources
+
+[Editor outline lifecycle](../src/editor/HybridEditor.tsx), [synthetic vault generator](../scripts/bench/gen_vault.py) and [workshop acceptance](canvas.md#guided-approval-workshop). No external sources were used.

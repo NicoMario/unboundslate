@@ -1238,6 +1238,9 @@ pub fn run() {
             gitsync::gitsync_now,
             gitsync::gitsync_disconnect,
             // --- content ---
+            // --- guided workshop --- reviewed changes and linked synthesis
+            board_ai::workshop_review,
+            board_ai::workshop_finish,
             board_ai::board_cluster_plan,
             board_ai::board_notes,
             board_ai::board_summary,

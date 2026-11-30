@@ -24,6 +24,7 @@ import { editorMock } from "./editorMock"; // --- editor ---
 import { historyMock } from "./historyMock";
 // --- C2-work --- Board v4 settings, views, field edits; ?board=rich
 import { boardMock, enrichBoard } from "./preview-board";
+import { guidedMock } from "./preview-guided"; // --- guided workshop ---
 import { workshopBoard } from "./preview-workshop"; // --- C1-facilitation ---
 
 type Any = Record<string, any>;
@@ -167,6 +168,9 @@ mockWindows("main");
 mockIPC((cmd, args) => {
   const a = (args ?? {}) as Any;
   if (cmd.startsWith("plugin:event|")) return 0;
+  // --- guided workshop --- same entry points as the native desk
+  const guided = guidedMock(cmd, a, fx);
+  if (guided !== undefined) return guided;
   // --- calendar ---
   const cal = calendarMock(cmd, a, fx, blocksFor);
   if (cal !== undefined) return cal;

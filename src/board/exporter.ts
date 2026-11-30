@@ -3,6 +3,7 @@
 // to svg2pdf in Rust (vector, one page per frame). The desktop app saves
 // through the system save dialog; the browser preview downloads the file
 // (and builds a raster PDF itself, as it has no Rust side).
+import { publicExport, scriptOf } from "./facilitation/workshop";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -235,6 +236,10 @@ export interface ExportInput {
 /** Export the board; resolves to the saved file name, or null when cancelled. */
 export async function exportBoard(format: ExportFormat, i: ExportInput): Promise<string | null> {
   const base = (i.title || "Board").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Board";
+  if (scriptOf(i.doc)) {
+    const wall = publicExport(i.doc);
+    i = { ...i, doc: wall.canvas, markdown: wall.markdown };
+  }
   const part = i.selection?.size ? " (selection)" : "";
   if (format === "md") return deliver(`${base}.md`, format, i.markdown);
   if (format === "json") return deliver(`${base}.canvas.json`, format, JSON.stringify(i.doc, null, 2) + "\n");

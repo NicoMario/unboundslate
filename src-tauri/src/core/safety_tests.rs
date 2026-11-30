@@ -161,6 +161,7 @@ fn dry_run_calls() -> Vec<(&'static str, Value)> {
         ("upsert_automation", json!({"name": "Dry rule", "trigger": {"kind": "task_created"}, "actions": [{"kind": "add_tag", "value": "dry"}]})),
         ("upsert_automation", json!({"id": "r-demo-merged", "remove": true})),
         ("schedule_task", json!({"task": "clients/acme-corp/tasks/latency-test-plan.md", "start": "2099-03-02T10:00", "minutes": 30})),
+        ("propose_workshop", json!({"canvas":"clients/acme-corp/architecture-workshop.canvas.json","kind":"group","rows":[{"label":"Latency","members":["s1"]}]})),
         // --- content --- board actions
         ("cluster_board", json!({"canvas": "clients/acme-corp/architecture-workshop.canvas.json", "method": "lexical", "k": 2})),
         ("board_to_notes", json!({"canvas": "clients/acme-corp/architecture-workshop.canvas.json", "kind": "backlog"})),
@@ -178,6 +179,9 @@ fn every_write_tool_honours_dry_run() {
     let versions = call(&v, "list_versions", json!({"ref": "Welcome.md"})).unwrap();
     let old_version = versions["versions"].as_array().unwrap().last().unwrap()["id"].as_str().unwrap().to_string();
     let thread = call(&v, "add_comment", json!({"ref": "Welcome.md", "quote": "real", "text": "Why?"})).unwrap()["result"]["thread"].as_str().unwrap().to_string();
+    let mut workshop = v.board("clients/acme-corp/architecture-workshop.canvas.json").unwrap();
+    workshop.canvas.extra.insert("workshopScript".into(), json!({"current":"collect"}));
+    v.save_board(&workshop.path,&workshop.canvas).unwrap();
     let before = snapshot(dir.path());
     let mut covered: Vec<&str> = Vec::new();
     let mut calls = dry_run_calls();

@@ -84,3 +84,5 @@ pub mod work_board;
 
 pub use error::{CoreError, CoreResult};
 pub use vault::Vault;
+
+pub mod workshop;

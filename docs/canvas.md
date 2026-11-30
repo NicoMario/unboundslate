@@ -600,3 +600,43 @@ flowchart LR
 - MDN: GestureEvent, https://developer.mozilla.org/en-US/docs/Web/API/GestureEvent ; WheelEvent.deltaMode, https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent/deltaMode ; `@font-face` `font-feature-settings`, https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-feature-settings ; `imageSmoothingQuality`, https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingQuality .
 - Yjs, https://github.com/yjs/yjs ; Automerge, https://automerge.org ; Loro, https://loro.dev ; fractional indexing (David Greenspan), https://observablehq.com/@dgreensp/implementing-fractional-indexing .
 - These pages were not re-read in this session; they are the references the research teardowns cite. No studies or videos were used. All numbers are our own measurements.
+
+## Guided approval workshop
+
+### Before
+
+In the rehearsal with the original workshop board, the facilitator had to close voting results before reaching Arrange to try clustering. The synthesis preview offered 19 files. Getting from the two selected causes to one decision and one assigned task required leaving that flow.
+
+### Now
+
+Choose **Canvas → Freigabe-Workshop** to create a board titled **Warum dauern unsere Freigaben so lange?**. Preparation shows digital stickies, two voting dots per person and the working wall. The four steps take 8, 7, 5 and 10 minutes by default. Click a step name to edit its title, duration, public prompt and private notes. The arrow buttons change the order.
+
+The main window keeps the current prompt, timer and facilitator notes together. **Publikumsfenster öffnen** opens the public wall in its own window. The facilitator can extend the clock or jump to any step. Going back keeps the same stickies, cause frames and voting session. Vote on cause frames, taking turns at the facilitator’s device.
+
+After collecting, choose **Gruppierung ausprobieren** for a local lexical proposal. Review the source, labels and affected stickies on the wall. Rename a group, move a sticky, select a subset or discard the proposal. An optional MCP agent can submit a grouping or action for the same review. A sticky edited or moved since the suggestion gets flagged. Concurrent board changes trigger another review before a write can replace them.
+
+At closeout, select two distinct causes, name the decision and the task, and enter the assignee. The synthesis creates one decision note and one Work task, with source IDs and links to the individual stickies. Both appear as linked board cards. Open the task in Work, change its state and use **Karte auf der Wand zeigen** to return to its live card. A completed closeout reuses the board’s receipt and keeps later Work edits.
+
+
+```mermaid
+flowchart LR
+    Gather[Collect observations] --> Group[Review groups]
+    Group --> Vote[Prioritise causes]
+    Vote --> Record[Record decision and task]
+    Record --> Work[Open linked task in Work]
+```
+
+### Watch out for
+
+The workshop script and its controls use German. The vault board contains the facilitator’s script. Share a workshop export for the public wall. JSON, Markdown, SVG, PNG and PDF are generated from the public projection, which omits private notes, individual ballots and pending suggestions.
+
+The desktop acceptance run used two native macOS windows on one physical display. It collected twelve fictional observations, four each about missing cover, incomplete documents and unclear deadlines. The facilitator extended the timer, discarded the first grouping and renamed three groups on the second attempt. Two voters awarded two points to documents and one to cover. The decision **Jede Freigabe erhält eine Vertretung** and the task **Checkliste für Freigabeunterlagen erstellen** each linked to their four original stickies. The task was assigned to Alex Morgan, marked done in Work and reopened as a board card. Repeating closeout left one file of each kind.
+
+WebKit preview covered 1024, 1440 and 1920 px in both themes, Chromium preview in light mode. The preview also exercised a concurrent human edit during partial acceptance and all five public exports. Native Windows and two physical displays remain unmeasured.
+
+In headed WebKit at DPR 2, the 10,000-item board first painted in 190 ms, pan and zoom p95 were 18 ms and the 200-item drag averaged 60 fps with one dropped frame. At 25,000 items first paint was 546 ms and pan and zoom p95 were 17–18 ms. An earlier DPR 1 run recorded 255 ms p95 for the 25,000-item pan at 10% zoom. These are browser measurements of the existing mixed-object benchmark.
+
+
+### Sources
+
+[Mural research](research/mural.md), [workshop desk](../src/board/facilitation/WorkshopDesk.tsx), [audience window](../src/board/facilitation/WorkshopWall.tsx) and [workshop persistence](../src-tauri/src/core/workshop.rs). Measurements come from the synthetic rehearsal and the board benchmark. No additional external sources were used.

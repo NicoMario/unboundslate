@@ -14,6 +14,8 @@ Clear space = node diameter. Below 24 px use the one-colour version.
 | `mark-mono-dark.svg` | One colour, on light backgrounds |
 | `mark-mono-light.svg` | One colour, on dark backgrounds |
 | `lockup-horizontal-on-dark.svg` | Mark + wordmark (Geist 500, uppercase, tracking 0.3em) |
+| [repository-cover.svg](repository-cover.svg) | Editable repository cover with the horizontal lockup and U-Node construction grid. Use Geist when exporting. |
+| [repository-cover.png](repository-cover.png) | 1280 × 640 export for the repository README and GitHub social preview. |
 | `../public/logo.svg` | App icon source (Carbon field) |
 
 ## Colour

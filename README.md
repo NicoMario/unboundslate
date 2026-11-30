@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="public/logo.svg" width="96" alt="UnboundSlate logo" />
-
-# UnboundSlate
+<h1><img src="brand/repository-cover.png" width="100%" alt="UnboundSlate — Notes, boards and tasks. One local workspace for people and AI agents." /></h1>
 
 **Local-first knowledge base, infinite canvas and project workspace that people and AI agents share.**
 

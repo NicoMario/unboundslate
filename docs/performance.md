@@ -195,6 +195,18 @@ Measured in foreground Playwright WebKit 27.2 on macOS 27.2, Apple M4 with 10 CP
 
 Values are p95 frame interval / mean frame rate / number of intervals above 25 ms. The 200-item drag averaged 60 fps on both boards. The 25k sweep stayed within its 25 ms p95 budget. At 10k the 19 ms worst-case p95 was one millisecond above this run's idle calibration and above the nominal 16.7 ms target.
 
+The debug desktop app repeated the scenarios in its foreground WKWebView at the same board size and DPR. The three idle CPU samples before launch were 84/88/85% for 10k and 84/85/90% for 25k.
+
+| Desktop run | 10k | 25k |
+| --- | ---: | ---: |
+| Idle calibration, p95 | 18 ms | 18 ms |
+| Pan at fit, 10%, 40% and 100%, p95 | 18 ms at each zoom | 18 ms at each zoom |
+| Pinch sweep, p95 | 19 ms | 18 ms |
+| Drag 200, p95 / fps / intervals over 25 ms | 18 ms / 60 / 0 | 18 ms / 59.9 / 1 |
+| First paint | 131 ms | 504 ms |
+
+The same desktop harness also ran the base revision (`2527639`) at 10k on this machine. First paint was 133 ms, the drag was 60 fps, and the pinch sweep was 18 ms p95 against 17 ms idle. The new editor's 19 ms sweep was also 1 ms above its idle calibration. These are individual runs, with two intervals over 25 ms in the new sweep and one in the base sweep.
+
 ### Watch out for
 
 WebKit's integer frame timestamps include display scheduling and other activity on the host. The initial CPU samples describe the start of each run. The first pinch through a dense area includes cold raster work.

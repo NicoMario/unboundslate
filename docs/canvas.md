@@ -641,7 +641,7 @@ flowchart LR
 | Manual edge edits to insert the check | 3 | 0 |
 | Manual edge edits after moving the right half | 0 | 0 |
 
-The count starts on the open board with the selection tool. Each explicit activation of Shapes also opens its palette. Automatic return to Select, typing and selecting diagram items are excluded. Both runs used boxes for the ordinary steps and the existing decision diamond. The original run placed the two branch boxes from the palette. The direct run dragged them from the decision. In a separate chain, five successive connected shapes were named with zero visits to the dock.
+The count starts on the open board with the selection tool. Each explicit activation of Shapes also opens its palette. Automatic return to Select, typing and selecting diagram items are excluded. Both runs used boxes for the ordinary steps and the existing decision diamond. The original run placed the two branch boxes from the palette. The direct run dragged them from the decision. In a separate chain, five successive connected shapes were named with zero visits to the dock. A frame around the finished process was presented full screen. Esc returned to the editor with the same six edges.
 
 ### Watch out for
 

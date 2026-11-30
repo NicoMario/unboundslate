@@ -152,7 +152,7 @@ flowchart LR
 | 25 000+ file vaults | ◐ | Not measured |
 | Apple Silicon build, Keychain, global shortcut | ✅ | |
 | Windows 10/11 x64: core compiles, clippy clean | ✅ | `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` clean (checked from a Mac); CI on `windows-latest` ([platforms.md](platforms.md)) |
-| Windows: app runs, tests pass on Windows | ◐ | Not started on a PC yet; CI matrix (macOS + Windows) configured, first run pending |
+| Windows: app runs, tests pass on Windows | ◐ | All Rust and frontend tests pass on `windows-latest` in CI (first green run 1 Dec 2026, after fixing Git sync merges without a git identity and CRLF rewrites under Git for Windows); the app has not been started on a PC yet |
 | Windows: secrets in Credential Manager | ◐ | `keyring` `windows-native` (before: in-memory mock on Windows); not exercised on a device |
 | Windows: OCR | ✗ | No recognizer; `get_schema → platform.ocr.available = false` and Settings say so. `Windows.Media.Ocr` planned |
 | Windows: folders, cloud folders, online-only files | ◐ | `%APPDATA%` / `%LOCALAPPDATA%`; OneDrive, Google Drive letter, Dropbox `info.json`, iCloud for Windows, UNC; unit-tested with injected paths and environment |
@@ -160,7 +160,7 @@ flowchart LR
 | Atomic save on Windows (target held open by another program) | ◐ | Rename replaces; errors 5/32/33 retried ~1.3 s; logic unit-tested, not against a real lock |
 | Windows: Explorer reveal, links, Git without console windows | ◐ | `explorer /select`, `rundll32`, `CREATE_NO_WINDOW` |
 | Windows: Ctrl labels and handlers, F11 stage, Ctrl+Alt+Space capture, native title bar | ◐ | Labels unit-tested and checked in screenshots (`?platform=windows`); not seen in WebView2 yet |
-| Windows installer (NSIS + MSI, WebView2 bootstrapper) | ◐ | Configured in `tauri.windows.conf.json`, not built yet, unsigned |
+| Windows installer (NSIS + MSI, WebView2 bootstrapper) | ◐ | Built by `release.yml` on `windows-latest` (setup.exe and msi in the draft release), unsigned; not installed on a PC yet |
 | Windows on ARM (arm64) | ✗ | Not built, not in CI |
 | Trackpad gestures | ✅ | Pinch and two-finger pan on the canvas |
 | iOS / iPadOS companion | ✗ | |
@@ -172,7 +172,7 @@ flowchart LR
 | Importers: Notion | ✅ | Pages, databases with inferred columns, links, assets |
 | Importers: Mural / Miro, Jira / Trello, ICS | ✅ | From export files, offline, with dry run and Undo ([import.md](import.md)); Miro and Notion field names not yet checked against real exports |
 | Signed and notarised app | ✗ | Releases are ad-hoc signed (macOS) and unsigned (Windows) on purpose ([releases.md](releases.md)) |
-| Downloadable release (macOS dmg, Windows installers, CLI zips) | ◐ | Draft pre-release workflow `release.yml`; macOS bundle built and ad-hoc signed locally; not yet run on GitHub, Windows and Intel builds unverified ([releases.md](releases.md)) |
+| Downloadable release (macOS dmg, Windows installers, CLI zips) | ◐ | `release.yml` builds all three targets on GitHub into a draft pre-release (Intel without the semantic model); none of the downloads has been installed on another machine yet ([releases.md](releases.md)) |
 | Command-line tool `unboundslate-cli` (serve, mcp, import, conventions, check) | ✅ | Console program on every OS, shipped in the app and as a zip ([releases.md](releases.md#the-command-line-tool)) |
 | The app in a browser (`unboundslate-cli serve`) | ◐ | Real vault through the app's own IPC router, local only, session cookie; all main screens checked in WebKit and Chrome. No presenter window or workshop wall, no global capture ([releases.md](releases.md#browser-mode-unboundslate-cli-serve)) |
 | Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | The [screenshot gallery](../README.md#screenshots) uses fictional data. CC BY-SA canvases are credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |

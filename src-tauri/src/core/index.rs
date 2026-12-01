@@ -2487,7 +2487,7 @@ mod tests {
             .join()
             .unwrap();
         assert_eq!(seen, (true, false));
-        assert!(t.elapsed() < Duration::from_millis(500));
+        assert!(t.elapsed() < crate::core::test_time::limit(Duration::from_millis(500)));
         // The writing thread sees its own batch.
         assert!(idx.get_summary("n2").unwrap().is_some());
         batch.finish().unwrap();
@@ -2506,7 +2506,7 @@ mod tests {
         let t = std::time::Instant::now();
         let err = idx.read_with(Some(Duration::from_millis(50))).query_row(slow, [], |r| r.get::<_, i64>(0)).unwrap_err();
         assert!(is_interrupt(&err), "{err}");
-        assert!(t.elapsed() < Duration::from_secs(1), "stopped after {:?}", t.elapsed());
+        assert!(t.elapsed() < crate::core::test_time::limit(Duration::from_secs(1)), "stopped after {:?}", t.elapsed());
         // Dropping the guard clears the deadline: every reader runs the next query normally.
         for _ in 0..READERS {
             assert_eq!(idx.read_with(None).query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
@@ -2523,7 +2523,7 @@ mod tests {
         assert!(fts_terms(&huge).len() <= MAX_TERMS);
         let t = std::time::Instant::now();
         assert!(idx.search(&huge, &NodeFilter::default(), SearchMode::Hybrid).is_ok());
-        assert!(t.elapsed() < Duration::from_secs(5));
+        assert!(t.elapsed() < crate::core::test_time::limit(Duration::from_secs(5)));
         let many: String = (0..5000).map(|i| format!("w{i} ")).collect();
         assert_eq!(fts_terms(&many).len(), MAX_TERMS);
     }

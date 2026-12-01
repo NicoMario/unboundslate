@@ -298,7 +298,8 @@ mod tests {
         let a = save_attachment(&v, "Screenshot 2026-11-26 at 10.00.png", &png).unwrap();
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         eprintln!("attachment write: {ms:.2} ms ({} bytes)", png.len());
-        assert!(ms < 300.0, "write took {ms} ms");
+        let max = crate::core::test_time::limit(std::time::Duration::from_millis(300));
+        assert!(t.elapsed() < max, "write took {ms} ms (limit {max:?})");
         assert_eq!(a.kind, "image");
         assert!(a.path.starts_with("assets/") && a.path.ends_with(".png"), "{}", a.path);
         assert_eq!(std::fs::read(v.root().join(&a.path)).unwrap(), png);

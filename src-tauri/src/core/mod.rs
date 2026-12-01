@@ -78,6 +78,9 @@ pub mod editor_files;
 // --- history --- version history, inline comments, extensions
 pub mod comments;
 pub mod extensions;
+// --- ci --- wall-clock limits in tests (slack on shared CI runners)
+#[cfg(test)]
+pub(crate) mod test_time;
 pub mod history;
 // --- C2-work ---
 pub mod work_board;

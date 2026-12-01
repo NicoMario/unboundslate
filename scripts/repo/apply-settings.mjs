@@ -21,7 +21,11 @@ const cfg = JSON.parse(readFileSync(join(dir, "repository.json"), "utf8"));
 let failures = 0;
 
 const show = (v) => JSON.stringify(v);
+// GitHub returns defaults the files leave out (e.g. `required_reviewers: []` in a
+// ruleset), so a setting is as configured when every value in the file matches.
+// Lists must match in full.
 function same(want, have) {
+  if (Array.isArray(want)) return Array.isArray(have) && want.length === have.length && want.every((v, i) => same(v, have[i]));
   if (want && typeof want === "object") return Object.entries(want).every(([k, v]) => same(v, have?.[k]));
   return want === have;
 }
@@ -110,17 +114,17 @@ for (const file of cfg.rulesets) {
   const norm = (r) =>
     r && {
       enforcement: r.enforcement,
-      conditions: show(r.conditions),
-      bypass: show((r.bypass_actors || []).map((b) => [b.actor_id, b.actor_type, b.bypass_mode])),
-      rules: show(
-        [...(r.rules || [])]
-          .map((x) => ({ type: x.type, parameters: x.parameters || {} }))
-          .sort((p, q) => p.type.localeCompare(q.type)),
-      ),
+      conditions: r.conditions,
+      bypass: (r.bypass_actors || []).map((b) => [b.actor_id, b.actor_type, b.bypass_mode]),
+      rules: Object.fromEntries((r.rules || []).map((x) => [x.type, x.parameters || {}])),
     };
   const want = norm(spec);
   const have = norm(current);
-  const fields = have ? Object.keys(want).filter((k) => want[k] !== have[k]) : null;
+  const fields = have
+    ? Object.keys(want).filter((k) =>
+        k === "rules" ? Object.keys(want.rules).sort().join() !== Object.keys(have.rules).sort().join() || !same(want.rules, have.rules) : !same(want[k], have[k]),
+      )
+    : null;
   const label = `ruleset "${spec.name}"`;
   if (have && fields.length === 0) {
     console.log(`✓ ${label}: as configured`);

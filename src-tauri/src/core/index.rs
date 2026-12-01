@@ -668,7 +668,7 @@ impl Index {
         let mut idx = Self::init(conn)?;
         // --- performance --- read-only pool (WAL readers never block the writer or each other).
         for _ in 0..READERS {
-            let r = Connection::open_with_flags(
+            let mut r = Connection::open_with_flags(
                 path,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI,
             )?;
@@ -684,7 +684,7 @@ impl Index {
                     let t = d.load(Ordering::Relaxed);
                     t != 0 && now_ms() > t
                 }),
-            );
+            )?;
             idx.readers.push(Reader { conn: Mutex::new(r), deadline });
         }
         Ok(idx)
@@ -2493,6 +2493,24 @@ mod tests {
         batch.finish().unwrap();
         let reader = idx.clone();
         assert!(std::thread::spawn(move || reader.get_summary("n2").unwrap().is_some()).join().unwrap());
+    }
+
+    #[test]
+    fn a_reader_query_over_its_budget_is_stopped() {
+        // --- performance --- the progress handler on each pooled reader stops a
+        // runaway query once the reader's deadline has passed (QUERY_BUDGET).
+        let dir = tempfile::tempdir().unwrap();
+        let idx = Index::open(&dir.path().join("i.sqlite")).unwrap();
+        // Counts to 50 million: seconds of work, so it only fails fast if it is stopped.
+        let slow = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 50000000) SELECT count(*) FROM c";
+        let t = std::time::Instant::now();
+        let err = idx.read_with(Some(Duration::from_millis(50))).query_row(slow, [], |r| r.get::<_, i64>(0)).unwrap_err();
+        assert!(is_interrupt(&err), "{err}");
+        assert!(t.elapsed() < Duration::from_secs(1), "stopped after {:?}", t.elapsed());
+        // Dropping the guard clears the deadline: every reader runs the next query normally.
+        for _ in 0..READERS {
+            assert_eq!(idx.read_with(None).query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // A rule that cries wolf costs every contributor time, so the false-positive
 // cases matter as much as the hits.
 import { describe, expect, it } from "vitest";
-import { lineProblems, sizeLabel, titleProblems } from "./rules.mjs";
+import { lineProblems, outsideComments, sizeLabel, titleProblems } from "./rules.mjs";
 
 const rules = (file, text) => lineProblems(file, text).map((p) => p.rule);
 const cp = (n) => String.fromCharCode(n);
@@ -97,5 +97,15 @@ describe("sizeLabel", () => {
       "size: L",
       "size: XL",
     ]);
+  });
+});
+
+describe("outsideComments", () => {
+  it("keeps only the answer around template hints", () => {
+    expect(outsideComments("<!-- none / which tool and for what -->").trim()).toBe("");
+    expect(outsideComments("<!-- hint --> Claude Code for the tests").trim()).toBe("Claude Code for the tests");
+    expect(outsideComments("none <!-- hint -->").trim()).toBe("none");
+    expect(outsideComments("Copilot <!-- unclosed").trim()).toBe("Copilot");
+    expect(outsideComments("a <!-- x --> b <!-- y --> c")).toBe("a  b  c");
   });
 });

@@ -8,7 +8,7 @@
 // Needs GITHUB_TOKEN, GITHUB_REPOSITORY and GITHUB_EVENT_PATH (set in Actions).
 // Concept: docs/contribution-pipeline.md § Triage.
 import { event } from "./lib.mjs";
-import { GENERATED, sizeLabel } from "./rules.mjs";
+import { GENERATED, outsideComments, sizeLabel } from "./rules.mjs";
 
 const ev = event();
 const repo = process.env.GITHUB_REPOSITORY;
@@ -94,7 +94,7 @@ async function triagePr() {
   for (const l of have) if (l.startsWith("size: ") && l !== size) await removeLabel(n, l);
   const add = have.has(size) ? [] : [size];
 
-  const ai = /AI assistance:\s*(.+)/i.exec(pr.body || "")?.[1]?.replace(/<!--[\s\S]*?-->/g, "").replace(/[<>]/g, "").trim() ?? "";
+  const ai = outsideComments(/AI assistance:\s*(.+)/i.exec(pr.body || "")?.[1] ?? "").trim();
   if (ai && !/^(none|no|n\/a|-)\.?$/i.test(ai) && !have.has("ai-assisted")) add.push("ai-assisted");
 
   const firstTime = ["FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"].includes(pr.author_association);

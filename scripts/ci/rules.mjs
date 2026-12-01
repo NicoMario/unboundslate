@@ -120,3 +120,17 @@ export function sizeLabel(lines) {
   if (lines < 500) return "size: L";
   return "size: XL";
 }
+
+// The text of a template answer outside <!-- hints -->; an unclosed hint hides the
+// rest. Only used to decide a label, never written anywhere.
+export function outsideComments(s) {
+  let out = "";
+  for (let i = 0; ; ) {
+    const a = s.indexOf("<!--", i);
+    if (a < 0) return out + s.slice(i);
+    out += s.slice(i, a);
+    const b = s.indexOf("-->", a + 4);
+    if (b < 0) return out;
+    i = b + 3;
+  }
+}

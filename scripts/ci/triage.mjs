@@ -94,7 +94,7 @@ async function triagePr() {
   for (const l of have) if (l.startsWith("size: ") && l !== size) await removeLabel(n, l);
   const add = have.has(size) ? [] : [size];
 
-  const ai = /AI assistance:\s*(.+)/i.exec(pr.body || "")?.[1]?.replace(/<!--[\s\S]*?-->/g, "").trim() ?? "";
+  const ai = /AI assistance:\s*(.+)/i.exec(pr.body || "")?.[1]?.replace(/<!--[\s\S]*?-->/g, "").replace(/[<>]/g, "").trim() ?? "";
   if (ai && !/^(none|no|n\/a|-)\.?$/i.test(ai) && !have.has("ai-assisted")) add.push("ai-assisted");
 
   const firstTime = ["FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"].includes(pr.author_association);
@@ -126,7 +126,7 @@ async function triagePr() {
       "<!-- triage:gatekeepers -->",
       `**Note for reviewers:** this pull request changes the checks themselves (${touched
         .slice(0, 6)
-        .map((f) => `\`${f}\``)
+        .map((f) => `\`${f.replace(/[`\r\n]/g, "?")}\``) // file names come from the PR: no breaking out of the code span
         .join(", ")}${touched.length > 6 ? ", …" : ""}). Its CI results come from its own version of those files, so review them line by line before trusting a green run.`,
     );
 

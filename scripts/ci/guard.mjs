@@ -92,11 +92,14 @@ for (const f of findings) report(f.level, `[${f.rule}] ${f.msg}`, f.file, f.line
 const scope = `${r.base.slice(0, 9)}...${String(r.head).slice(0, 9)}, ${added.size} files with added lines, ${changed.length} files changed`;
 if (errors.length === 0) console.log(`guard: ok (${scope})`);
 else console.log(`\nguard: ${errors.length} problem(s) (${scope}). Each line above says how to fix it.`);
+// A Markdown table cell: file names and messages come from the pull request, so
+// backslashes, pipes and line breaks are escaped before the table is written.
+const cell = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 await summary(
   errors.length === 0
     ? `### Guard ✅\nNo rule broken (${scope}).`
     : `### Guard ❌\n| Rule | Where | Fix |\n|---|---|---|\n${errors
-        .map((f) => `| ${f.rule} | ${f.file ? `\`${f.file}${f.line ? `:${f.line}` : ""}\`` : "—"} | ${f.msg.replace(/\|/g, "\\|")} |`)
+        .map((f) => `| ${f.rule} | ${f.file ? cell(`${f.file}${f.line ? `:${f.line}` : ""}`) : "—"} | ${cell(f.msg)} |`)
         .join("\n")}`,
 );
 process.exit(errors.length ? 1 : 0);

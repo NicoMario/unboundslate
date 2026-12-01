@@ -82,7 +82,7 @@ percent-encoding = "2"
 # --- import ---
 # Trello, Jira, Miro, Mural, ICS and Notion importers (CSV exports, Notion zip).
 csv = "1"
-zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # --- history --- compressed snapshots (already in the tree through zip; MIT/Apache-2.0)
 flate2 = "1"
 

@@ -167,7 +167,7 @@ src-tauri/target/release/unboundslate-mcp check --vault /path/g25k --incremental
 
 - Board rendering: the sources of [canvas.md § Rendering engine v4](canvas.md#rendering-engine-v4) and [research/canvas-rendering.md](research/canvas-rendering.md) (benchmark method).
 - SQLite documentation: Write-Ahead Logging (concurrent readers, checkpoints), https://www.sqlite.org/wal.html; PRAGMA reference (`page_size`, `cache_size`, `mmap_size`, `wal_autocheckpoint`, `shrink_memory`), https://www.sqlite.org/pragma.html; FTS5 (rank configuration, `optimize`, BM25, auxiliary functions), https://www.sqlite.org/fts5.html.
-- rusqlite documentation (progress handler, scalar functions, prepared-statement cache), https://docs.rs/rusqlite/0.37.0/rusqlite/.
+- rusqlite documentation (progress handler, scalar functions, prepared-statement cache), https://docs.rs/rusqlite/0.41.1/rusqlite/.
 - Tauri v2 documentation, calling Rust from the frontend (async commands run off the main thread), https://v2.tauri.app/develop/calling-rust/.
 - fastembed-rs `InitOptions` (`with_intra_threads`, `with_max_length`), https://docs.rs/fastembed/5.17.4/fastembed/.
 - The performance audit (local, not committed: it quotes real notes) and its prototype fix for `resolve_links`.

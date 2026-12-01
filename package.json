@@ -12,7 +12,9 @@
     "tauri": "tauri",
     "icons": "node scripts/render-icon.mjs && tauri icon src-tauri/icons/source-1024.png -o src-tauri/icons",
     "mcp": "cargo run --manifest-path src-tauri/Cargo.toml --bin unboundslate-mcp --",
-    "test": "vitest run --exclude \".claude/**\" --exclude \"node_modules/**\""
+    "test": "vitest run --exclude \".claude/**\" --exclude \"node_modules/**\"",
+    "gates": "node scripts/ci/gates.mjs",
+    "guard": "node scripts/ci/guard.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

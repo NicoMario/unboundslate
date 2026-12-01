@@ -1,0 +1,46 @@
+name: Feature request
+description: Propose something new or a better way to do something.
+labels: ["type: feature", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you write: [VISION.md](https://github.com/NicoMario/unboundslate/blob/main/VISION.md) (principles and non-goals), [ROADMAP.md](https://github.com/NicoMario/unboundslate/blob/main/ROADMAP.md) and [docs/parity.md](https://github.com/NicoMario/unboundslate/blob/main/docs/parity.md) may already cover it.
+        Open-ended ideas fit better in Discussions. An issue becomes work once a maintainer marks it **status: accepted**.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Canvas (whiteboard), Work (Kanban, planning), Knowledge (editor, notes), Calendar, Agents (MCP/REST), Sync, Import, Shell (Today, Settings, onboarding), Something else]
+    validations: { required: true }
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposal
+      description: What should happen? Where would it live (one primary action per screen)?
+    validations: { required: true }
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Principles (VISION.md)
+      options:
+        - label: Stays in plain, open files (no new proprietary format)
+        - label: Agent-readable; agent writes go through dry run, audit log and undo
+        - label: Works on macOS and Windows
+        - label: Keeps every performance budget (docs/performance.md)
+  - type: textarea
+    id: prior-art
+    attributes:
+      label: Alternatives and prior art
+      description: How do other tools solve it? Links welcome.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you build it?
+      options: ["Yes, I would like to open the pull request", "Maybe, with guidance", "No"]

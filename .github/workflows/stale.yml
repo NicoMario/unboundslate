@@ -1,0 +1,42 @@
+# Closes only what waits for its author: issues and pull requests labelled
+# "status: needs-info" get a reminder after 21 quiet days and close 7 days
+# later. Nothing else is ever closed automatically; a reply re-opens triage
+# (workflow "Triage", job "Author answered").
+name: Stale
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stale
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    name: Remind and close what waits for its author
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write # comment, label, close
+      pull-requests: write # the same for pull requests
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          only-labels: "status: needs-info"
+          exempt-issue-labels: "priority: p0,data-safety"
+          days-before-stale: 21
+          days-before-close: 7
+          stale-issue-label: stale
+          stale-pr-label: stale
+          stale-issue-message: >-
+            This issue has waited three weeks for an answer to the question above.
+            It will close in 7 days without one. A reply keeps it open, and a
+            closed issue can always be re-opened.
+          stale-pr-message: >-
+            This pull request has waited three weeks for changes or an answer. It
+            will close in 7 days without activity. You can re-open it any time.
+          close-issue-reason: not_planned

@@ -1,0 +1,100 @@
+# What must not block a pull request but must not go unseen: new security
+# advisories for dependencies we already ship, and the newest stable Rust
+# (new clippy lints, compiler changes). On failure the run opens or updates
+# one issue labelled "ci: nightly-failure"; it never changes code.
+# Concept: docs/contribution-pipeline.md § Nightly
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust advisories (RustSec)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check advisories
+      - name: npm advisories (shipped packages, high and above)
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
+
+  canary:
+    name: Canary (newest stable Rust)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Newest stable Rust with clippy
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+      - name: Clippy on the newest stable
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests on the newest stable
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  report:
+    name: Report
+    needs: [advisories, canary]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # open or comment on the nightly issue
+    steps:
+      - name: Open or update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ADVISORIES: ${{ needs.advisories.result }}
+          CANARY: ${{ needs.canary.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$ADVISORIES" = "success" ] && [ "$CANARY" = "success" ]; then
+            echo "All green."; exit 0
+          fi
+          body="Nightly run $(date -u +%F): advisories **${ADVISORIES}**, canary on newest stable Rust **${CANARY}**.
+
+          Details: ${RUN_URL}
+
+          - Advisories: update the crate or package (cargo update -p <crate>, npm update <pkg>), or add a reasoned exception to src-tauri/deny.toml.
+          - Canary: fix the new lint or break, then bump RUST_TOOLCHAIN in .github/workflows/ci.yml in the same pull request."
+          n=$(gh issue list --state open --label "ci: nightly-failure" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "Nightly: advisories or newest Rust need attention" --label "ci: nightly-failure" --label "type: chore" --body "$body"
+          fi

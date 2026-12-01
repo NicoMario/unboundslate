@@ -8,6 +8,7 @@ Every area doc is a changelog with the sections *Before*, *Now*, *Watch out for*
 - [DESIGN.md](../DESIGN.md) — the design system: tokens, type, components, layout, board stage, motion, DON'Ts, review checklist.
 - [AGENTS.md](../AGENTS.md) — for AI coding agents and humans: project map, build and test, gates, rules.
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — how to contribute, gates, conventions, synthetic data.
+- [contribution-pipeline.md](contribution-pipeline.md) — issues, pull requests, CI stages, security model, nightly checks, releases and repository settings as code; [GOVERNANCE.md](../GOVERNANCE.md) — roles and decisions.
 - [ROADMAP.md](../ROADMAP.md) — Now / Next / Later, linked to parity rows.
 - [architecture.md](architecture.md) — system overview, every core area, data model and where data lives.
 - [parity.md](parity.md) — the binding backlog: every requirement with an honest ✅ / ◐ / ✗.

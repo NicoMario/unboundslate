@@ -1,3 +1,13 @@
-# Issues start from a template. Security problems are reported privately
-# (repository Security tab → Report a vulnerability), see SECURITY.md.
+# Every issue starts from a form; the forms set type and triage labels, and the
+# Triage workflow adds area and priority from the answers.
 blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/NicoMario/unboundslate/security/advisories/new
+    about: Report it privately, never in a public issue (SECURITY.md).
+  - name: Question or idea to discuss
+    url: https://github.com/NicoMario/unboundslate/discussions
+    about: How-to questions and open-ended ideas live in Discussions; issues are for agreed work.
+  - name: Read the docs first
+    url: https://github.com/NicoMario/unboundslate/blob/main/docs/README.md
+    about: Map of every area, with what is built and what is not (docs/parity.md).

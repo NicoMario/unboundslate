@@ -1,0 +1,35 @@
+# Dependency updates, grouped so a week's patches arrive as one pull request
+# per ecosystem. Security updates come separately and at once (repository
+# setting "Dependabot security updates", applied by scripts/repo/apply-settings.mjs).
+# Every update runs the full CI like any other pull request.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message: { prefix: "Deps" }
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    # A major version is a decision, not a chore: one pull request each.
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message: { prefix: "Deps" }
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Berlin }
+    labels: [dependencies, "area: ci"]
+    commit-message: { prefix: "CI" }
+    groups:
+      actions:
+        patterns: ["*"]

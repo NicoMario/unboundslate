@@ -176,6 +176,7 @@ flowchart LR
 | Command-line tool `unboundslate-cli` (serve, mcp, import, conventions, check) | ✅ | Console program on every OS, shipped in the app and as a zip ([releases.md](releases.md#the-command-line-tool)) |
 | The app in a browser (`unboundslate-cli serve`) | ◐ | Real vault through the app's own IPC router, local only, session cookie; all main screens checked in WebKit and Chrome. No presenter window or workshop wall, no global capture ([releases.md](releases.md#browser-mode-unboundslate-cli-serve)) |
 | Open-source readiness (AGPL licence, NOTICE with third-party credits, CONTRIBUTING, SECURITY, synthetic data only) | ◐ | The [screenshot gallery](../README.md#screenshots) uses fictional data. CC BY-SA canvases are credited in the template picker. A generated full licence report for binary releases (`cargo about`, `license-checker`) is still missing |
+| Contribution pipeline for outside contributors (issue forms and triage, PR policy with DCO, one required CI check, supply-chain and secret scanning, rulesets as code) | ◐ | Built, linted and unit-tested; Linux frontend stage verified in Docker ([contribution-pipeline.md](contribution-pipeline.md)). Running since 30 Nov 2026 (its first Windows run found a real Git sync bug). Not yet live: the rulesets and settings are not applied, the merge queue needs an organization, release builds lack provenance and signing |
 
 ### Tools outside the specification
 

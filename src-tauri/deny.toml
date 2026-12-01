@@ -1,0 +1,55 @@
+# cargo-deny: supply-chain rules for the Rust dependency tree.
+# Docs: https://embarkstudios.github.io/cargo-deny/ · Concept: docs/contribution-pipeline.md
+#
+#   cargo deny check bans licenses sources   # every pull request (deterministic)
+#   cargo deny check advisories              # nightly (new advisories appear daily)
+
+[graph]
+# Only the platforms we ship. Linux/GTK crates that Tauri pulls in for other
+# targets are not part of our product and are not judged here.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+
+[advisories]
+# A crate with a known vulnerability fails the nightly run, which opens an issue.
+# Exceptions need an entry with a reason and the advisory id.
+ignore = []
+
+[licenses]
+# AGPL-3.0-or-later compatible licences only (AGENTS.md § Licence hygiene).
+# Adding a licence here is a maintainer decision and needs a reason in the PR.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "AGPL-3.0-or-later",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io. A git or foreign registry dependency needs an explicit entry.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -70,14 +70,15 @@ The commands are the same on Windows (PowerShell); use `$env:UNBOUNDSLATE_CONFIG
 
 ## Mandatory gates
 
-Every change must pass all of these before it is committed or proposed:
+Every change must pass all of these before it is committed or proposed. `npm run gates` runs them all in CI's order and prints one table (`--fast` skips Rust); CI runs the same scripts ([contribution pipeline](docs/contribution-pipeline.md)):
 
 ```bash
+npm run guard                                 # project rules on the diff: private data, secrets, licences, pinned actions
 npx tsc --noEmit -p .                         # 0 type errors
 npm test                                      # Vitest, all green
 npm run build                                 # production web build
-cd src-tauri && cargo test                    # Rust tests
-cd src-tauri && cargo clippy --all-targets    # 0 warnings
+cd src-tauri && cargo test --locked           # Rust tests
+cd src-tauri && cargo clippy --locked --all-targets -- -D warnings   # 0 warnings
 ```
 
 Report the numbers (tests passed, warnings) in your summary. On macOS, OCR tests can fail with `CRImageReaderError` under heavy parallel load or a nearly full disk; that is a resource issue, re-run them alone before calling it a code error. If you change the demo vault, run `node scripts/gen-fixtures.mjs`.
@@ -186,11 +187,12 @@ UnboundSlate must work on **macOS and Windows**.
 - Imperative or descriptive summary line, area first when it helps, about 72 characters: `Work: full-width board and Gantt, details on i, compact header`, `Engine docs and measurements; in-app benchmark keeps its window in front`.
 - Body (optional) says **why**, not what the diff already shows.
 - Keep commits focused; do not commit `node_modules`, `dist`, build output, local config or files outside your change. Stage files explicitly instead of `git add -A`.
-- No personal names, private paths or internal links in messages. Agents end the message with their own `Co-Authored-By:` trailer, and nothing else.
+- No personal names, private paths or internal links in messages. Agents end the message with their own `Co-Authored-By:` trailer and commit with `git commit -s` (the `Signed-off-by:` of the git user, required on every commit by the Developer Certificate of Origin check), and nothing else.
+- Changes reach `main` only through a pull request: push a branch, open the pull request with a title in this style (it becomes the squash commit), let **CI OK** and **PR policy** pass ([contribution pipeline](docs/contribution-pipeline.md#pull-requests)).
 
 ## Before you finish
 
-- [ ] Gates green with numbers.
+- [ ] Gates green with numbers (`npm run gates`); commits signed off (`git commit -s`).
 - [ ] Area doc updated (Before / Now / Watch out for / Sources, Mermaid) and parity rows honest.
 - [ ] Agent writes through dry run / audit / undo; files byte-exact; budgets measured where touched.
 - [ ] UI: both themes, 1024/1440/1920 screenshots reviewed ([DESIGN.md checklist](DESIGN.md#review-checklist-for-ui-pull-requests)).

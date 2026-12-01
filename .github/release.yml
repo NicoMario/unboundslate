@@ -1,0 +1,21 @@
+# Categories for GitHub's generated release notes, from the pull request
+# labels (.github/labels.json). Used by "Generate release notes" and by
+# `gh release create --generate-notes`.
+changelog:
+  exclude:
+    labels: ["status: wontfix", "status: duplicate"]
+  categories:
+    - title: Highlights
+      labels: ["release: notable"]
+    - title: New
+      labels: ["type: feature"]
+    - title: Fixed
+      labels: ["type: bug"]
+    - title: Faster
+      labels: ["type: performance"]
+    - title: Documentation
+      labels: ["type: docs"]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ["*"]

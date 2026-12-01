@@ -29,7 +29,7 @@ UnboundSlate is a native desktop app (Rust and Tauri) that brings these together
 
 ## Project status
 
-UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; Windows 10/11 support is implemented and checked in CI but has not been run on a PC yet ([docs/platforms.md](docs/platforms.md)); builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md); an honest per-tool comparison (better / equal / worse) is in [docs/audit-2026-11-26.md](docs/audit-2026-11-26.md).
+UnboundSlate is an early, actively developed project (version 0.1). It runs on macOS today; Windows 10/11 support is implemented and set up in CI, but neither a CI run nor a PC has confirmed it yet ([docs/platforms.md](docs/platforms.md)); builds are not signed or notarised yet. It does **not** yet replace any of the tools it is compared with below. The requirement-by-requirement status, with honest ✅ / ◐ / ✗ markers, is in [docs/parity.md](docs/parity.md). Quality gates (data safety, performance at 25k/50k notes, Obsidian fidelity) and their measured results are in [docs/audit-2026-11.md](docs/audit-2026-11.md) and [docs/performance.md](docs/performance.md); an honest per-tool comparison (better / equal / worse) is in [docs/audit-2026-11-26.md](docs/audit-2026-11-26.md).
 
 ## Screenshots
 
@@ -185,7 +185,7 @@ npm run build                                       # production web build
 cd src-tauri && cargo test && cargo clippy --all-targets   # Rust core, MCP server, app
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks on macOS and Windows for every pull request.
+`npm run gates` runs all of them in one go. CI runs the same checks on Linux, macOS and Windows for every pull request; how issues, pull requests, CI and releases work is in [docs/contribution-pipeline.md](docs/contribution-pipeline.md).
 
 ## Roadmap
 

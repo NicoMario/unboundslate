@@ -1,0 +1,33 @@
+# Who must review what. With the main ruleset (.github/settings/), a pull
+# request needs an approving review from an owner of every path it touches.
+# Later rules win. Concept: docs/contribution-pipeline.md § Review.
+#
+# Today there is one maintainer. When area maintainers join (GOVERNANCE.md),
+# add them per area below; the "gatekeepers" block stays with the core
+# maintainers, because whoever can change those files can change the rules.
+
+*                                   @NicoMario
+
+# --- Gatekeepers: CI, repository rules, the checks themselves ---------------
+/.github/                           @NicoMario
+/scripts/ci/                        @NicoMario
+/scripts/repo/                      @NicoMario
+/src-tauri/deny.toml                @NicoMario
+/.gitleaks.toml                     @NicoMario
+/.gitattributes                     @NicoMario
+
+# --- Data safety: agent writes, file fidelity, the vault lock ----------------
+/src-tauri/src/core/agent.rs        @NicoMario
+/src-tauri/src/core/writelock.rs    @NicoMario
+/src-tauri/src/core/safe_save.rs    @NicoMario
+/src-tauri/src/core/frontmatter.rs  @NicoMario
+/src-tauri/src/core/markdown.rs     @NicoMario
+/src-tauri/src/mcp/scopes.rs        @NicoMario
+/src/editor/fidelity.ts             @NicoMario
+
+# --- Licence and project rules -----------------------------------------------
+/LICENSE                            @NicoMario
+/NOTICE                             @NicoMario
+/AGENTS.md                          @NicoMario
+/GOVERNANCE.md                      @NicoMario
+/SECURITY.md                        @NicoMario

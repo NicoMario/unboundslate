@@ -1,0 +1,30 @@
+# Pull request policy: title (it becomes the squash commit), DCO sign-off on
+# every commit, an issue link for large changes. Required check "PR policy".
+# Re-runs when the title, the description or the labels change.
+# Rules: scripts/ci/rules.mjs · Concept: docs/contribution-pipeline.md
+name: PR policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  merge_group:
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: PR policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Title, sign-off, issue link
+        run: node scripts/ci/pr-policy.mjs

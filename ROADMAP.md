@@ -80,4 +80,4 @@ See [VISION.md § Non-goals](VISION.md#non-goals): thousands of shape packs, a p
 
 ## How this file changes
 
-An item moves only when its parity rows move. A workstream that ships updates its area doc and parity.md first, then this file. Suggestions: open a feature request ([.github/ISSUE_TEMPLATE/feature_request.md](.github/ISSUE_TEMPLATE/feature_request.md)) and say which principle in [VISION.md](VISION.md) it serves.
+An item moves only when its parity rows move. A workstream that ships updates its area doc and parity.md first, then this file. Suggestions: open a feature request ([.github/ISSUE_TEMPLATE/2-feature.yml](.github/ISSUE_TEMPLATE/2-feature.yml)) and say which principle in [VISION.md](VISION.md) it serves.

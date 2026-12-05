@@ -61,7 +61,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native"] }
 # --- windows --- canonical paths without the `\\?\` prefix on Windows (already in the tree)
 dunce = "1"
 sqlite-vec = "0.1.9"
-base64 = "0.22"
+base64 = "0.23"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
 # --- canvas (Mural) ---

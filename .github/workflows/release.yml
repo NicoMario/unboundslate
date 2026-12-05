@@ -69,12 +69,14 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
                  --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)
           if [ -z "$id" ]; then
-            gh release create "$tag" --draft --prerelease \
-              --title "UnboundSlate $VERSION (Preview)" \
-              --notes-file .github/release-notes.md \
-              --target "$GITHUB_SHA"
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-                   --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)
+            # Take the id from the answer: the release list may not show a
+            # brand-new draft yet, and an empty id makes tauri-action skip
+            # every installer upload without failing.
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                   -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+                   -f name="UnboundSlate $VERSION (Preview)" \
+                   -F body=@.github/release-notes.md \
+                   -F draft=true -F prerelease=true --jq .id)
           else
             draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .draft)
             if [ "$draft" != "true" ]; then
@@ -82,6 +84,9 @@ jobs:
             fi
             # A re-run builds this commit: point the draft (and its future tag) at it.
             gh release edit "$tag" --target "$GITHUB_SHA" --notes-file .github/release-notes.md
+          fi
+          if [ -z "$id" ]; then
+            echo "::error::No release id for $tag; the installers would not be uploaded." && exit 1
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 

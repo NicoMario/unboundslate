@@ -694,6 +694,9 @@ export const api = {
   setDisplayName: (name: string) => invoke<string>("set_display_name", { name }),
   writeExportFile: (path: string, data: string, base64: boolean) => invoke<void>("write_export_file", { path, data, base64 }),
   exportBoardPdf: (path: string, pages: string[]) => invoke<void>("export_board_pdf", { path, pages }),
+  // --- canvas-mermaid --- flowchart text in and out
+  parseBoardMermaid: (source: string) => invoke<CanvasDoc>("parse_board_mermaid", { source }),
+  exportBoardMermaid: (canvas: CanvasDoc) => invoke<string>("export_board_mermaid", { canvas }),
   // --- pages (Notion/OneNote) ---
   databaseRow: (note: string) =>
     invoke<{ database: NodeSummary; def: DatabaseDef; row: DbRow; errors: Record<string, string> } | null>("database_row", { note }),

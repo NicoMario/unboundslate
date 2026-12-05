@@ -11,7 +11,7 @@ import type { Plugin } from "vite";
  * the bundle on build. Everything stays local; nothing is fetched from a CDN.
  */
 function pdfjsResources(): Plugin {
-  const root = resolve(__dirname, "node_modules/pdfjs-dist");
+  const root = resolve(import.meta.dirname, "node_modules/pdfjs-dist");
   const dirs = ["cmaps", "standard_fonts", "wasm"];
   return {
     name: "pdfjs-resources",
@@ -48,11 +48,11 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
     target: "safari15",
-    minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
+    minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
     // pdf.js and the editor are loaded lazily; their chunks are big by design.
     chunkSizeWarningLimit: 2000,
     // Pages: the app, the ⌥Space quick-capture window and the presenter view (--- facilitation ---).
-    rollupOptions: { input: { main: resolve(__dirname, "index.html"), capture: resolve(__dirname, "capture.html"), presenter: resolve(__dirname, "presenter.html") } },
+    rolldownOptions: { input: { main: resolve(import.meta.dirname, "index.html"), capture: resolve(import.meta.dirname, "capture.html"), presenter: resolve(import.meta.dirname, "presenter.html") } },
   },
 });

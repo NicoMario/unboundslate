@@ -14,6 +14,11 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
     # A major version is a decision, not a chore: one pull request each.
+    ignore:
+      # The types follow the Node major CI and contributors run (NODE_VERSION
+      # in ci.yml), not the newest Node; bump them together with it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /src-tauri

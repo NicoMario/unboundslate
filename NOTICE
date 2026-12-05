@@ -86,7 +86,7 @@ Desktop shell and core (Rust)
 - fastembed and ONNX Runtime for local embeddings (Apache-2.0, MIT)
 - lopdf, pdf-writer, svg2pdf, tiny-skia, pulldown-cmark, htmd (MIT,
   Apache-2.0 or BSD-3-Clause)
-- chacha20poly1305, argon2, hmac, sha2 (RustCrypto, MIT or Apache-2.0)
+- chacha20poly1305, argon2, hmac, sha2 (RustCrypto, MIT or Apache-2.0); getrandom (MIT or Apache-2.0)
 - keyring (MIT or Apache-2.0)
 - webpki-roots (CDLA-Permissive-2.0)
 

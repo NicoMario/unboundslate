@@ -47,7 +47,7 @@ fn ctx() -> SyncContext {
 
 /// The GitHub login of the stored token (checked once per token).
 fn login_of(token: &str) -> CmdResult<String> {
-    let fp = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(token.as_bytes()));
+    let fp = crate::core::sync::crypto::sha256_hex(token.as_bytes());
     if let Some((f, l)) = LOGIN.lock().unwrap_or_else(|p| p.into_inner()).clone() {
         if f == fp {
             return Ok(l);

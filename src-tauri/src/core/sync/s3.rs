@@ -2,7 +2,7 @@
 //! Wasabi): GetObject, PutObject, HeadObject and ListObjectsV2, signed
 //! with AWS Signature Version 4 (implemented here with HMAC-SHA256).
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 use super::backend::{check_key, http_agent, http_send, status_error, uri_encode, SyncBackend};
@@ -12,7 +12,7 @@ use crate::core::error::{CoreError, CoreResult};
 type HmacSha256 = Hmac<Sha256>;
 
 fn hmac(key: &[u8], data: &str) -> Vec<u8> {
-    let mut m = <HmacSha256 as Mac>::new_from_slice(key).expect("hmac");
+    let mut m = <HmacSha256 as KeyInit>::new_from_slice(key).expect("hmac");
     m.update(data.as_bytes());
     m.finalize().into_bytes().to_vec()
 }

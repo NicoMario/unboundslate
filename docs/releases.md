@@ -27,8 +27,8 @@ Tauri copies every `[[bin]]` of the crate into the bundle, so the macOS app also
 
 ```mermaid
 flowchart LR
-    start["Actions → Release → Run workflow<br/>or push tag v0.1.0"] --> draft["job draft:<br/>versions agree?<br/>tauri.conf.json = package.json = Cargo.toml<br/>(tag = v + version)"]
-    draft -->|create or reuse| rel["GitHub release v0.1.0<br/>DRAFT + pre-release<br/>notes: .github/release-notes.md"]
+    start["Actions → Release → Run workflow<br/>or push tag v0.2.0"] --> draft["job draft:<br/>versions agree?<br/>tauri.conf.json = package.json = Cargo.toml<br/>(tag = v + version)"]
+    draft -->|create or reuse| rel["GitHub release v0.2.0<br/>DRAFT + pre-release<br/>notes: .github/release-notes.md"]
     draft --> m1["build: macOS Apple Silicon"] & m2["build: macOS Intel"] & w["build: Windows x64"]
     m1 & m2 & w -->|"tauri-action (releaseId)"| rel
     m1 & m2 & w -->|"gh release upload<br/>unboundslate-cli zip"| rel

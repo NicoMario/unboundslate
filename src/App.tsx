@@ -19,6 +19,7 @@ import { QuickSwitcher } from "./components/QuickSwitcher";
 import { useTabFocus } from "./components/useTabFocus";
 // --- onboarding ---
 import { Onboarding } from "./screens/Onboarding";
+import { GuideHost } from "./guide/Guide"; // --- guide --- welcome tour and What's new
 import { useStage } from "./board/stage"; // --- stage v4 ---
 import { startAppBench } from "./board/engine/appBench"; // --- engine ---
 import { isMac } from "./lib/platform"; // --- windows ---
@@ -159,6 +160,7 @@ export default function App() {
       {!(stage && screen === "canvas") && <CommandLine />}
       {commandOpen && <CommandOverlay />}
       {switcherOpen && <QuickSwitcher />}
+      <GuideHost /> {/* --- guide --- */}
       <Toast />
     </div>
   );

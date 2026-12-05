@@ -247,6 +247,7 @@ The teardowns in [research/](research/) compared each area with the tool people 
 | In-app AI chat and approval screen for agent dry runs | ✗ | Agents work through MCP only |
 | Publish to the web, share links, permissions | ✗ | |
 | Mobile capture (share sheet) | ✗ | |
+| Welcome guide on first launch and What's new after an update, English and German | ◐ | Local profile (name, language), where files live, coming from Obsidian, sync, workspaces; reopen from the top bar ([onboarding.md](onboarding.md#welcome-guide)). Checked in the browser preview at 1024/1440/1920 in both themes; the native first-launch path is not automated, and the rest of the UI is English only |
 
 ## Watch out for
 

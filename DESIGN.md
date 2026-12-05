@@ -161,7 +161,7 @@ Rules:
 
 ## Writing for the UI
 
-- **English**, sentence case, short. Buttons are verbs ("Open folder", "Run", "Undo"). Labels are nouns.
+- **English**, sentence case, short. Buttons are verbs ("Open folder", "Run", "Undo"). Labels are nouns. The welcome guide (`src/guide/`) is the one bilingual surface: English and German with the same structure, naming other UI labels in English as they appear.
 - Say what happened and what can be undone: "Moved 3 cards to Review · Undo".
 - Name things as they are in the files (note, board, task, client); do not invent brand words for features.
 - Errors say what failed, why, and what to do next. No blame, no exclamation marks.

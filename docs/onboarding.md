@@ -1,6 +1,6 @@
 # Onboarding, vault management and cloud-synced folders
 
-Code: `src/screens/Onboarding.tsx`, `src/screens/VaultSettings.tsx`, `src/lib/vaults.ts` (UI), `src-tauri/src/app_onboarding.rs` (commands), `src-tauri/src/core/cloud.rs` (cloud detection, local state directory, health), `src-tauri/src/core/starter.rs` (new empty vault), `Vault::open_in` in `core/vault.rs`. Shared files carry `--- onboarding ---` markers.
+Code: `src/screens/Onboarding.tsx`, `src/guide/` (welcome guide), `src/screens/VaultSettings.tsx`, `src/lib/vaults.ts` (UI), `src-tauri/src/app_onboarding.rs` (commands), `src-tauri/src/core/cloud.rs` (cloud detection, local state directory, health), `src-tauri/src/core/starter.rs` (new empty vault), `Vault::open_in` in `core/vault.rs`. Shared files carry `--- onboarding ---` markers.
 
 ## Before
 
@@ -124,6 +124,47 @@ Create a disposable vault, add a sticky named “Schedule a pilot” to a board,
 - Rust tests: `core::cloud` (provider detection, stable cache folder, suggestions are read-only and find "Meine Ablage", conflict names, health walk, index migration, temp files hidden and ignored) and `core::starter` (one note, refuses non-empty folders, a vault in a fake `GoogleDrive-x/My Drive` keeps `index.sqlite`, WAL/SHM and `write.lock` in the cache and its folds in the vault, a local vault keeps the old layout).
 - Debug build with a fresh `UNBOUNDSLATE_CONFIG_DIR`: no demo vault written, no MCP server listening, `vault_path: null`. With a vault in a fake Google Drive folder: `.unboundslate/` in the vault holds only `.gitignore`, `SYNC-NOTE.txt` and later `agent-log.jsonl`; the index, WAL/SHM and `write.lock` are in `<cache>/vaults/Slate-<hash>/`; `unboundslate-mcp --vault` on the same folder used the same directory for an agent write; the `.icloud` placeholder was not indexed.
 - Onboarding, Settings → Vault and Vault health rendered in Playwright WebKit (dark and light, 1440 and 1024 px) and walked by keyboard.
+
+### Welcome guide
+
+**Before.** After the setup the app opened straight into Today. Where the vault, the index and the app settings lived, how to bring an Obsidian vault over, how the three sync options differ and what the workspaces do was spread over the docs, and nothing told a user what an update changed. The interface was English only.
+
+**Now.** A short full-window guide in English and German, in the layout of the setup (hairlines, one bright action, no cards):
+
+| Step | What it explains | Actions |
+| --- | --- | --- |
+| Profile | There is no online account. Name (stored as `display_name` in `config.json` on this device, also the author of stickies, comments and reactions) and the language of the guide. What leaves the computer: only a sync, Google Calendar, a connected agent or the optional search model download the user turns on | Name field, English · Deutsch |
+| Your vault | The three places: the vault folder, the device cache (index, write lock) and the app settings, with the real paths of this device; secrets in the Keychain or Credential Manager | Show the vault in Finder / Explorer |
+| What goes where | Notes, `.canvas.json` boards, task notes, Kanban columns and views in `.unboundslate/`, agent log and trash; back up hidden files | |
+| From Obsidian | Copy first, open the folder with `.obsidian`, run the compatibility check, what stays and what plugins need | Open an Obsidian vault… (the setup's open step) |
+| Sync | Cloud folder, GitHub, encrypted sync, one way per vault | Open sync settings |
+| Workspaces | Today, Knowledge, Work, Canvas, Calendar, Agents, the command line | Open each; Run the setup again |
+
+```mermaid
+flowchart TD
+    launch["Shell opens (a vault is open)"] --> seen{"unboundslate.guide.seen<br/>(localStorage, this device)"}
+    seen -->|"missing"| tour["Tour: Profile → Your vault → What goes where → From Obsidian → Sync → Workspaces"]
+    seen -->|"older release"| news["What's new in 0.2.0"]
+    seen -->|"this release"| app["Today"]
+    news -->|"Take the tour"| tour
+    tour -->|"Start working / Skip / Esc"| mark["seen = 0.2.0"] --> app
+    news -->|"Done / Esc"| mark
+    bar["Top bar: Guide / Anleitung"] --> tour
+    tour -->|"Run the setup again"| setup["Setup (Location step)"]
+```
+
+- The language follows the system (German for `de-*`, English otherwise) until the user picks one; the choice is kept in `localStorage` (`unboundslate.guide.lang`). The top bar entry uses the same language.
+- The guide writes nothing into the vault. Seen and language live in the webview storage of this device; the name goes through the existing `set_display_name` command.
+- `WHATS_NEW_VERSION` and the list in `src/guide/content.ts` are updated with each release that changes the list. Both languages must have the same structure; `src/guide/state.test.ts` checks the shape, the placeholders (`{mod}`, `{keychain}`, `{fileManager}`) and the writing rules.
+- Preview: `preview.html?screen=today&guide=tour&guidestep=0..5&lang=de` and `guide=whatsnew`. Without `guide=` the preview never opens it, so other screenshots stay unchanged.
+
+**Watch out for.**
+
+- Only the guide is bilingual. Labels in the rest of the app stay English, so the German text names them as they appear (for example Settings → Sync).
+- Clearing the webview storage shows the tour again. A user who updates from 0.1.0 sees the full tour once, not What's new, because 0.1.0 recorded nothing.
+- The first-launch path in the native window was checked through the same React code in the preview, not by driving the real window.
+
+**Sources.** None beyond this repository's own docs ([vault-continuity.md](vault-continuity.md), [sync.md](sync.md), [platforms.md](platforms.md)); the wording follows [DESIGN.md](../DESIGN.md#writing-for-the-ui).
 
 ## Watch out for
 

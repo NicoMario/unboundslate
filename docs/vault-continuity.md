@@ -40,6 +40,30 @@ On Canvas, open an Excalidraw drawing and select **Create editable copy**. This 
 
 **Agent review.** An agent can call `propose_note` with the same note input and dry-run option as `write_note`. The real proposal is an ordinary file within its write scope. Open **Review** on the target page, in Work or in Agents to compare the changes. A proposal in a visible status column appears in its proposed destination. Accepting applies the displayed revision, removes the proposal and records one undoable action. Dismissing keeps the target as it was. A changed target requires a fresh proposal.
 
+## Continuing development
+
+Start with the [project rules](../AGENTS.md) and [parity table](parity.md). Issue #23 and pull request #24 track this change. Check the current branch and CI before picking up open work. All acceptance runs can use fictional files in a fresh checkout. A contributor needs no private vault, account credentials or previous chat.
+
+| When changing | Start here | Preserve |
+| --- | --- | --- |
+| Folder selection, preflight or cache placement | [Compatibility reader](../src-tauri/src/core/compatibility.rs), [device state](../src-tauri/src/core/cloud.rs) | Preflight reads files without opening a writable vault. An ordinary folder may be mirrored. |
+| Notes, links, diagrams or drawings | [Encoding](../src-tauri/src/core/note_encoding.rs), [editor extensions](../src/editor/extensions.ts), [knowledge screen](../src/screens/Knowledge.tsx), [drawing conversion](../src-tauri/src/core/excalidraw.rs) | Resolve links from the source note. Keep original bytes and drawing files recoverable. |
+| Tasks, reviews or Kanban | [Database query](../src-tauri/src/core/database.rs), [review picker](../src/components/VaultReview.tsx), [board preferences](../src-tauri/src/core/work_board.rs) | A checkbox stays in its meeting note. Desktop and MCP query the same saved definition. |
+| Agent proposals | [Proposal implementation](../src-tauri/src/core/proposals.rs), [desktop decisions](../src-tauri/src/app_continuity.rs) | Validate scope and revision. Accept and undo through the existing journal. |
+
+From the repository root, install the locked dependencies and run the focused checks:
+
+```sh
+npm ci
+npx vitest run src/screens/Knowledge.source.test.tsx src/editor/markdown.test.ts src/lib/pageLinks.test.ts
+cargo test --locked --manifest-path src-tauri/Cargo.toml --test vault_continuity
+npm run gates
+```
+
+The [restore test](../src-tauri/tests/vault_continuity.rs) creates two vaults and isolated caches and checks the weekly review, drawing, saved layout, scope and undo. The [editor integration tests](../src/screens/Knowledge.source.test.tsx) exercise real page and source edits, read-only decoding and clicks on relative attachments. For index changes, rerun the [benchmark](performance.md#existing-vault-continuity) on generated files. For desktop acceptance, use two invented files of the same name in separate folders, follow a relative link from a note, then reopen the vault with a fresh device cache.
+
+**Remaining decisions.** Validate required plugin workflows individually before declaring replacement parity. For a drawing-fidelity change, start with a synthetic scene containing an embedded image, rotated shape or pressure-sensitive stroke. For concurrent offline sync, test the same file on two independent clients and verify that both edits can be recovered. A public release and its platform signing are tracked separately in the [release guide](releases.md). Keep case details, machine paths, account names and private inventory counts out of handoffs, issues, screenshots and commits.
+
 ## Watch out for
 
 - Make the complete folder available offline and include hidden files when transferring or backing up the vault. Provider recognition uses the path. For a manually mirrored ordinary folder, Drive’s own client reports its connection and transfer state.

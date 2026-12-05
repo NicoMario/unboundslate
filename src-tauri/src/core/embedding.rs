@@ -352,4 +352,32 @@ mod tests {
     fn empty_text_is_zero_vector() {
         assert!(HashingEmbedder.embed("").iter().all(|x| *x == 0.0));
     }
+
+    // --- deps-dec --- a fastembed or ONNX Runtime upgrade must give the same
+    // vectors, or indexes built before it would mix two vector spaces.
+    // Run by hand (downloads the model once, about 330 MB):
+    //   US_MODEL_DIR=/tmp/m US_VECTORS=/tmp/v.json cargo test --lib neural_vectors -- --ignored
+    // The first run writes the reference, a run after the upgrade compares.
+    #[cfg(feature = "semantic")]
+    #[test]
+    #[ignore]
+    fn neural_vectors_match_the_reference() {
+        let (Some(dir), Some(file)) = (std::env::var_os("US_MODEL_DIR"), std::env::var_os("US_VECTORS")) else {
+            return;
+        };
+        let model = neural::NeuralEmbedder::load(std::path::Path::new(&dir), true).unwrap();
+        let texts = ["Acme Corp webhook ingestion pipeline", "Bestellungen aus dem Onlineshop übernehmen", "Globex Retail weekly review"].map(String::from);
+        let now: Vec<Vec<f32>> = model.embed_batch(&texts);
+        let file = std::path::Path::new(&file);
+        if !file.exists() {
+            std::fs::write(file, serde_json::to_vec(&now).unwrap()).unwrap();
+            return;
+        }
+        let before: Vec<Vec<f32>> = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        for (a, b) in before.iter().zip(&now) {
+            assert_eq!(a.len(), b.len(), "dimensions changed");
+            let cos: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() / (a.iter().map(|x| x * x).sum::<f32>().sqrt() * b.iter().map(|x| x * x).sum::<f32>().sqrt());
+            assert!(cos > 0.999, "vectors differ: cosine {cos}");
+        }
+    }
 }

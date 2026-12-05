@@ -32,7 +32,7 @@ serde_json = "1"
 serde_yaml = "0.9"
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "functions"] }
 # --- performance --- reentrant writer lock for the index (already in the dependency tree)
-parking_lot = "0.12"
+parking_lot = "0.13"
 notify = "8"
 notify-debouncer-full = "0.5"
 regex = "1"
@@ -45,7 +45,7 @@ thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "net", "time"] }
 axum = "0.8"
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -66,14 +66,15 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "si
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
 # --- canvas (Mural) ---
 # Board export: SVG pages to a vector PDF (MIT / Apache-2.0).
-svg2pdf = "0.12"
+svg2pdf = "0.13"
 pdf-writer = "0.12"
 # --- sync ---
 # End-to-end encrypted multi-device sync (core/sync): XChaCha20-Poly1305,
 # Argon2id key derivation, HMAC for S3 SigV4 request signing.
-chacha20poly1305 = "0.10"
-argon2 = "0.5"
-hmac = "0.12"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+argon2 = "0.6"
+hmac = "0.13"
 # --- end sync ---
 # --- fidelity ---
 # Obsidian fidelity: NFC matching of names and links, URL-encoded Markdown links.

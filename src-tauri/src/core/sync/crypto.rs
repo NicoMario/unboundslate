@@ -15,8 +15,7 @@
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
-use chacha20poly1305::aead::rand_core::RngCore;
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng, Payload};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -41,13 +40,13 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
-    OsRng.fill_bytes(&mut out);
+    getrandom::fill(&mut out).expect("the OS random generator is available");
     out
 }
 
 pub fn random_id(bytes: usize) -> String {
     let mut out = vec![0u8; bytes];
-    OsRng.fill_bytes(&mut out);
+    getrandom::fill(&mut out).expect("the OS random generator is available");
     hex(&out)
 }
 
@@ -136,7 +135,7 @@ impl SyncKey {
     }
 
     fn subkey(&self, label: &str) -> [u8; 32] {
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.0).expect("hmac accepts any key length");
+        let mut mac = <HmacSha256 as KeyInit>::new_from_slice(&self.0).expect("hmac accepts any key length");
         mac.update(b"unboundslate/sync/v1/");
         mac.update(label.as_bytes());
         mac.finalize().into_bytes().into()
@@ -144,7 +143,7 @@ impl SyncKey {
 
     /// Keyed content id of a file: equal files dedupe, the backend learns nothing.
     pub fn blob_id(&self, content: &[u8]) -> String {
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.subkey("blob-id")).expect("hmac");
+        let mut mac = <HmacSha256 as KeyInit>::new_from_slice(&self.subkey("blob-id")).expect("hmac");
         mac.update(content);
         hex(&mac.finalize().into_bytes())
     }
@@ -153,7 +152,7 @@ impl SyncKey {
     pub fn seal(&self, aad: &str, plain: &[u8]) -> Vec<u8> {
         let cipher = XChaCha20Poly1305::new((&self.subkey("enc")).into());
         let nonce_bytes = random_bytes::<NONCE_LEN>();
-        let nonce = XNonce::from_slice(&nonce_bytes);
+        let nonce = &XNonce::from(nonce_bytes);
         let padded = pad(plain);
         let ad = associated(aad);
         let ct = cipher.encrypt(nonce, Payload { msg: &padded, aad: &ad }).expect("xchacha20poly1305 encryption cannot fail");
@@ -171,7 +170,7 @@ impl SyncKey {
             return Err(CoreError::Invalid(format!("`{aad}` is not an UnboundSlate sync blob")));
         }
         let cipher = XChaCha20Poly1305::new((&self.subkey("enc")).into());
-        let nonce = XNonce::from_slice(&sealed[4..4 + NONCE_LEN]);
+        let nonce = &XNonce::try_from(&sealed[4..4 + NONCE_LEN]).expect("length checked above");
         let ad = associated(aad);
         let padded = cipher
             .decrypt(nonce, Payload { msg: &sealed[4 + NONCE_LEN..], aad: &ad })
@@ -283,6 +282,24 @@ fn base32_decode(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const KAT_KEY_CHECK: &str = "VVNFMZZIKW2w04bGM2TcfwkqSsMAQd8/nCZI5nU5r9o9bzJX36P0j2+Q2wjNLchz1Uw6futzxglmvRC5CUPrreMYNFAd3BQHIZQVaZkGwXOAE0O8GcNWo78lr80jGWEAb7eSkmnUOdaPxanT2slDmPZvBlW7jpDzepz7GrF9oOCegwdIFoWpKs5W7/Lk/476XT8WNoB4U5EG76bJQCv6Sqyqlv5ApCq83cURIBlNbsvcoAZPqm3KofWMx95ClNYSElS6TCVIaKF5HZXIwQHU6LaGzdtgJaH+x/TgFwNtPa1Uz64gps28Bo6LIWehOkQVPjRmlsOv6FFIxi+wciSCptJPSS05ksJeoxJUbmO+NefVH+wcqhxU1on3JP2YJ6k5wScV4iqvDsXJEvaa";
+    const KAT_SEALED: &str = "555345310b75daffec52dcf97eb6149366b74e50033b5ba78ec9926be0551ee7412211586902ba3de96a15bdbc26b0cb4df0caa37b30c10fb5f2650ca62e7ccd7be49fcf60f7861642915cb56ceea8f28a8918e0dd54df775517171303c36d31ba2c671a3a664a76260cecf0304909f1777973cddcb1db579ccf5ef392139b22ea8036448e050ccd0a23b858f8f560978c5b990a089f2efe44cf1bbf0fd41cacec411a3147ad5b8f33278a210476b62989e3dfdd7314f4b69dac14d6c36a375646f2a84a59f65228ec53a1080b726fc584584e610a346300c1c5ccf7a269a3e1907bdcd43b29e32a56ebaf9f5bc6ffb3845e10d940af9128bc94e5fbed6e76e83a5de533748063a861aa14aa6acd2f4781fbe08b505987697f4bdc12e2278b4c0024b7051a92f2413b2a9129";
+
+    // --- deps-dec --- fixed vectors: a crypto crate upgrade must not change stored data
+    #[test]
+    fn known_answers_survive_crate_upgrades() {
+        let key = SyncKey([7u8; 32]);
+        let kdf = KdfParams { algorithm: "argon2id".into(), salt: base64::engine::general_purpose::STANDARD.encode([3u8; 16]), m_cost_kib: 64, t_cost: 1, p_cost: 1 };
+        let derived = SyncKey::from_passphrase("correct horse battery staple", &kdf).unwrap();
+        assert_eq!(derived.export(), "R6Mh7Of2A97pavadqopofYLY8Itwpgwmjt+d2aDPxrA=");
+        assert_eq!(key.blob_id(b"# Acme Corp roadmap\n"), "07fb7991e7bd9f45069e386783c0920d51b7b7581ebf6be99a69e5fdceda1682");
+        assert_eq!(sha256_hex(b"Globex Retail"), "fbd76e26bb630cc9bbcbe95379a63955fcbeb08c066364303c29f3658f37f7c9");
+        // Written by the previous crate versions: still verifies and opens.
+        assert!(key.verify("store-acme", KAT_KEY_CHECK));
+        let sealed: Vec<u8> = (0..KAT_SEALED.len()).step_by(2).map(|i| u8::from_str_radix(&KAT_SEALED[i..i + 2], 16).unwrap()).collect();
+        assert_eq!(key.open("blob/acme", &sealed).unwrap(), b"# Acme Corp roadmap\n");
+    }
 
     #[test]
     fn seal_open_round_trip_and_tamper_detection() {

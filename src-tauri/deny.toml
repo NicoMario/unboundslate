@@ -17,7 +17,13 @@ all-features = false
 [advisories]
 # A crate with a known vulnerability fails the nightly run, which opens an issue.
 # Exceptions need an entry with a reason and the advisory id.
-ignore = []
+ignore = [
+    # chrono is unmaintained (no known vulnerability). It is our date type in
+    # about 40 modules and a default dependency of lopdf, so it cannot go in a
+    # dependency update. Replacing it (jiff or time) is a planned migration;
+    # remove this entry with it. See docs/contribution-pipeline.md § Nightly.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; migration to jiff planned, lopdf depends on it too" },
+]
 
 [licenses]
 # AGPL-3.0-or-later compatible licences only (AGENTS.md § Licence hygiene).

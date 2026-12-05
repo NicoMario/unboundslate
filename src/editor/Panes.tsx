@@ -6,6 +6,8 @@ import { api, errorMessage, type NodeDocument } from "../lib/api";
 import { cleanTitle } from "../lib/format";
 import { useSlate } from "../lib/store";
 import { TextAction } from "../components/ui";
+import { FileCard } from "./media";
+import { followAttachmentLink } from "../lib/pageLinks";
 import { HybridEditor, type SaveState } from "./HybridEditor";
 import { closeAt, tabs, useTabs } from "./tabs";
 import { kbd } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels
@@ -69,6 +71,13 @@ function titleInBody(body: string, title: string): boolean {
 
 const SAVE_LABEL: Record<SaveState, string> = { saved: "Saved", dirty: "Edited", saving: "Saving", error: "Not saved" };
 
+export function EncodingPreview({ raw }: { raw: string | null }) {
+  return <div className="selectable">
+    <p className="text-amber">Read-only preview. This file contains an incomplete or unsupported text encoding.</p>
+    <pre className="mt-4 whitespace-pre-wrap">{raw}</pre>
+  </div>;
+}
+
 /** The right pane: one more note, edited in place. Links clicked in it open in it. */
 export function SplitPane({ id }: { id: string }) {
   const { nodes, info, setError } = useSlate();
@@ -105,7 +114,7 @@ export function SplitPane({ id }: { id: string }) {
         <span className="flex items-baseline justify-between gap-6">
           <span className="truncate text-steel">{node ? [node.node_type, node.client, node.project].filter(Boolean).join(" · ") : " "}</span>
           <span className="flex shrink-0 items-baseline gap-5">
-            {node && doc?.raw !== null && <span className={`font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`}>{SAVE_LABEL[saveState]}</span>}
+            {node && doc?.raw !== null && !doc?.encoding_read_only && <span className={`font-mono text-[12px] ${saveState === "error" ? "text-amber" : "text-dim"}`}>{SAVE_LABEL[saveState]}</span>}
             <TextAction muted onClick={() => tabs.setSplit(null)} title={kbd("Close the split (⌘\\)")}>
               Close
             </TextAction>
@@ -118,21 +127,26 @@ export function SplitPane({ id }: { id: string }) {
           <p className="text-amber">{error}</p>
         ) : !doc || !node ? (
           <p className="text-steel">Opening…</p>
+        ) : doc.encoding_read_only ? <EncodingPreview raw={doc.raw} /> : node.kind === "asset" && node.node_type === "file" ? (
+          <div className="selectable space-y-4"><FileCard path={node.path} onError={setError} />
+            {doc.context.body && <pre className="whitespace-pre-wrap break-words font-mono text-sm">{doc.context.body}</pre>}
+          </div>
         ) : doc.raw === null ? (
           <div className="prose-slate selectable">
             <p className="font-sans text-[14px] text-steel">{node.kind === "asset" ? "Open files in the main pane to annotate them." : "Not a Markdown page."}</p>
           </div>
         ) : (
-          <div className="split-editor">
+          <div className="split-editor" onClickCapture={e => followAttachmentLink(e, doc, open)}>
             <HybridEditor
               key={node.id}
               raw={doc.raw}
               nodes={nodes}
+              context={doc.context}
               vaultPath={info?.vault_path ?? ""}
               onOpen={open}
               onSave={async (raw, base) => {
                 try {
-                  const r = await api.saveNodeRaw(node.path, raw, base);
+                  const r = await api.saveNodeRaw(node.path, raw, base, doc.vault_path);
                   if (r.conflict_copy) setError(`${cleanTitle(node.title)} was changed elsewhere at the same place; yours is saved as ${r.conflict_copy}.`);
                   return r;
                 } catch (e) {

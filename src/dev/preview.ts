@@ -199,6 +199,32 @@ mockIPC((cmd, args) => {
   const ct = contentMock(cmd, a, params, boardOf, (path, canvas) => { const n = nodes().find((x) => x.path === path); if (n) (fx.boards ??= {})[n.id] = { ...(fx.boards?.[n.id] ?? { path: n.path, id: n.id, topology: fx.docs[n.id].context.canvas_topology, doc: null }), canvas }; });
   if (ct !== undefined) return ct;
   switch (cmd) {
+    // --- vault continuity --- the preview uses only in-memory demo pages
+    case "pending_proposals": return [];
+    case "page_link_target": {
+      const match = nodes().find(n => n.path === a.file || n.path === a.file + ".md");
+      if (!match) throw Error("Page not found");
+      return match.id;
+    }
+    case "create_weekly_review": {
+      const id = crypto.randomUUID();
+      const page = { ...nodes()[0], id, title: "Weekly review", path: "databases/" + id + ".md", client: a.client, node_type: "database" };
+      const properties = ["due_date", "status", "client"].map(key => ({ key, name: key, type: "text" }));
+      const views = ["Due or overdue", "No due date", "All open"].map(name => ({ name, kind: "list" }));
+      const items = (fx.work as Any[]).filter(w => !w.done && (!a.client || w.task.client === a.client));
+      const data: Any = {};
+      for (const [i, view] of views.entries()) {
+        const rows = items.filter(w => i === 2 || (i === 0 ? w.days_until_due != null && w.days_until_due <= 6 : !w.task.due_date))
+          .map(w => ({ ...w.task, values: w.task, checkbox: w.checkbox }));
+        data[view.name] = { database: page, def: { source: { work: true }, properties, views }, view, rows, groups: [], errors: {}, markdown: "" };
+      }
+      data[""] = data[views[0].name];
+      (fx.databases ??= {})[id] = data;
+      nodes().push(page);
+      fx.docs[id] = { ...structuredClone(fx.docs[nodes()[0].id]), context: { ...fx.docs[nodes()[0].id]?.context, node: page } };
+      return page;
+    }
+    case "review_databases": return nodes().filter(n => n.node_type === "database");
     case "get_app_info":
       return {
         version: "preview",

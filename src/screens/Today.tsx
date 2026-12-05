@@ -1,3 +1,4 @@
+import { VaultReview } from "../components/VaultReview";
 // Today: one next step. The "Now" task comes from the running time block,
 // else from the priority engine; the sequence is today's time blocks.
 import { useMemo } from "react";
@@ -84,6 +85,7 @@ export function Today() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section aria-label="Now" className="flex min-w-0 flex-col gap-8 overflow-y-auto px-12 py-11">
+          <VaultReview />
           {pick ? (
             <NowPanel
               pick={pick}

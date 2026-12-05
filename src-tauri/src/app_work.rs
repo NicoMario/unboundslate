@@ -17,6 +17,15 @@ pub fn save_work_board_prefs(state: State<'_, SlateState>, prefs: serde_json::Va
 }
 
 #[tauri::command]
+pub fn patch_work_board_prefs(state: State<'_, SlateState>, vault: String, patch: serde_json::Value) -> CmdResult<serde_json::Value> {
+    let v = state.vault();
+    if v.root() != std::path::Path::new(&vault) {
+        return Err(crate::core::CoreError::Conflict("The open vault changed before saving board settings.".into()));
+    }
+    v.patch_work_board_prefs(&patch)
+}
+
+#[tauri::command]
 pub fn work_views(state: State<'_, SlateState>) -> CmdResult<Vec<SavedView>> {
     state.vault().work_views()
 }

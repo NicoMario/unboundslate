@@ -68,15 +68,19 @@ impl Vault {
         let stem = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_string();
         markdown::parse_node(raw, &stem)?;
         let _guard = self.write_lock()?;
-        // --- fidelity --- refuses to overwrite a non-UTF-8 file
-        let disk = self.current_text(path)?;
+        let (disk, encoding) = self.editor_text(path)?;
+        if disk.as_deref() == Some(raw) {
+            let id = self.index.get_summary_by_path(path)?.map(|s| s.id).unwrap_or_default();
+            return Ok(SaveOutcome { id, raw: raw.into(), merged: false, conflict_copy: None });
+        }
         // --- history --- the replaced content and the saved one go into the local history
         let replaced = disk.clone();
         let write = |text: &str| -> CoreResult<String> {
-            self.history_before_write(path, replaced.as_deref());
-            let abs = self.write_file(path, text)?;
+            let previous = replaced.as_deref().map(|s| encoding.encode(s));
+            self.history_before_bytes(path, previous.as_deref());
+            let abs = self.write_encoded(path, text, encoding)?;
             let id = self.index_file(&abs)?.unwrap_or_default();
-            self.history_after_write(path, text, &super::history::Author::you(), super::history::Reason::Save);
+            self.history_after_bytes(path, &encoding.encode(text), &super::history::Author::you(), super::history::Reason::Save);
             self.comments_after_save(path, text); // --- history --- re-anchor inline comments
             Ok(id)
         };
@@ -85,14 +89,14 @@ impl Vault {
             return Ok(SaveOutcome { id, raw: raw.to_string(), merged: false, conflict_copy: None });
         };
         match disk {
-            Some(d) if d == base || d == raw => {
+            Some(d) if d == base => {
                 let id = write(raw)?;
                 Ok(SaveOutcome { id, raw: raw.to_string(), merged: false, conflict_copy: None })
             }
             None => {
                 // Moved or deleted while open: do not bring the old path back.
                 let copy = self.editor_conflict_path(path)?;
-                write_copy(self, &copy, raw)?;
+                write_copy(self, &copy, raw, encoding)?;
                 Err(CoreError::Conflict(format!("{path} was moved or deleted while you were editing it; your text was saved as {copy}")))
             }
             Some(d) => {
@@ -105,7 +109,7 @@ impl Vault {
                     }
                     None => {
                         let copy = self.editor_conflict_path(path)?;
-                        write_copy(self, &copy, raw)?;
+                        write_copy(self, &copy, raw, encoding)?;
                         let id = self.index.resolve(path)?.map(|n| n.id).unwrap_or_default();
                         Ok(SaveOutcome { id, raw: d, merged: false, conflict_copy: Some(copy) })
                     }
@@ -177,8 +181,9 @@ impl Vault {
     }
 }
 
-fn write_copy(vault: &Vault, copy: &str, raw: &str) -> CoreResult<String> {
-    let abs = vault.write_file(copy, raw)?;
+fn write_copy(vault: &Vault, copy: &str, raw: &str, encoding: super::note_encoding::Encoding) -> CoreResult<String> {
+    vault.note_absent(copy);
+    let abs = vault.write_encoded(copy, raw, encoding)?;
     Ok(vault.index_file(&abs).ok().flatten().unwrap_or_default())
 }
 

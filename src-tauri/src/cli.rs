@@ -74,10 +74,41 @@ fn init_stderr_logging() {
         .try_init();
 }
 
+/// Read-only commands for scripts and the benchmark harness.
+pub fn inspect_vault(command: &str, args: &[String]) -> i32 {
+    let [flag, path] = args else {
+        eprintln!("Usage: {command} --vault <folder>");
+        return 2;
+    };
+    if flag != "--vault" {
+        eprintln!("Expected --vault <folder>");
+        return 2;
+    }
+    let result = (|| -> crate::core::CoreResult<serde_json::Value> {
+        let root = crate::core::platform::canonicalize(std::path::Path::new(path))?;
+        if !root.is_dir() {
+            return Err(crate::core::CoreError::Invalid("Expected a vault folder".into()));
+        }
+        if command == "storage" {
+            let state = crate::core::cloud::state_dir(&root, &crate::core::cloud::cache_base());
+            Ok(serde_json::json!({"vault": root, "state_dir": state, "index": state.join("index.sqlite")}))
+        } else {
+            Ok(serde_json::to_value(crate::core::compatibility::inspect(&root)?)?)
+        }
+    })();
+    match result {
+        Ok(value) => { println!("{value}"); 0 }
+        Err(e) => { eprintln!("{e}"); 1 }
+    }
+}
+
 /// Run the headless MCP server. Blocks until stdin closes (stdio) or forever (HTTP).
 pub fn run_mcp(args: impl IntoIterator<Item = String>) -> i32 {
     // --- performance --- `unboundslate-mcp check …`: correctness and timing report for benchmarks.
     let args: Vec<String> = args.into_iter().collect();
+    if matches!(args.first().map(String::as_str), Some("storage" | "inspect")) {
+        return inspect_vault(&args[0], &args[1..]);
+    }
     if let Some(pos) = args.iter().position(|a| a == "check") {
         return run_check(&args[pos + 1..]);
     }

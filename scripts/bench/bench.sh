@@ -18,7 +18,7 @@ cp "$TARGET/release/unboundslate-mcp" "$WORK/bin/unboundslate-mcp"
 BIN="$WORK/bin/unboundslate-mcp"
 [ -d "$WORK/g25k" ] || python3 "$HERE/gen_vault.py" "$WORK/g25k" 25000 --rows 5000
 [ -d "$WORK/g50k" ] || python3 "$HERE/gen_vault.py" "$WORK/g50k" 50000 --rows 5000
-export UNBOUNDSLATE_CONFIG_DIR="$WORK/config" UNBOUNDSLATE_LOG=error
+export UNBOUNDSLATE_CACHE_DIR="$WORK/cache" UNBOUNDSLATE_CONFIG_DIR="$WORK/config" UNBOUNDSLATE_LOG=error
 for v in "$@" "$WORK/g25k" "$WORK/g50k"; do
   name=$(basename "$v")
   python3 "$HERE/run_bench.py" --bin "$BIN" --vault "$v" --cold --label "$name" --config-dir "$WORK/config" > "$WORK/bench-$name.json"
@@ -27,4 +27,5 @@ for v in "$@" "$WORK/g25k" "$WORK/g50k"; do
   "$BIN" check --vault "$v" "${extra[@]}" > "$WORK/check-$name.json"
   echo "$name: $WORK/bench-$name.json $WORK/check-$name.json"
 done
-rm -f "$WORK/g50k/.unboundslate/index.sqlite"*
+index=$("$BIN" storage --vault "$WORK/g50k" | python3 -c 'import json, sys; print(json.load(sys.stdin)["index"])')
+rm -f "$index" "$index-wal" "$index-shm"

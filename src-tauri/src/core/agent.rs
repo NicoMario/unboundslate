@@ -752,7 +752,7 @@ fn apply_fields(fm: &mut Frontmatter, fields: &serde_json::Map<String, Value>) -
 }
 
 impl Vault {
-    fn plan_note(&self, input: &NoteInput) -> CoreResult<(String, Option<String>, Node)> {
+    pub(crate) fn plan_note(&self, input: &NoteInput) -> CoreResult<(String, Option<String>, Node)> {
         let existing = match input.r#ref.as_deref().map(str::trim) {
             Some(r) if !r.is_empty() => Some(self.read_node(r)?),
             _ => None,

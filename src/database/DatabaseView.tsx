@@ -347,11 +347,11 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
   };
 
   const cell = (r: DbRow, p: DbProperty) => {
-    const editable = p.type !== "formula" && p.type !== "rollup";
+    const editable = !r.checkbox && !(def.source.work && ["done", "days_until_due"].includes(p.key)) && p.type !== "formula" && p.type !== "rollup";
     const editing = edit?.row === r.id && edit.key === p.key;
     if (p.type === "checkbox")
       return (
-        <input type="checkbox" checked={!!r.values[p.key]} onChange={(e) => void setCell(r, p.key, e.target.checked)} aria-label={`${p.name} of ${r.title}`} className="size-3.5 accent-verified" />
+        <input type="checkbox" disabled={!editable} checked={!!r.values[p.key]} onChange={(e) => void setCell(r, p.key, e.target.checked)} aria-label={`${p.name} of ${r.title}`} className="size-3.5 accent-verified" />
       );
     if (editing)
       return (
@@ -414,13 +414,13 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
     return (
       <div
         key={r.id}
-        draggable={view.kind === "board"}
+        draggable={view.kind === "board" && !r.checkbox}
         onDragStart={(e) => {
           setDrag(r.id);
           e.dataTransfer.setData("text/plain", r.id);
         }}
         onDragEnd={() => setDrag(null)}
-        onClick={() => void openDoc(r.id)}
+        onClick={() => void openDoc(r.id, { checkboxSource: r.checkbox })}
         className={`flex cursor-pointer flex-col gap-2 border border-rule bg-carbon hover:border-steel ${drag === r.id ? "opacity-40" : ""}`}
       >
         {r.cover && <img src={assetUrl(vault, r.cover)} alt="" className={`w-full object-cover ${compact ? "h-28" : "h-40"}`} draggable={false} />}
@@ -603,7 +603,7 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
             </div>
             {res.rows.map((r) => (
               <div key={r.id} className="grid items-center border-b border-line" style={{ gridTemplateColumns: cols }}>
-                <button onClick={() => void openDoc(r.id)} className="flex h-8 min-w-0 items-center gap-2 truncate pr-3 text-left text-bone hover:text-signal">
+                <button onClick={() => void openDoc(r.id, { checkboxSource: r.checkbox })} className="flex h-8 min-w-0 items-center gap-2 truncate pr-3 text-left text-bone hover:text-signal">
                   {r.title}
                   {r.checklist && r.checklist[1] > 0 && (
                     <span className="font-mono text-[11px] text-steel">
@@ -683,7 +683,7 @@ export function DatabaseView({ database, initialView = null, embedded = false }:
       {view.kind === "list" && (
         <div className="flex flex-col border-t border-line">
           {res.rows.map((r) => (
-            <button key={r.id} onClick={() => void openDoc(r.id)} className="flex items-center justify-between gap-6 border-b border-line py-2.5 text-left hover:text-signal">
+            <button key={r.id} onClick={() => void openDoc(r.id, { checkboxSource: r.checkbox })} className="flex items-center justify-between gap-6 border-b border-line py-2.5 text-left hover:text-signal">
               <span className="truncate">{r.title}</span>
               <span className="flex shrink-0 gap-6 text-[13px] text-steel">
                 {visible.slice(0, 3).map((p) => (

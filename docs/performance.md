@@ -241,3 +241,19 @@ An earlier integrated run recorded 114–119 ms p95 for the two widest pans at 1
 ### Sources
 
 [Board benchmark scenarios](../src/board/engine/bench.ts) and [synthetic board generator](../src/board/engine/synth.ts). No external sources were used.
+
+
+## Existing vault continuity
+
+The release benchmark exercised YAML property links, UTF-16 detection and the device-local index on synthetic vaults. Cold scan completion at 25k took 34.20 s, with API latency of 19.9 ms p95 during the scan.
+
+| Measurement | 25k files | 50k files |
+| --- | ---: | ---: |
+| Warm startup | 0.330 s | 0.597 s |
+| Note switch, p95 | 2.0 ms | 3.9 ms |
+| Full-text search, p95 | 15.0 ms | 29.6 ms |
+| External edit visible in search | 397 ms | 395 ms |
+
+The uncapped database check read 5,000 rows at each size. The MCP benchmark returned a budget-limited response. A separate WebKit check reopened a synthetic 5,000-line page three times in the packaged interface. Maximum frame intervals during those runs were 125, 116 and 109 ms.
+
+[Benchmark harness](../scripts/bench/bench.sh), [existing-vault checks](vault-continuity.md).

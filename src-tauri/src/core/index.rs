@@ -585,8 +585,12 @@ fn fts_or_query(input: &str) -> Option<String> {
 }
 
 pub fn content_hash(text: &str) -> String {
+    bytes_hash(text.as_bytes())
+}
+
+pub(crate) fn bytes_hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes).iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Name used for `[[link]]` resolution: file name without `.md` /
@@ -715,6 +719,25 @@ impl Index {
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
                 [SCHEMA_VERSION.to_string()],
             )?;
+        }
+        // A warm v4 index predates wiki links in YAML. Preserve node IDs and
+        // invalidate only notes whose stored properties can contain a link.
+        if !conn.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'property_links')", [], |row| row.get::<_, bool>(0))? {
+            conn.execute_batch("BEGIN IMMEDIATE;
+            UPDATE nodes SET content_hash = '', file_mtime = NULL, file_size = NULL
+            WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'property_links')
+              AND kind = 'markdown' AND instr(frontmatter, '[[') > 0;
+            INSERT OR IGNORE INTO meta(key, value) VALUES ('property_links', '1');
+            COMMIT;")?;
+        }
+        // Retry only files an older index decoded with replacement characters.
+        if !conn.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'utf16_notes')", [], |row| row.get::<_, bool>(0))? {
+            conn.execute_batch("BEGIN IMMEDIATE;
+            UPDATE nodes SET content_hash = '', file_mtime = NULL, file_size = NULL
+            WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'utf16_notes')
+              AND path IN (SELECT path FROM index_problems WHERE kind = 'encoding');
+            INSERT OR IGNORE INTO meta(key, value) VALUES ('utf16_notes', '1');
+            COMMIT;")?;
         }
         conn.set_prepared_statement_cache_capacity(64);
         Ok(Self {
@@ -1259,7 +1282,10 @@ impl Index {
         let fm_json = serde_json::to_string(fm)?;
         let plain = markdown::plain_text(&node.body);
         // --- fidelity --- wikilinks, embeds and Markdown links; `./`/`../` targets are vault paths
-        let links = markdown::extract_links(&node.body);
+        let mut links = markdown::extract_links(&node.body);
+        if fm_json.contains("[[") {
+            links.extend(markdown::property_links(&serde_json::from_str(&fm_json)?));
+        }
         let key_dir = link_key(path.rsplit_once('/').map(|(d, _)| d).unwrap_or(""));
         let display = markdown::display_title(&fm.title, &file_stem(path), &node.body);
         let blocks = markdown::extract_blocks(&node.body);
@@ -1301,7 +1327,7 @@ impl Index {
                         link.block_id,
                         link.alias,
                         if link.embed { "embed" } else { "link" },
-                        link.line as i64,
+                        (link.line > 0).then_some(link.line as i64),
                         link_key(&target),
                         key_dir
                     ])?;

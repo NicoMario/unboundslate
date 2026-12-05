@@ -46,7 +46,11 @@ flowchart LR
 | E1.1 | All Obsidian callout types and aliases, foldable `[!type]-` | ✅ | C3a: 13 types with aliases, type list instead of cycling |
 | E1.1 | Toggle headings (fold a heading's section) | ✅ | C3a: chevron or ⌘. on any top-level heading; view state in `folds.json`, the file never changes |
 | E1.1 | Slash menu with every block type, fuzzy search | ✅ | C3a: headings 1–6, toggle headings, callout types, highlights, files, Mermaid fence; fuzzy ranking |
-| E1.1 | Mermaid code blocks rendered as diagrams | ✗ | C3a: `/mermaid` inserts the fence (kept byte-exact); rendering needs the `mermaid` npm package, which is not installed (no `npm install` allowed in this workstream) |
+| E1.1 | Mermaid code blocks rendered as diagrams | ✅ | Offline editor rendering, editable source and parser errors. Flowchart and sequence checked in WebKit and Chromium. [Vault continuity](vault-continuity.md) |
+| E1.2 | Existing vaults on a Drive folder mirror | ◐ | In-place editing, preflight, YAML links, desktop page links, portable Kanban layout, saved work reviews and journalled proposals. Verified real Drive upload, independent download, fresh-index restore and native macOS URL delivery on synthetic data. Individual plugins, the default URL handler and simultaneous offline edits still depend on the installation. [Vault continuity](vault-continuity.md) |
+| E1.2 | Ordinary vault attachments as link targets | ✅ | Filename lookup, relative links and embeds, bounded read-only text preview and system file manager access. [Vault continuity](vault-continuity.md) |
+| E1.2 | BOM-marked UTF-16 Markdown | ◐ | Search, page/source editing, original byte order, local history and conflict copies. Agent and task-property writes require UTF-8. [Vault continuity](vault-continuity.md) |
+| E2 | Continue editing an Excalidraw scene | ◐ | Preview and native editable copy with ink, lines, shapes and connectors. Image binaries, rotation and styling lack full parity. [Vault continuity](vault-continuity.md) |
 | E1.1 | Live database queries with a visual filter UI (Dataview) | ✅ | Databases over folders, types, clients or tags with a filter UI, embedded live in any page with `![[Database#View]]` ([databases.md](databases.md)) |
 | E1.2 | Wiki links with autocomplete | ✅ | |
 | E1.2 | Unlinked mentions | ✅ | Listed, **Link** turns the mention into `[[...]]` (Markdown notes); plus "Related by meaning" for notes that never mention each other |
@@ -56,7 +60,7 @@ flowchart LR
 | E1.2 | Outline pane and outgoing links | ✅ | C3a: Outline panel in the page's right column; section in view marked, click to jump; below 1280 px opened from the page header |
 | E1.2 | Daily notes (folder, format, template) | ✅ | C3a: ⌘⇧D or "today's note", previous / next day, Settings → Vault; reads Obsidian's `daily-notes.json` |
 | E1.2 | Tabs and split view | ◐ | C3a: tabs (⌘T, ⌘W, ⌘⇧[ ]) and one split to the right (⌘\), remembered per vault; no pop-out windows, no saved workspaces, no split for PDFs |
-| E1.2 | Full-text search < 50 ms at 50 000 files | ◐ | FTS5 built; never measured at that size |
+| E1.2 | Full-text search < 50 ms at 50 000 files | ✅ | 29.6 ms p95 on the synthetic 50k vault. [Measurements](performance.md#existing-vault-continuity) |
 | E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✅ | EmbeddingGemma 300M on device, passages in sqlite-vec; 6/8 meaning-only queries in the top 3 on the demo vault |
 | E1.3 | Highlighter, pen, note on PDFs, separate layer | ✅ | |
 | E1.3 | Annotation of images and screenshots | ◐ | Text in images is recognized and indexed; the viewer still annotates PDFs only |

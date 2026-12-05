@@ -21,6 +21,7 @@ import { TableKeys, TableToolbar, insertTable } from "./tables";
 import { KeepTabInEditor, leaveCallout } from "./keys";
 import "./editor.css";
 import { Attachments } from "./attachments";
+import { renderCodeBlock } from "./DiagramCodeBlock";
 import { HeadingFold } from "./headingFold";
 import { moreSlashItems, rankSlash } from "./slashExtra";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
@@ -393,6 +394,9 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
   const views: Record<string, AnyExtension> = {};
   for (const ext of baseExtensions()) {
     switch (ext.name) {
+      case "codeBlock":
+        views[ext.name] = ext.extend({ addNodeView: () => renderCodeBlock });
+        break;
       case "wikiLink":
         views[ext.name] = ext.extend({
           addNodeView: () => wikiLinkView,

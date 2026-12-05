@@ -50,6 +50,8 @@ pub const WRITE_TOOLS: &[&str] = &[
     "restore_version", "add_comment", "resolve_comment",
     // --- content ---
     // --- guided workshop --- opt-in proposal inbox
+    // --- vault continuity --- stage note and task changes for review
+    "propose_note",
     "propose_workshop",
     "cluster_board",
     "board_to_notes",
@@ -487,6 +489,12 @@ pub fn definitions() -> Value {
     ]);
     // --- calendar ---
     if let Some(list) = defs.as_array_mut() {
+        // --- vault continuity --- use the same validated inputs as write_note
+        let mut proposal = list.iter().find(|t| t["name"] == "write_note").expect("write_note definition").clone();
+        proposal["name"] = json!("propose_note");
+        proposal["title"] = json!("Propose a note or task change");
+        proposal["description"] = json!("Stage a change beside its target for human review in Knowledge, Work or Agents. Accepts write_note inputs, including type task. A dry run previews without creating the proposal.");
+        list.push(proposal);
         list.extend(crate::core::gcal::tools::definitions());
         list.extend(super::board_tools::definitions()); // --- content ---
     }
@@ -922,6 +930,12 @@ fn call_inner(vault: &Vault, name: &str, arguments: &Value, read_only: bool, age
                 }
             })?;
             logged(json!({ "row": row }), action)
+        }
+        // --- vault continuity --- proposals and their later acceptance are journaled separately
+        "propose_note" => {
+            let input: NoteInput = args(arguments)?;
+            let (r, action) = vault.agent_write(name, agent, || vault.propose_note(&input))?;
+            logged(r, action)
         }
         "write_note" => {
             let a: NoteInput = args(arguments)?;

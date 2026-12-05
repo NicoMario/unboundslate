@@ -122,9 +122,12 @@ mod tests {
     }
 
     #[test]
-    fn a_local_vault_keeps_the_old_layout() {
+    fn an_existing_local_index_keeps_its_lock_and_history_location() {
         let dir = tempfile::tempdir().unwrap();
         let root = create_vault(dir.path(), "Local").unwrap();
+        let meta = root.join(".unboundslate");
+        std::fs::create_dir(&meta).unwrap();
+        std::fs::write(meta.join("write.lock"), "").unwrap();
         let vault = super::super::Vault::open_in(&root, &dir.path().join("cache")).unwrap();
         assert!(vault.sync_location().is_none());
         assert_eq!(vault.state_dir(), crate::core::platform::canonicalize(&root).unwrap().join(".unboundslate"));

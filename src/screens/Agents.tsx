@@ -1,4 +1,5 @@
 // Agents: how to connect Claude Code, Cursor, n8n and scripts to this vault.
+import { PendingChanges } from "../components/PendingChanges";
 import { useEffect, useState } from "react";
 import { api, reviewApi, errorMessage, onVaultEvent, inTauri, type AgentAction, type AgentsConfig, type FileDiff, type ScopedToken, type GithubStatus, type RepoMapping, type SemanticStatus, type SyncReport } from "../lib/api";
 import { useSlate } from "../lib/store";
@@ -123,6 +124,7 @@ export function Agents() {
           <CopyRow label="Vault" value={info.vault_path} />
         </div>
 
+        <PendingChanges />
         <ReviewInbox />
 
         <AgentAccess mcpUrl={info.mcp.url ?? "http://127.0.0.1:4317/mcp"} />

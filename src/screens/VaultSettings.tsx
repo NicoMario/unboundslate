@@ -2,6 +2,7 @@
 // Settings → Vault (the open vault, where it syncs, switching, recent vaults)
 // and the cloud part of Settings → Vault health (conflict copies, files not
 // downloaded yet, leftover temp files). Docs: docs/onboarding.md.
+import { VaultCompatibility } from "./VaultCompatibility";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../lib/api";
 import { useSlate } from "../lib/store";
@@ -14,7 +15,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   return (
     <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-6 border-t border-line py-3.5">
       <span className="text-steel">{label}</span>
-      <span className="min-w-0 text-soft">{children}</span>
+      <div className="min-w-0 text-soft">{children}</div>
     </div>
   );
 }
@@ -61,17 +62,13 @@ export function VaultTab() {
           </span>
         </Row>
         <Row label="Sync">
-          {loc ? (
-            <>
-              {syncSentence(loc)} The search index and write lock stay on this Mac, outside the folder, so the sync client never copies a live database:{" "}
-              <span className="selectable font-mono text-[12px] break-all text-steel">{info.state_dir}</span>
-            </>
-          ) : (
-            <>
-              On this Mac only. To have it on your other devices, move the folder into iCloud Drive, Google Drive, OneDrive or Dropbox and open it again here, or use{" "}
-              <TextAction onClick={() => openSettings("sync")}>Settings → Sync</TextAction>.
-            </>
-          )}
+          {loc ? syncSentence(loc) : "If a sync service already mirrors this folder, keep it in place."}{" "}
+          <TextAction onClick={() => openSettings("sync")}>Sync settings</TextAction>
+        </Row>
+        <Row label="Compatibility"><VaultCompatibility key={info.vault_path} path={info.vault_path} /></Row>
+        <Row label="Vault files">Tasks and Kanban cards use Markdown. Checkboxes stay in their source notes. Whiteboards use .canvas.json. Saved Kanban filters and column layouts live in .unboundslate/. Database views live in their Markdown note.</Row>
+        <Row label="Index and write lock">
+          <span className="selectable font-mono text-[12px] break-all">{info.state_dir}</span>
         </Row>
         <div className="flex flex-wrap items-baseline gap-x-8 gap-y-3 border-t border-line py-4">
           <TextAction disabled={busy} onClick={() => startOnboarding("open")}>
@@ -113,7 +110,7 @@ export function VaultTab() {
                 <span className="truncate font-mono text-[12px] text-steel" title={r.path}>
                   {r.display}
                 </span>
-                <span className={`text-[13px] ${r.exists ? "text-dim" : "text-amber"}`}>{!r.exists ? "Not found (moved, renamed or on a disconnected drive)" : r.location ? locationLabel(r.location) : "On this Mac"}</span>
+                <span className={`text-[13px] ${r.exists ? "text-dim" : "text-amber"}`}>{!r.exists ? "Not found (moved, renamed or on a disconnected drive)" : r.location ? locationLabel(r.location) : "Local or manually mirrored"}</span>
               </span>
               <span className="flex gap-6">
                 {r.current ? (
@@ -227,7 +224,7 @@ export function CloudHealthSection() {
       {h.truncated && <span className="text-steel">Only the first 500 entries of each list are shown.</span>}
       <span className="text-[13px] text-steel">
         Index and write lock: <span className="selectable font-mono text-[12px] break-all">{h.state_dir}</span>
-        {h.state_in_vault ? " (inside the vault; it is not in a synced folder)" : " (on this Mac, outside the synced folder)"}
+        {h.state_in_vault ? " (legacy storage inside the vault)" : " (on this device, outside the vault)"}
       </span>
     </div>
   );

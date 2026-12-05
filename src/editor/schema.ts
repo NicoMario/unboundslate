@@ -885,7 +885,7 @@ export function baseExtensions(): AnyExtension[] {
       trailingNode: false,
       link: false,
     }),
-    MarkdownLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+    MarkdownLink.configure({ protocols: ["obsidian", "unboundslate"], openOnClick: false, autolink: true, linkOnPaste: true }),
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
     TaskList,
     TaskItem.configure({ nested: true }),

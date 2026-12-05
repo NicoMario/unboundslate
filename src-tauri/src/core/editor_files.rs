@@ -25,15 +25,15 @@ pub const MAX_ATTACHMENT: usize = 100 * 1024 * 1024;
 pub struct Attachment {
     /// Vault-relative path (`assets/shot.png`).
     pub path: String,
-    /// `image`, `pdf`, `audio`, `video` or `file` (not indexed).
+    /// `image`, `pdf`, `audio`, `video` or `file` (indexed by filename).
     pub kind: String,
-    /// True when the index knows the file type (it is indexed, images get OCR).
+    /// True when the stored attachment should be added to the index.
     pub indexed: bool,
 }
 
 /// Copy `bytes` named `name` into `assets/` under a free name. Any file type
 /// is accepted (Obsidian keeps every attachment); images, PDFs, audio and
-/// video are indexed by [`index_attachment`], other files are stored only.
+/// video are indexed by [`index_attachment`], other files are indexed by name.
 /// Writes nothing else and does not index.
 pub fn save_attachment(vault: &Vault, name: &str, bytes: &[u8]) -> CoreResult<Attachment> {
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
@@ -60,7 +60,7 @@ pub fn save_attachment(vault: &Vault, name: &str, bytes: &[u8]) -> CoreResult<At
     super::writelock::atomic_write(&abs, bytes)?;
     drop(guard);
     let kind = asset_type(&abs).filter(|t| *t != "file");
-    Ok(Attachment { path: rel, kind: kind.unwrap_or("file").to_string(), indexed: kind.is_some() })
+    Ok(Attachment { path: rel, kind: kind.unwrap_or("file").to_string(), indexed: true })
 }
 
 /// Copy a file from disk (Finder drop) into `assets/`.
@@ -312,12 +312,13 @@ mod tests {
     }
 
     #[test]
-    fn other_files_are_stored_not_indexed() {
+    fn other_files_are_stored_and_resolve_by_name() {
         let (_dir, v) = vault();
         let a = save_attachment(&v, "Offer v2.DOCX", b"PK\x03\x04").unwrap();
         assert_eq!(a.kind, "file");
-        assert!(!a.indexed && a.path.ends_with(".docx"));
-        assert_eq!(index_attachment(&v, &a).unwrap(), None);
+        assert!(a.indexed && a.path.ends_with(".docx"));
+        assert!(index_attachment(&v, &a).unwrap().is_some());
+        assert_eq!(v.node_context(&a.path).unwrap().body, "");
         let pdf = save_attachment(&v, "rfp.pdf", &demo::sample_pdf()).unwrap();
         assert_eq!(pdf.kind, "pdf");
         assert!(save_attachment(&v, ".env", b"x").is_err());

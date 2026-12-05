@@ -5,11 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { DEFAULT_WIP } from "./model";
 import { EMPTY_BOARD_FILTER, type BoardFilter, type LaneBy } from "./boardModel";
-import type { BoardConfig } from "./columns";
+import { normalizeColumns, type BoardConfig } from "./columns";
+import { errorMessage } from "../lib/api";
 
 export type Density = "comfortable" | "compact";
 
 export interface BoardPrefs {
+  config?: BoardConfig;
   density: Density;
   /** Collapsed column keys. */
   collapsed: string[];
@@ -51,7 +53,7 @@ export interface SavedView {
 
 export const boardApi = {
   prefs: () => invoke<Partial<BoardPrefs>>("work_board_prefs"),
-  savePrefs: (prefs: BoardPrefs) => invoke<BoardPrefs>("save_work_board_prefs", { prefs }),
+  patchPrefs: (vault: string, patch: Partial<BoardPrefs>) => invoke<BoardPrefs>("patch_work_board_prefs", { vault, patch }),
   views: () => invoke<SavedView[]>("work_views"),
   saveView: (name: string, view: SavedViewBody) => invoke<SavedView>("save_work_view", { name, view }),
   deleteView: (slug: string) => invoke<void>("delete_work_view", { slug }),
@@ -65,6 +67,7 @@ export function normalizePrefs(raw: unknown): BoardPrefs {
     v && typeof v === "object" && !Array.isArray(v) ? (Object.fromEntries(Object.entries(v).filter(([, x]) => ok(x))) as Record<string, T>) : {};
   const cap = (r.capture ?? {}) as Record<string, unknown>;
   return {
+    ...(r.config ? { config: normalizeColumns(r.config) } : {}),
     density: r.density === "compact" ? "compact" : "comfortable",
     collapsed: strs(r.collapsed),
     colors: rec(r.colors, (x): x is string => typeof x === "string"),
@@ -80,40 +83,62 @@ interface PrefsState {
   vault: string | null;
   prefs: BoardPrefs;
   views: SavedView[];
-  load: (vault: string) => Promise<void>;
+  error: string | null;
+  load: (vault: string, refresh?: boolean) => Promise<void>;
   set: (patch: Partial<BoardPrefs>) => void;
   saveView: (name: string, view: SavedViewBody) => Promise<void>;
   deleteView: (slug: string) => Promise<void>;
 }
 
-let saveTimer: number | undefined;
+let revision = 0;
+let saves: Promise<void> = Promise.resolve();
 
 export const useBoardPrefs = create<PrefsState>((set, get) => ({
   vault: null,
   prefs: DEFAULT_PREFS,
   views: [],
-  load: async (vault) => {
-    if (get().vault === vault) return;
-    set({ vault });
+  error: null,
+  load: async (vault, refresh = false) => {
+    if (get().vault === vault && !refresh) return;
+    if (get().vault !== vault) set({ vault, prefs: DEFAULT_PREFS, views: [], error: null });
+    const sequence = ++revision;
+    await saves;
+    if (get().vault !== vault || sequence !== revision) return;
     try {
       const [prefs, views] = await Promise.all([boardApi.prefs(), boardApi.views()]);
+      if (get().vault !== vault || sequence !== revision) return;
       set({ prefs: normalizePrefs(prefs), views: views.map((v) => ({ ...v, view: { ...v.view, filter: { ...EMPTY_BOARD_FILTER, ...(v.view?.filter ?? {}) } } })) });
-    } catch {
-      set({ prefs: DEFAULT_PREFS, views: [] });
+    } catch (e) {
+      if (get().vault === vault && sequence === revision) set({ error: errorMessage(e) });
     }
   },
   set: (patch) => {
+    const vault = get().vault;
+    if (!vault) return;
     const prefs = { ...get().prefs, ...patch };
-    set({ prefs });
-    window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => void boardApi.savePrefs(prefs).catch(() => {}), 300);
+    revision++;
+    set({ prefs, error: null });
+    saves = saves.then(async () => {
+      await boardApi.patchPrefs(vault, patch);
+    }).catch(e => {
+      if (get().vault === vault) {
+        set({ error: errorMessage(e) });
+        if (get().prefs === prefs) void boardApi.prefs().then(raw => {
+          if (get().vault === vault && get().prefs === prefs) set({ prefs: normalizePrefs(raw) });
+        }).catch(() => {});
+      }
+    });
   },
   saveView: async (name, view) => {
+    const vault = get().vault;
     const saved = await boardApi.saveView(name, view);
+    if (get().vault !== vault) return;
     set({ views: [...get().views.filter((v) => v.slug !== saved.slug), saved].sort((a, b) => a.name.localeCompare(b.name)) });
   },
   deleteView: async (slug) => {
+    const vault = get().vault;
     await boardApi.deleteView(slug);
+    if (get().vault !== vault) return;
     set({ views: get().views.filter((v) => v.slug !== slug) });
   },
 }));

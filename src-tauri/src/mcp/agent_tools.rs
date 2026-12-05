@@ -633,7 +633,7 @@ pub fn resolve_ref(vault: &Vault, reference: &str, kind: Option<&str>) -> Result
 /// that NFC/NFD and folder-qualified names work, and stop on ambiguity.
 pub fn fix_refs(vault: &Vault, name: &str, args: &mut Value) -> Result<(), ToolError> {
     let keys: &[(&str, Option<&str>)] = match name {
-        "write_note" => &[("ref", Some("markdown")), ("id", Some("markdown"))],
+        "write_note" | "propose_note" => &[("ref", Some("markdown")), ("id", Some("markdown"))],
         "link_nodes" => &[("source", None), ("target", None)],
         "move_note" | "get_page_state" => &[("ref", None)],
         "upsert_task" => &[("id", Some("markdown"))],

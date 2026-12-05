@@ -1931,7 +1931,8 @@ export function BoardEditor({ board, live, onSaved, onOpen, aside = true }: Prop
               </button>
             </div>
           )}
-          <span className="pointer-events-none absolute bottom-3 left-4 font-mono text-[11px] text-dim">{saving === "saved" ? "Saved" : saving === "saving" ? "Saving" : "Edited"}</span>
+          {/* --- vault continuity --- defer incoming page links during a board save */}
+          <span data-pending-save={saving !== "saved"} className="pointer-events-none absolute bottom-3 left-4 font-mono text-[11px] text-dim">{saving === "saved" ? "Saved" : saving === "saving" ? "Saving" : "Edited"}</span>
         </div>
       </div>
 

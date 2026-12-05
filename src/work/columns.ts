@@ -1,7 +1,7 @@
 // Pure helpers behind the task board (src/work/Board.tsx) (Trello / Jira style): which column a
 // card belongs to for each grouping, the columns themselves, what a drag
 // from one column to another changes, and the editable status columns.
-// The board configuration is a per-machine view setting (localStorage).
+// Vault board preferences carry the column layout. Older releases used localStorage.
 import type { TaskInput, WorkItem } from "../lib/api";
 import { statusLabel } from "../lib/format";
 import { PRESETS } from "../board/model";
@@ -172,22 +172,21 @@ export function removeColumn(cfg: BoardConfig, key: string): BoardConfig {
   return { ...cfg, columns: cfg.columns.filter((c) => c.key !== key) };
 }
 
-export function loadConfig(): BoardConfig {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (!raw || typeof raw !== "object") return DEFAULT_CONFIG;
-    return {
-      groupBy: GROUPS.some((g) => g.id === raw.groupBy) ? raw.groupBy : "status",
-      field: typeof raw.field === "string" ? raw.field : "",
-      columns: Array.isArray(raw.columns) && raw.columns.length ? raw.columns.filter((c: StatusColumn) => c && typeof c.key === "string") : DEFAULT_COLUMNS,
-    };
-  } catch {
-    return DEFAULT_CONFIG;
-  }
+export function normalizeColumns(value: unknown): BoardConfig {
+  const raw = value as Partial<BoardConfig> | null;
+  if (!raw || typeof raw !== "object") return DEFAULT_CONFIG;
+  return {
+    groupBy: GROUPS.find(g => g.id === raw.groupBy)?.id ?? "status",
+    field: typeof raw.field === "string" ? raw.field : "",
+    columns: Array.isArray(raw.columns) ? raw.columns.filter(c => typeof c?.key === "string" && typeof c.label === "string") : DEFAULT_COLUMNS,
+  };
 }
 
-export function saveConfig(cfg: BoardConfig) {
-  localStorage.setItem(KEY, JSON.stringify(cfg));
+export function previousColumns(): BoardConfig | null {
+  try {
+    const saved = localStorage.getItem(KEY);
+    return saved ? normalizeColumns(JSON.parse(saved)) : null;
+  } catch { return null; }
 }
 
 // ---------------------------------------------------------------------------

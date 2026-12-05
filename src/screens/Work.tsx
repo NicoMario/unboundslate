@@ -1,7 +1,9 @@
+import { VaultReview } from "../components/VaultReview";
 // Work: object tree (client → project), five views of the same work items
 // (Outline, Board, Gantt, Table, Matrix) and an inspector. The items come
 // from `work_items` (core/work.rs): hierarchy, dependencies, priority and a
 // critical-path schedule.
+import { PendingChanges } from "../components/PendingChanges";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSlate } from "../lib/store";
 import { Empty, Tabs, Telemetry, TextAction } from "../components/ui";
@@ -132,6 +134,8 @@ export function Work() {
           </div>}
         </div>
 
+          <VaultReview />
+        {view !== "board" && <PendingChanges tasksOnly project={project} />}
         <div className="flex items-end gap-8">
           <div className="min-w-0 flex-1 overflow-x-auto">
             <Tabs
@@ -172,7 +176,7 @@ export function Work() {
         ) : (
           <Suspense fallback={null}>
             {view === "outline" && <Outline items={items} showDone={showDone} />}
-            {view === "board" && <Board onDetails={(id) => setPanel(true, id)} items={items} all={work} showDone={showDone} />}
+            {view === "board" && <Board project={project} onDetails={(id) => setPanel(true, id)} items={items} all={work} showDone={showDone} />}
             {view === "gantt" && <Gantt items={items} showDone={showDone} />}
             {view === "table" && <Table items={items} showDone={showDone} />}
             {view === "matrix" && <Matrix items={items} />}

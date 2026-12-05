@@ -3,6 +3,7 @@
 // folder…): where the files live, the conventions of an existing folder, and
 // optional settings. Design v3: hairlines, one bright action per step, no
 // cards, no greeting. Docs: docs/onboarding.md.
+import { VaultCompatibility } from "./VaultCompatibility";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { conventionsApi, errorMessage } from "../lib/api";
 import type { ConventionsProposal } from "../lib/conventions";
@@ -82,7 +83,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,200px)_minmax(0,1fr)] items-baseline gap-6 border-t border-line py-3.5">
       <span className="text-steel">{label}</span>
-      <span className="min-w-0 text-soft">{children}</span>
+      <div className="min-w-0 text-soft">{children}</div>
     </div>
   );
 }
@@ -356,8 +357,9 @@ export function Onboarding() {
           {count(folder.markdown_files, "Markdown file")}, {count(folder.other_files, "other file")}, {count(folder.folders, "folder")}
           {folder.truncated ? " (counted the first 50,000)" : ""}
         </Row>
+        <Row label="Compatibility"><VaultCompatibility key={folder.path} path={folder.path} /></Row>
         <Row label="Kind">{folder.unboundslate ? "Opened with UnboundSlate before" : folder.obsidian ? "Obsidian vault (its .obsidian settings are left alone)" : "A plain folder"}</Row>
-        <Row label="Sync">{folder.location ? `${syncSentence(folder.location)} The search index stays on this Mac.` : "On this Mac only."}</Row>
+        <Row label="Sync">{folder.location ? `${syncSentence(folder.location)} The search index stays on this Mac.` : "Keep this folder in place if a sync service already mirrors it."}</Row>
         {folder.not_downloaded > 0 && (
           <Row label="Not downloaded yet">
             <span className="text-amber">
@@ -467,7 +469,7 @@ export function Onboarding() {
         </Row>
         <Row label="Sync">
           <span className="flex flex-col gap-2">
-            <span>{loc ? `${syncSentence(loc)} The search index and write lock stay on this Mac.` : info?.is_demo ? "The sample data stays on this Mac." : "This vault is on this Mac only. Move the folder into a cloud folder later, or sync it with Git."}</span>
+            <span>{loc ? `${syncSentence(loc)} The search index and write lock stay on this Mac.` : info?.is_demo ? "The sample data stays on this Mac." : "Any sync service already watching this folder can keep syncing it in place."}</span>
             <span>
               <TextAction onClick={() => finish(() => openSettings("sync"))}>Sync with GitHub…</TextAction>
             </span>

@@ -2,6 +2,7 @@
 // lists, checkboxes, quotes/callouts, code, math blocks) with live
 // [[wikilinks]]. Pages are edited in the hybrid editor (src/editor); this
 // renders the content of transclusions inside it.
+import { MermaidDiagram } from "../editor/MermaidDiagram";
 import { Fragment, type ReactNode } from "react";
 import type { Transclusion } from "../lib/api";
 
@@ -84,7 +85,8 @@ export function MarkdownView(props: Props) {
       i++;
       while (i < lines.length && !lines[i].trim().startsWith(fence)) code.push(lines[i++]);
       i++;
-      blocks.push(<pre key={key}>{code.join("\n")}</pre>);
+      const source = code.join("\n");
+      blocks.push(/^(?:`{3,}|~{3,})\s*mermaid\s*$/i.test(line.trim()) ? <MermaidDiagram key={key} source={source} /> : <pre key={key}>{source}</pre>);
       continue;
     }
     if (line.trim() === "$$") {

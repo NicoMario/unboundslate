@@ -143,6 +143,9 @@ export function boardMock(cmd: string, a: Any, fx: Any): unknown {
     }
     case "work_board_prefs":
       return { ...(params.get("density") ? { density: params.get("density") } : {}), ...(params.get("lanes") ? { lanes: params.get("lanes") } : {}), ...prefs };
+    case "patch_work_board_prefs":
+      prefs = { ...prefs, ...a.patch };
+      return prefs;
     case "save_work_board_prefs":
       prefs = a.prefs;
       return prefs;

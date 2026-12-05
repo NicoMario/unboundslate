@@ -13,6 +13,8 @@ COMMANDS:
     mcp            Run the MCP server for agents (stdio, or --http for HTTP/SSE/REST)
     import         Import Trello, Jira, Miro, Mural, Notion, ICS and other exports into a vault
     conventions    Scan a vault's conventions (--apply writes them)
+    inspect        Check vault compatibility without opening it (--vault <folder>)
+    storage        Show vault and index locations (--vault <folder>)
     check          Scan a vault and print index and timing figures as JSON
     version        Print the version
 
@@ -27,6 +29,7 @@ fn main() {
         Some("import") => unboundslate_lib::cli::run_import(rest()),
         Some("conventions") => unboundslate_lib::cli::run_conventions(args.clone()),
         Some("serve") => unboundslate_lib::app::web::run_serve(rest()),
+        Some(cmd @ ("inspect" | "storage")) => unboundslate_lib::cli::inspect_vault(cmd, &rest()),
         Some("check") => unboundslate_lib::cli::run_check(&rest()),
         Some("version" | "--version" | "-V") => {
             println!("unboundslate-cli {}", env!("CARGO_PKG_VERSION"));

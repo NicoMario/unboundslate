@@ -31,8 +31,8 @@ export function editorMock(cmd: string, a: Any, fx: Any): unknown {
       for (let n = 1; nodes.some((x) => x.path === `assets/${file}`); n++) file = name.replace(/(\.[^.]+)?$/, `-${n}$1`);
       const kind = KINDS.find(([re]) => re.test(file))?.[1] ?? "file";
       return invoke<string>("save_asset_bytes", { name: file, data: a.data }).then((rel) => {
-        if (kind !== "file") nodes.push({ id: `asset-${rel}`, path: rel, kind: "asset", title: rel.split("/").pop(), node_type: kind, client: null, project: null, status: null, priority_score: null, due_date: null, duration_minutes: null, gcal_event_id: null, github_issue_url: null, tags: [] });
-        return { path: rel, kind, indexed: kind !== "file" };
+        nodes.push({ id: `asset-${rel}`, path: rel, kind: "asset", title: rel.split("/").pop(), node_type: kind, client: null, project: null, status: null, priority_score: null, due_date: null, duration_minutes: null, gcal_event_id: null, github_issue_url: null, tags: [] });
+        return { path: rel, kind, indexed: true };
       });
     }
     case "import_attachment":

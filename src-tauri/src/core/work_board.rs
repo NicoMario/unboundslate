@@ -79,6 +79,19 @@ impl Vault {
         Ok(prefs.clone())
     }
 
+    pub fn patch_work_board_prefs(&self, patch: &serde_json::Value) -> CoreResult<serde_json::Value> {
+        let _guard = self.write_lock()?;
+        let patch = patch.as_object().ok_or_else(|| CoreError::Invalid("expected a settings patch".into()))?;
+        let path = self.meta().join(PREFS_FILE);
+        let mut current: serde_json::Map<String, serde_json::Value> = match std::fs::read(&path) {
+            Ok(raw) => serde_json::from_slice(&raw)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => return Err(e.into()),
+        };
+        current.extend(patch.clone());
+        self.save_work_board_prefs(&serde_json::Value::Object(current))
+    }
+
     /// Saved views, by name.
     pub fn work_views(&self) -> CoreResult<Vec<SavedView>> {
         let dir = self.meta().join(VIEWS_DIR);

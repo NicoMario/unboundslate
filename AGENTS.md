@@ -2,6 +2,8 @@
 
 Instructions for AI coding agents (Claude Code, Codex, Cursor, Copilot and others) and a fast orientation for human contributors. Read this first, then [VISION.md](VISION.md) (what and why), [DESIGN.md](DESIGN.md) (how it looks) and the area doc of what you touch ([docs/README.md](docs/README.md)).
 
+For work on existing vaults, start with the [contributor handoff](docs/vault-continuity.md#continuing-development). It records implementation entry points, synthetic acceptance checks and remaining release decisions for humans and coding agents.
+
 UnboundSlate is a local-first desktop app for macOS and Windows: Tauri v2, a Rust core (`src-tauri/`), a React 19 + TypeScript + Tailwind v4 UI (`src/`). Knowledge, whiteboard, work, calendar and databases live as plain files in one vault folder; a built-in MCP server lets agents read and write all of it with dry run, audit log and undo.
 
 ## Project map

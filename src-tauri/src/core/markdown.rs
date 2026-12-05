@@ -824,6 +824,32 @@ pub fn extract_links(body: &str) -> Vec<WikiLink> {
     links
 }
 
+/// Wiki links in scalar and list properties, including nested mappings.
+pub fn property_links(properties: &serde_json::Value) -> Vec<WikiLink> {
+    fn collect(value: &serde_json::Value, links: &mut Vec<WikiLink>) {
+        match value {
+            serde_json::Value::String(text) if text.contains("[[") => {
+                for mut link in extract_wikilinks(text) {
+                    link.line = 0; // property references have no body-line position
+                    links.push(link);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, links)),
+            serde_json::Value::Object(map) => map.values().for_each(|value| collect(value, links)),
+            _ => {}
+        }
+    }
+    let mut links = Vec::new();
+    if let Some(fields) = properties.as_object() {
+        for (key, value) in fields {
+            if key != "relations" { // already indexed as typed edges
+                collect(value, &mut links);
+            }
+        }
+    }
+    links
+}
+
 pub fn extract_blocks(body: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     for (line_no, line) in prose_lines(body) {

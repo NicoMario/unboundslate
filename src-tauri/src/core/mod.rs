@@ -31,6 +31,7 @@ pub mod import;
 pub mod index;
 pub mod knowledge;
 pub mod markdown;
+pub(crate) mod note_encoding;
 pub mod node;
 pub mod ocr;
 pub mod priority;
@@ -60,6 +61,8 @@ pub mod checklist;
 // --- onboarding ---
 pub mod cloud;
 pub mod starter;
+pub mod compatibility;
+pub mod proposals;
 // --- conventions/ux ---
 pub mod conventions;
 pub mod lifecycle;

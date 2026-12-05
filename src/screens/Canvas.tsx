@@ -2,9 +2,11 @@
 // boards, with what agents read beside it. Boards that mirror a note link
 // back to it (Doc ↔ Canvas).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errorMessage, type BoardDoc, type NodeSummary } from "../lib/api";
+import { api, reviewApi, errorMessage, type BoardDoc, type NodeSummary } from "../lib/api";
 import { useSlate } from "../lib/store";
 import { QUESTION, newScript } from "../board/facilitation/workshop";
+import { BoardThumbnail } from "../board/BoardPreview";
+import { invoke } from "@tauri-apps/api/core";
 import { BoardEditor } from "../board/BoardEditor";
 import { Empty, PrimaryButton, TextAction } from "../components/ui";
 import { useStage } from "../board/stage"; // --- stage v4 ---
@@ -19,6 +21,13 @@ export function Canvas() {
   const [naming, setNaming] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false); // --- history ---
   const [rev, setRev] = useState(0); // --- history --- remount the editor after a restore
+  const [canvasWrites, setCanvasWrites] = useState(false);
+  useEffect(() => {
+    let current = true;
+    if (board?.path.toLowerCase().endsWith(".canvas")) void reviewApi.agentSettings()
+      .then(s => { if (current) setCanvasWrites(s.obsidian_canvas_writes); }).catch(() => {});
+    return () => { current = false; };
+  }, [board?.path]);
   const stage = useStage((s) => s.on);
   // Leaving the Canvas screen leaves the stage too.
   useEffect(() => () => useStage.getState().set(false), []);
@@ -142,7 +151,21 @@ export function Canvas() {
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!stage && header}
       {board && board.id === current.id ? (
-        <BoardEditor key={`${board.path}#${rev}`} board={board} live={live} onSaved={onSaved} onOpen={(r) => void openDoc(r)} />
+        (/\.excalidraw(?:\.md)?$/i.test(board.path) || (board.path.toLowerCase().endsWith(".canvas") && !canvasWrites)) ? <section className="flex flex-col items-start gap-4 overflow-auto px-12 py-8">
+          <h2 className="text-xl">{board.path.toLowerCase().endsWith(".canvas") ? "JSON Canvas" : "Excalidraw"} preview</h2>
+          <BoardThumbnail board={board} />
+          <p className="max-w-prose text-steel">Create a native board beside this drawing. Excalidraw ink and lines become editable strokes. Embedded images appear as placeholders.</p>
+          <PrimaryButton disabled={starting} onClick={async () => {
+            setStarting(true);
+            try {
+              const copy = await invoke<BoardDoc>("copy_drawing", { path: board.path, expected: board.canvas, vault: useSlate.getState().info?.vault_path });
+              await useSlate.getState().refresh();
+              setBoard(copy);
+              openCanvas(copy.id);
+            } catch (e) { setError(errorMessage(e)); }
+            finally { setStarting(false); }
+          }}>Create editable copy</PrimaryButton>
+        </section> : <BoardEditor key={`${board.path}#${rev}`} board={board} live={live} onSaved={onSaved} onOpen={(r) => void openDoc(r)} />
       ) : (
         <p className="px-12 py-10 text-steel">Opening…</p>
       )}

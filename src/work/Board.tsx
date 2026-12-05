@@ -12,6 +12,7 @@
 //   filter bar with saved views, swimlanes.
 // Settings that travel with the vault live in boardPrefs.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ProposalList, usePendingChanges } from "../components/PendingChanges";
 import { api, type WorkItem } from "../lib/api";
 import { cleanTitle, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
@@ -24,12 +25,12 @@ import {
   columnsFor,
   groupKeys,
   GROUPS,
-  loadConfig,
+  DEFAULT_CONFIG,
+  previousColumns,
   moveColumn,
   NONE,
   removeColumn,
   renameColumn,
-  saveConfig,
   sumPoints,
   tagColor,
   type BoardConfig,
@@ -92,12 +93,16 @@ declare global {
   }
 }
 
-export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; all: WorkItem[]; showDone: boolean; onDetails: (id: string) => void }) {
+export function Board({ items, all, showDone, onDetails, project }: { project?: string | null; items: WorkItem[]; all: WorkItem[]; showDone: boolean; onDetails: (id: string) => void }) {
   const { taskId, selectTask, scope, setError, notify, openDoc, clients, conventions, nodes } = useSlate();
   const vault = useSlate((s) => s.info?.vault_path ?? "");
-  const { prefs, set: setPrefs, load, views, saveView, deleteView } = useBoardPrefs();
+  const { prefs, set: setPrefs, load, views, saveView, deleteView, error: prefsError } = useBoardPrefs();
   useEffect(() => {
-    if (vault) void load(vault);
+    if (!vault) return;
+    void load(vault);
+    const onFocus = () => { void load(vault, true); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [vault, load]);
   const pending = useWorkOverlay((s) => s.pending);
   const added = useWorkOverlay((s) => s.added);
@@ -106,11 +111,9 @@ export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; 
   const byId = useMemo(() => new Map(liveAll.concat(live).map((i) => [i.task.id, i])), [liveAll, live]);
   const titleOf = useCallback((id: string) => byId.get(id)?.task.title ?? "", [byId]);
 
-  const [cfg, setCfgState] = useState<BoardConfig>(loadConfig);
-  const setCfg = (c: BoardConfig) => {
-    saveConfig(c);
-    setCfgState(c);
-  };
+  const cfg = prefs.config ?? DEFAULT_CONFIG;
+  const setCfg = (config: BoardConfig) => setPrefs({ config });
+  const [legacyColumns] = useState(previousColumns);
   const [editCols, setEditCols] = useState(false);
   const [filter, setFilter] = useState<BoardFilter>(EMPTY_BOARD_FILTER);
   const [displayName, setDisplayName] = useState("");
@@ -148,6 +151,7 @@ export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; 
   const density = prefs.density;
   const lanes = prefs.lanes;
   const status = cfg.groupBy === "status";
+  const proposals = usePendingChanges().filter(p => p.task && (!scope || p.client?.toLowerCase() === scope.toLowerCase()) && (!project || p.project === project));
   const shown = useMemo(() => live.filter((i) => showDone || !i.done), [live, showDone]);
   const active = filterActive(filter);
   const matchSet = useMemo(() => new Set(shown.filter((i) => matchesBoard(i, filter, me)).map((i) => i.task.id)), [shown, filter, me]);
@@ -787,6 +791,7 @@ export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; 
             </button>
           </span>
         )}
+        {status && <ProposalList shown={proposals.filter(p => (p.status || "todo") === col.key)} />}
         {points > 0 && <span className="font-mono text-[11px] text-dim">{+points.toFixed(1)} pt</span>}
       </div>
     );
@@ -1056,6 +1061,9 @@ export function Board({ items, all, showDone, onDetails }: { items: WorkItem[]; 
         </div>
       )}
 
+      {prefsError && <p role="alert" className="text-sm text-amber">{prefsError}</p>}
+      {editCols && legacyColumns && !prefs.config && <button className="self-start text-sm text-steel" onClick={() => setCfg(legacyColumns)}>Use this device’s previous column layout</button>}
+      <ProposalList shown={proposals.filter(p => !status || !cols.some(c => c.key === (p.status || "todo")) || collapsed.has(p.status || "todo"))} />
       {keyDrag && <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-y border-signal py-2 text-sm">{moveSummary}<span className="text-steel">← → column · ↑ ↓ position · ⇧↑↓ lane · Enter drop · Esc cancel</span></div>}
       <div data-work-board ref={scroller} tabIndex={-1} className="relative -mx-1 min-h-32 overflow-auto px-1 pb-3 outline-none" style={{ scrollbarGutter: "stable" }}>
         <div className="flex w-max flex-col" style={{ gap: lanes === "none" ? 0 : 14 }}>

@@ -185,6 +185,7 @@ fn every_write_tool_honours_dry_run() {
     let before = snapshot(dir.path());
     let mut covered: Vec<&str> = Vec::new();
     let mut calls = dry_run_calls();
+    calls.push(("propose_note", json!({"ref": "Welcome.md", "append": "Review this wording"})));
     calls.push(("undo_agent_change", json!({"id": act})));
     calls.push(("undo_agent_session", json!({"agent": "test"})));
     // --- history ---

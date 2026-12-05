@@ -1,9 +1,12 @@
 // Knowledge: the document. Tree of notes on the left, the page in reading
 // type (Newsreader) in the middle, its links on the right.
+import { PendingChanges } from "../components/PendingChanges";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, type NodeSummary } from "../lib/api";
 import { cleanTitle, linkLabel, statusLabel } from "../lib/format";
 import { useSlate } from "../lib/store";
+import { pageUrl } from "../lib/pageLinks";
+import { applySourceInput } from "../editor/fidelity";
 import { HybridEditor, type SaveState } from "../editor/HybridEditor";
 import { useAnnotationLayer } from "../pdf/useAnnotationLayer";
 import { AnnotationList } from "../pdf/AnnotationList";
@@ -13,7 +16,9 @@ import { PageProperties, type RowContext } from "../components/PageProperties";
 import { DocCanvas } from "../board/DocCanvas";
 import { PageTree } from "../components/PageTree"; // --- conventions/ux ---
 import { DailyNav } from "../editor/daily"; // --- editor ---
-import { SplitPane, TabRow } from "../editor/Panes"; // --- editor ---
+import { FileCard } from "../editor/media";
+import { followAttachmentLink } from "../lib/pageLinks";
+import { EncodingPreview, SplitPane, TabRow } from "../editor/Panes"; // --- editor ---
 import { closeAt, loadTabs, tabs, tabsStore, useTabs } from "../editor/tabs"; // --- editor ---
 // --- history --- page panels (history, comments, tools) and the history view
 import { NoteHeaderActions, NoteRail, NoteSession } from "../notepanel/NoteRail";
@@ -486,16 +491,23 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
   const { context } = doc;
   const node = context.node;
   const isMarkdown = doc.raw !== null;
+  const sourceVault = doc.vault_path;
+  if (doc.encoding_read_only) return <main className="flex min-w-0 flex-col gap-6 overflow-auto px-10 py-8">
+    <TabRow /><h1>{cleanTitle(node.title)}</h1><EncodingPreview raw={doc.raw} />
+  </main>;
 
   async function saveSource() {
     setSaving(true);
     try {
-      const r = await api.saveNodeRaw(node.path, draft, draftBase);
+      const r = await api.saveNodeRaw(node.path, draft, draftBase, sourceVault);
+      useSlate.setState(state => state.doc?.context.node.id === node.id && state.doc.vault_path === sourceVault
+        ? { doc: { ...state.doc, raw: r.raw } } : {});
       setDraft(r.raw);
       setDraftBase(r.raw);
       setDirty(false);
       if (r.conflict_copy) conflictNotice(r.conflict_copy);
       else notify(r.merged ? `Saved ${node.path} (merged with a change made meanwhile)` : `Saved ${node.path}`);
+      return true;
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -522,7 +534,7 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
 
   async function saveFromEditor(raw: string, base: string) {
     try {
-      const r = await api.saveNodeRaw(node.path, raw, base);
+      const r = await api.saveNodeRaw(node.path, raw, base, sourceVault);
       if (r.conflict_copy) conflictNotice(r.conflict_copy);
       return r;
     } catch (e) {
@@ -535,7 +547,7 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
   const titleInBody = isMarkdown && mode === "page" && startsWithTitle(context.body, node.title);
 
   return (
-    <main className="flex min-w-0 flex-col overflow-y-auto">
+    <main data-pending-save={dirty || saving || saveState !== "saved"} className="flex min-w-0 flex-col overflow-y-auto">
       <TabRow /> {/* --- editor --- */}
       <NoteSession noteId={node.id} path={node.path} raw={doc.raw} /> {/* --- history --- */}
       <div className={`flex flex-col gap-6 pt-10 ${compact ? "px-10" : "px-14"}`}>
@@ -559,6 +571,10 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
             isMarkdown && (
               <span className="flex shrink-0 items-baseline gap-6">
                 <NoteHeaderActions /> {/* --- history --- */}
+                {info && <TextAction muted onClick={() => {
+                  void navigator.clipboard.writeText(pageUrl(info.vault_name, node.path))
+                    .then(() => notify("Page link copied")).catch(e => setError(errorMessage(e)));
+                }}>Copy page link</TextAction>}
                 <TextAction muted onClick={() => void openAsCanvas()} title="Open the board of this page on the Canvas screen">
                   Open board
                 </TextAction>
@@ -574,8 +590,9 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
             label="Mode"
             value={mode}
             onChange={(m) => {
-              setMode(m);
-              setDirty(false);
+              if (saving) return;
+              if (dirty) void saveSource().then(saved => { if (saved) setMode(m); });
+              else setMode(m);
             }}
             options={[
               ...(node.node_type === "database" ? [{ id: "database" as Mode, label: "Database" }] : []),
@@ -588,6 +605,7 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
       </div>
 
       <div className={`flex-1 pb-16 ${compact ? "px-10" : "px-14"} ${titleInBody ? "pt-6" : "pt-8"}`}>
+        <PendingChanges target={node.path} />
         {mode === "page" && isMarkdown && (
           <div className="mb-8 flex flex-col gap-2">
             <TextAction muted className="self-start text-[13px]" onClick={() => setShowProps(!propsOpen)} aria-expanded={propsOpen}>
@@ -606,8 +624,10 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
           <textarea
             ref={sourceInput}
             value={draft}
+            readOnly={saving}
             onChange={(e) => {
-              setDraft(e.target.value);
+              const value = e.currentTarget.value;
+              setDraft(previous => applySourceInput(previous, value));
               setDirty(true);
             }}
             onKeyDown={(e) => {
@@ -621,10 +641,11 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
             className="selectable h-full min-h-[480px] w-full max-w-[860px] resize-none bg-transparent font-mono text-[13px] leading-relaxed text-soft outline-none focus-visible:outline-none"
           />
         ) : isMarkdown ? (
-          <div className={titleInBody ? "title-in-body" : undefined}>
+          <div className={titleInBody ? "title-in-body" : undefined} onClickCapture={e => followAttachmentLink(e, doc, r => void openDoc(r))}>
             <HybridEditor
               raw={doc.raw ?? ""}
               nodes={allNodes}
+              context={doc.context}
               vaultPath={info?.vault_path ?? ""}
               onOpen={(r) => void openDoc(r)}
               onSave={saveFromEditor}
@@ -634,6 +655,11 @@ function Document({ onWide, compact = false }: { onWide: (wide: boolean) => void
               client={node.client}
               onError={setError}
             />
+          </div>
+        ) : node.kind === "asset" && node.node_type === "file" ? (
+          <div className="selectable space-y-4">
+            <FileCard path={node.path} onError={setError} />
+            {context.body && <pre className="whitespace-pre-wrap break-words font-mono text-sm">{context.body}</pre>}
           </div>
         ) : (
           <div className="prose-slate selectable">
@@ -712,7 +738,7 @@ function Links() {
                           const before = await api.getNode(r.ref);
                           await api.linkMention(r.ref, doc.context.node.id);
                           const raw = before.raw;
-                          if (raw !== null) pushUndo({ label: `Link in ${r.label}`, undo: async () => void (await api.saveNodeRaw(before.context.node.path, raw)) }, `Linked the mention in ${cleanTitle(r.label)}`);
+                          if (raw !== null) pushUndo({ label: `Link in ${r.label}`, undo: async () => void (await api.saveNodeRaw(before.context.node.path, raw, undefined, before.vault_path)) }, `Linked the mention in ${cleanTitle(r.label)}`);
                           await openDoc(doc.context.node.id);
                         } catch (e) {
                           setError(errorMessage(e));

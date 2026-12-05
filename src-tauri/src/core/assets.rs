@@ -30,6 +30,26 @@ pub fn extract_text(path: &Path, node_type: &str) -> String {
     }
 }
 
+/// An on-demand desktop preview for small text attachments. Search and agent
+/// context index the filename only. Unknown formats stay with their native app.
+pub fn text_preview(path: &Path) -> Option<String> {
+    use std::io::Read;
+    const LIMIT: u64 = 256 * 1024;
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "txt" | "csv" | "tsv" | "json" | "yaml" | "yml" | "toml" | "xml" | "py" | "js" | "ts" | "sh" | "ps1" | "sql" | "sha256") {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > LIMIT || super::cloud::is_dataless(&meta) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > LIMIT { return None; }
+    let text = super::note_encoding::Encoding::detect(&bytes).decode(bytes).ok()?;
+    (!text.contains('\0')).then_some(text)
+}
+
 /// `(page number, text)` for every page of a PDF.
 pub fn pdf_pages(path: &Path) -> Result<Vec<(u32, String)>, String> {
     let doc = lopdf::Document::load(path).map_err(|e| e.to_string())?;

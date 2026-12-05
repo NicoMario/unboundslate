@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Editor } from "@tiptap/core";
 import { documentExtensions } from "./schema";
-import { diffSegments, mapEdit } from "./fidelity";
+import { applySourceInput, diffSegments, mapEdit } from "./fidelity";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -231,4 +231,12 @@ describe("diff helpers", () => {
     expect(mapEdit("__x__ y", "**x** y", "**x** yz")[0]).toBe("__x__ yz");
     expect(mapEdit("\\* a", "\\* a", "\\* ab")[0]).toBe("\\* ab");
   });
+});
+
+
+test("preserves mixed line endings across textarea edits", () => {
+  const original = "one\r\ntwo\nthree\rfour";
+  expect(applySourceInput(original, "one\ntwo\nthree\nfour")).toBe(original);
+  expect(applySourceInput(original, "one\nsecond\nthree\nfour")).toBe("one\r\nsecond\nthree\rfour");
+  expect(applySourceInput(original, "one\ntwo\nthree\nfour\nmore")).toBe(original + "\r\nmore");
 });

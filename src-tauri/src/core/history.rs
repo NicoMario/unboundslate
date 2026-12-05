@@ -504,24 +504,32 @@ impl Vault {
     /// Before an app or agent write: snapshot the content being replaced.
     /// Never fails the write (history is best effort).
     pub fn history_before_write(&self, path: &str, disk: Option<&str>) {
+        self.history_before_bytes(path, disk.map(str::as_bytes));
+    }
+
+    pub(super) fn history_before_bytes(&self, path: &str, disk: Option<&[u8]>) {
         // Dry runs leave no trace; agent writes are recorded by `agent_write`.
         if super::review::preview_active() || self.journal_active() {
             return;
         }
         let (Some(disk), true) = (disk, tracked(path)) else { return };
-        if let Err(e) = self.history().capture_at(&self.history_key(path), path, disk.as_bytes(), now_ms()) {
+        if let Err(e) = self.history().capture_at(&self.history_key(path), path, disk, now_ms()) {
             tracing::warn!("history of {path}: {e}");
         }
     }
 
     /// After a write: record the new content (coalesced for saves).
     pub fn history_after_write(&self, path: &str, text: &str, author: &Author, reason: Reason) {
+        self.history_after_bytes(path, text.as_bytes(), author, reason);
+    }
+
+    pub(super) fn history_after_bytes(&self, path: &str, bytes: &[u8], author: &Author, reason: Reason) {
         if !tracked(path) || super::review::preview_active() || (self.journal_active() && author.kind == AuthorKind::You) {
             return;
         }
         let store = self.history();
         let now = now_ms();
-        if let Err(e) = store.record_at(&self.history_key(path), path, text.as_bytes(), author, reason, now) {
+        if let Err(e) = store.record_at(&self.history_key(path), path, bytes, author, reason, now) {
             tracing::warn!("history of {path}: {e}");
         }
         store.maybe_prune(now);
@@ -549,9 +557,9 @@ impl Vault {
     pub fn history_close(&self, path: &str) -> CoreResult<()> {
         let key = self.history_key(path);
         let store = self.history();
-        if let Some(disk) = self.current_text(path)? {
+        if let Ok(disk) = std::fs::read(self.abs_path(path)?) {
             // A change made outside the app while the note was open.
-            store.capture_at(&key, path, disk.as_bytes(), now_ms())?;
+            store.capture_at(&key, path, &disk, now_ms())?;
         }
         store.seal(&key)
     }
@@ -609,9 +617,10 @@ impl Vault {
         self.history().blob(&snap.hash)
     }
 
-    /// Text of one version (notes and boards are UTF-8).
+    /// Decode a snapshot without changing the stored bytes.
     pub fn get_version_text(&self, path: &str, version: &str) -> CoreResult<String> {
-        String::from_utf8(self.get_version(path, version)?).map_err(|_| CoreError::Invalid(format!("version {version} of {path} is not UTF-8 text")))
+        let bytes = self.get_version(path, version)?;
+        super::note_encoding::Encoding::detect(&bytes).decode(bytes).map_err(|_| CoreError::Invalid(format!("unsupported encoding in version {version} of {path}")))
     }
 
     /// Write a version back as a new save. With `author` None the caller is
@@ -622,12 +631,13 @@ impl Vault {
         }
         let raw = self.get_version_text(path, version)?;
         let _guard = self.write_lock()?;
-        let previous = self.current_text(path)?.unwrap_or_default();
+        let (previous, encoding) = self.editor_text(path)?;
+        let previous = previous.unwrap_or_default();
         if let Some(a) = author {
-            self.history_before_write(path, Some(&previous));
-            let abs = self.write_file(path, &raw)?;
+            self.history_before_bytes(path, Some(&encoding.encode(&previous)));
+            let abs = self.write_encoded(path, &raw, encoding)?;
             self.index_file(&abs)?;
-            self.history_after_write(path, &raw, a, Reason::Restore);
+            self.history_after_bytes(path, &encoding.encode(&raw), a, Reason::Restore);
         } else {
             let abs = self.write_file(path, &raw)?;
             self.index_file(&abs)?;
@@ -641,14 +651,15 @@ impl Vault {
     /// changed again since the restore (then nothing is written).
     pub fn undo_restore(&self, path: &str, previous: &str, restored: &str) -> CoreResult<()> {
         let _guard = self.write_lock()?;
-        let now = self.current_text(path)?.unwrap_or_default();
+        let (now, encoding) = self.editor_text(path)?;
+        let now = now.unwrap_or_default();
         if now != restored {
             return Err(CoreError::Conflict(format!("{path} changed after the restore; restore an older version from the history instead")));
         }
-        self.history_before_write(path, Some(&now));
-        let abs = self.write_file(path, previous)?;
+        self.history_before_bytes(path, Some(&encoding.encode(&now)));
+        let abs = self.write_encoded(path, previous, encoding)?;
         self.index_file(&abs)?;
-        self.history_after_write(path, previous, &Author::you(), Reason::Restore);
+        self.history_after_bytes(path, &encoding.encode(previous), &Author::you(), Reason::Restore);
         Ok(())
     }
 }

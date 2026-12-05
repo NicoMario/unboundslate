@@ -41,6 +41,9 @@ mod conventions;
 // --- onboarding ---
 #[path = "app_onboarding.rs"]
 mod onboarding;
+// --- vault continuity --- folder-compatible reviews and page navigation
+#[path = "app_continuity.rs"]
+mod continuity;
 // --- github sync ---
 #[path = "app_gitsync.rs"]
 mod gitsync;
@@ -250,19 +253,27 @@ pub struct NodeDocument {
     pub context: NodeContext,
     /// Raw file text (frontmatter + body) for Markdown nodes.
     pub raw: Option<String>,
+    // --- vault continuity --- bind delayed saves to the document's source vault.
+    pub vault_path: std::path::PathBuf,
+    pub encoding_read_only: bool,
 }
 
 #[tauri::command(async)] // --- performance --- off the main thread
 fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDocument> {
     let vault = state.vault();
-    let context = vault.node_context(&reference)?;
-    let raw = if context.node.kind == "markdown" {
-        // --- fidelity --- non-UTF-8 files open (lossily); saving them is refused below
-        Some(String::from_utf8_lossy(&std::fs::read(vault.abs_path(&context.node.path)?)?).into_owned())
+    let mut context = vault.node_context(&reference)?;
+    // --- vault continuity --- render text attachments only when a person opens them.
+    if context.node.kind == "asset" && context.node.node_type == "file" {
+        context.body = crate::core::assets::text_preview(&vault.abs_path(&context.node.path)?).unwrap_or_default();
+    }
+    let (raw, encoding_read_only) = if context.node.kind == "markdown" {
+        // --- vault continuity --- the reader and the index decode the same on-disk text.
+        let (text, lossy) = crate::core::note_encoding::for_display(std::fs::read(vault.abs_path(&context.node.path)?)?);
+        (Some(text), lossy)
     } else {
-        None
+        (None, false)
     };
-    Ok(NodeDocument { context, raw })
+    Ok(NodeDocument { context, raw, encoding_read_only, vault_path: vault.root().to_path_buf() })
 }
 
 /// Save raw Markdown (frontmatter + body) to a node's file. The text is
@@ -271,9 +282,13 @@ fn get_node(state: State<'_, SlateState>, reference: String) -> CmdResult<NodeDo
 // made on disk meanwhile is merged, or kept with the editor's version next
 // to it as a conflict copy (see core/safe_save.rs). Never overwritten.
 #[tauri::command(async)] // --- performance --- off the main thread
-fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String, base: Option<String>) -> CmdResult<crate::core::safe_save::SaveOutcome> {
-    // --- fidelity --- save_note_text refuses to overwrite a non-UTF-8 file (current_text)
-    state.vault().save_note_text(&path, &raw, base.as_deref())
+fn save_node_raw(state: State<'_, SlateState>, path: String, raw: String, base: Option<String>, vault: Option<String>) -> CmdResult<crate::core::safe_save::SaveOutcome> {
+    // --- fidelity --- the save verifies disk content and preserves its encoding.
+    let active = state.vault();
+    if vault.as_deref().is_some_and(|expected| active.root() != std::path::Path::new(expected)) {
+        return Err(CoreError::Conflict("The vault changed before this page could be saved.".into()));
+    }
+    active.save_note_text(&path, &raw, base.as_deref())
 }
 
 #[tauri::command(async)] // --- performance --- off the main thread
@@ -1040,7 +1055,17 @@ pub fn run() {
         .try_init();
 
     // --- windows --- the app menu is set on macOS only (see app_editor.rs)
-    editor::with_app_menu(tauri::Builder::default())
+    // --- vault continuity --- deliver page links to the running desktop window
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    editor::with_app_menu(builder)
+        .plugin(tauri_plugin_deep_link::init())
         // --- history --- sandboxed extension frames
         .register_uri_scheme_protocol("usext", |_ctx, request| history::extension_protocol(request))
         .plugin(tauri_plugin_dialog::init())
@@ -1222,6 +1247,15 @@ pub fn run() {
             platform_cmd::platform_info, // --- windows ---
             onboarding::onboarding_locations,
             onboarding::inspect_folder,
+            // --- vault continuity --- inspect dependencies before opening
+            onboarding::inspect_compatibility,
+            continuity::review_databases,
+            continuity::create_weekly_review,
+            continuity::page_link_target,
+            continuity::copy_drawing,
+            continuity::pending_proposals,
+            continuity::preview_proposal,
+            continuity::decide_proposal,
             onboarding::detect_location,
             onboarding::create_vault,
             onboarding::forget_recent_vault,
@@ -1287,6 +1321,7 @@ pub fn run() {
             work_board::edit_plan,
             work_board::work_board_prefs,
             work_board::save_work_board_prefs,
+            work_board::patch_work_board_prefs, // --- vault continuity --- save column layout in its own vault
             work_board::work_views,
             work_board::save_work_view,
             work_board::delete_work_view,

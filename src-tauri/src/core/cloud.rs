@@ -240,17 +240,20 @@ pub fn vault_cache_dir(base: &Path, canonical_root: &Path) -> PathBuf {
     base.join("vaults").join(if name.is_empty() { hex } else { format!("{name}-{hex}") })
 }
 
-/// Where a vault keeps its index and write lock: `<vault>/.unboundslate` for
-/// local folders, the cache directory for synced and network folders.
+/// Keep the live index and advisory lock on this device even when a provider
+/// mirrors an ordinary folder that cannot be identified from its path.
+/// Existing local installations keep using their original lock and database.
 pub fn state_dir(canonical_root: &Path, base: &Path) -> PathBuf {
     state_dir_for(canonical_root, base, detect(canonical_root).as_ref())
 }
 
 pub fn state_dir_for(canonical_root: &Path, base: &Path, location: Option<&SyncLocation>) -> PathBuf {
-    match location {
-        Some(l) if l.keeps_state_local() => vault_cache_dir(base, canonical_root),
-        _ => canonical_root.join(META_DIR),
+    let legacy = canonical_root.join(META_DIR);
+    let cache = vault_cache_dir(base, canonical_root);
+    if location.is_none() && !cache.join("index.sqlite").exists() && !legacy.join("SYNC-NOTE.txt").exists() && ["index.sqlite", "write.lock"].iter().any(|name| legacy.join(name).exists()) {
+        return legacy;
     }
+    cache
 }
 
 /// A vault that moved into a synced folder still has its index in
@@ -281,14 +284,7 @@ pub fn migrate_index(meta: &Path, state: &Path) {
 }
 
 /// The note written into `.unboundslate/` of a synced vault.
-pub const SYNC_NOTE: &str = "This folder is synced by a cloud service (iCloud Drive, Google Drive, OneDrive, Dropbox …).\n\
-UnboundSlate keeps its search index and write lock on this computer only, in\n\
-its cache folder (macOS: ~/Library/Caches/dev.unboundslate.desktop/vaults/,\n\
-Windows: %LOCALAPPDATA%\\dev.unboundslate.desktop\\cache\\vaults\\), because a\n\
-sync client would copy a live SQLite database file by file and break it.\n\
-\n\
-What stays here and syncs: conventions.json, folds.json, automations.json,\n\
-agent-log.jsonl and trash/. Everything here can be deleted; the index is rebuilt.\n";
+pub const SYNC_NOTE: &str = "The search index and write lock live in the device cache.\nKeep this folder with the vault when backing up or syncing. It holds settings, saved views, the agent log and trash.\n";
 
 // ---------------------------------------------------------------------------
 // Suggestions for a new vault
@@ -585,8 +581,8 @@ mod tests {
         assert_eq!(s1, state_dir(&synced, &cache), "stable");
         assert!(s1.file_name().unwrap().to_string_lossy().starts_with("Vault-"));
         assert_ne!(vault_cache_dir(&cache, &synced), vault_cache_dir(&cache, &local), "different folders, different dirs");
-        // A local folder (no cloud home in the path, local file system) keeps it in the vault.
-        assert_eq!(state_dir_for(&local, &cache, None), local.join(META_DIR));
+        // A mirrored ordinary folder has no provider in its path.
+        assert_eq!(state_dir_for(&local, &cache, None), vault_cache_dir(&cache, &local));
     }
 
     #[test]

@@ -5,6 +5,8 @@ import { conflictToast, onGitSyncStatus } from "./lib/gitsync";
 import { useSlate } from "./lib/store";
 import { Mark, TopBar } from "./components/TopBar";
 import { CommandLine, CommandOverlay } from "./components/Command";
+// --- vault continuity --- receive native navigation after boot
+import { PageLinkHandler } from "./components/PageLinkHandler";
 import { Toast } from "./components/Toast";
 import { Today } from "./screens/Today";
 import { Work } from "./screens/Work";
@@ -139,6 +141,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <PageLinkHandler />
       {!(stage && screen === "canvas") && <TopBar />}
       <div className="flex min-h-0 flex-1 flex-col">
         {screen === "today" && <Today />}

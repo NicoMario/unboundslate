@@ -1,3 +1,4 @@
+import { fileManager } from "../lib/platform";
 // Embedded files in a note: images with a resize handle (width stored
 // Obsidian-style as `![[shot.png|400]]`), PDFs as a first-page preview that
 // opens the viewer, other files as a hairline row with "Show in Finder".
@@ -152,7 +153,7 @@ export function FileCard({ path, onError }: { path: string; onError: (m: string)
       <span className="font-mono text-[11px] text-steel">{ext}</span>
       <span className="min-w-0 flex-1 truncate text-bone">{name}</span>
       <button type="button" className="text-[13px] text-soft hover:text-bone" onClick={() => void editorFiles.revealAttachment(path).catch((e) => onError(errorMessage(e)))}>
-        Show in Finder
+        Show in {fileManager}
       </button>
     </span>
   );

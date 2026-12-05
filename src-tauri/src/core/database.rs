@@ -37,6 +37,9 @@ pub const PROPERTY_TYPES: &[&str] = &[
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Source {
+    /// Task notes and actionable Markdown checkboxes, as reported by Work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work: bool,
     /// Rows are the notes in this folder (and below).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -147,6 +150,8 @@ pub struct Row {
     pub path: String,
     pub title: String,
     pub values: BTreeMap<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkbox: Option<super::work::CheckboxRef>,
     /// Checked / total checklist items in the row's body.
     pub checklist: Option<(u32, u32)>,
     /// First image the row embeds or lists in a `files` property (cards, gallery).
@@ -306,9 +311,20 @@ impl Vault {
     /// Rows with stored and computed values (formulas, rollups, checklists,
     /// covers). `only` restricts the result to one row id.
     fn compute_rows(&self, db: &NodeSummary, def: &DatabaseDef, only: Option<&str>) -> CoreResult<(Vec<Row>, BTreeMap<String, String>)> {
-        let all = self.index.markdown_with_frontmatter()?;
+        let mut all = self.index.markdown_with_frontmatter()?;
+        let file_count = all.len();
+        let mut work_rows = HashMap::new();
+        if def.source.work {
+            for item in self.work_items(def.source.client.as_deref(), None)? {
+                if let Some(cb) = &item.checkbox {
+                    let fm = self.index.frontmatter_json(&cb.note_id)?.unwrap_or(Value::Null);
+                    all.push((item.task.clone(), fm));
+                }
+                work_rows.insert(item.task.id.clone(), item);
+            }
+        }
         let checks = self.index.checkbox_counts()?;
-        let by_ref: HashMap<String, usize> = all
+        let by_ref: HashMap<String, usize> = all[..file_count]
             .iter()
             .enumerate()
             .flat_map(|(i, (s, _))| [(s.id.clone(), i), (s.title.to_lowercase(), i), (s.path.clone(), i)])
@@ -319,6 +335,18 @@ impl Vault {
             def.properties.iter().filter(|p| p.kind == "formula").map(|p| (p, Formula::parse(p.formula.as_deref().unwrap_or("")))).collect();
 
         let raw_value = |fm: &Value, s: &NodeSummary, key: &str| -> Value {
+            if let Some(item) = work_rows.get(&s.id) {
+                match key {
+                    "done" => return json!(item.done),
+                    "days_until_due" => return json!(item.days_until_due),
+                    "due_date" => return json!(s.due_date),
+                    "status" => return json!(s.status),
+                    "client" => return json!(s.client),
+                    "project" => return json!(s.project),
+                    "assignee" => return json!(item.assignee),
+                    _ => {}
+                }
+            }
             match key {
                 "title" => Value::String(s.title.clone()),
                 "progress" => checks.get(&s.id).map_or(Value::Null, |(d, t)| json!(if *t == 0 { 0.0 } else { *d as f64 / *t as f64 })),
@@ -327,7 +355,7 @@ impl Vault {
         };
 
         let mut rows: Vec<Row> = Vec::new();
-        for (s, fm) in all.iter().filter(|(s, _)| only.is_none_or(|o| o == s.id) && in_source(db, &def.source, s)) {
+        for (s, fm) in all.iter().filter(|(s, _)| only.is_none_or(|o| o == s.id) && (!def.source.work || work_rows.contains_key(&s.id)) && in_source(db, &def.source, s)) {
             let mut values = BTreeMap::new();
             for p in &def.properties {
                 let val = match p.kind.as_str() {
@@ -392,7 +420,7 @@ impl Vault {
                     })
                 })
                 .and_then(|f| if f.contains('/') { Some(f) } else { self.index.resolve(&f).ok().flatten().map(|n| n.path) });
-            rows.push(Row { id: s.id.clone(), path: s.path.clone(), title: s.title.clone(), values, checklist: checks.get(&s.id).copied(), cover });
+            rows.push(Row { id: s.id.clone(), path: s.path.clone(), title: s.title.clone(), values, checkbox: work_rows.get(&s.id).and_then(|i| i.checkbox.clone()), checklist: checks.get(&s.id).copied(), cover });
         }
         Ok((rows, errors))
     }
@@ -511,12 +539,15 @@ impl Vault {
     /// (dry runs pass it with `dry_run: true`; inverse relations are not shown).
     pub fn row_values_input(&self, database: &str, row: &str, values: &Map<String, Value>) -> CoreResult<NoteInput> {
         let (_, def) = self.database_def(database)?;
+        if def.source.work && row.starts_with("cb:") {
+            return Err(CoreError::Invalid("Edit this checkbox in its source note or Work.".into()));
+        }
         let mut input = NoteInput { r#ref: Some(row.to_string()), ..Default::default() };
         let mut fields = Map::new();
         for (k, val) in values {
             let prop = def.properties.iter().find(|p| &p.key == k || p.name.eq_ignore_ascii_case(k));
             let key = prop.map_or(k.as_str(), |p| p.key.as_str());
-            if matches!(prop.map(|p| p.kind.as_str()), Some("formula" | "rollup")) {
+            if (def.source.work && matches!(key, "done" | "days_until_due")) || matches!(prop.map(|p| p.kind.as_str()), Some("formula" | "rollup")) {
                 return Err(CoreError::Invalid(format!("`{key}` is computed and cannot be set")));
             }
             if key == "title" {
@@ -566,7 +597,7 @@ impl Vault {
         }
         let input = NoteInput {
             title: Some(if title.trim().is_empty() { "Untitled".into() } else { title.trim().to_string() }),
-            node_type: Some(def.source.node_type.clone().unwrap_or_else(|| "note".into())),
+            node_type: Some(def.source.node_type.clone().unwrap_or_else(|| if def.source.work { "task" } else { "note" }.into())),
             folder: Some(folder),
             fields: Some(fields.clone()),
             body: Some(String::new()),
@@ -746,8 +777,34 @@ impl Vault {
         r.node.ok_or_else(|| CoreError::NotFound(title.to_string()))
     }
 
+    pub fn create_weekly_review(&self, client: Option<&str>) -> CoreResult<NodeSummary> {
+        let _guard = self.write_lock()?;
+        let properties = json!([
+            {"key":"due_date","name":"Due","type":"date"},
+            {"key":"client","name":"Client","type":"select"},
+            {"key":"status","name":"Status","type":"select"},
+            {"key":"days_until_due","name":"Days until due","type":"number"},
+            {"key":"done","name":"Completed","type":"checkbox"}
+        ]);
+        let open = json!({"key":"done","op":"eq","value":false});
+        let views = json!([
+            {"name":"Due or overdue","kind":"list","sort":[{"key":"due_date"}],"filter":[open,{"key":"days_until_due","op":"lte","value":6}]},
+            {"name":"No due date","kind":"list","filter":[open,{"key":"due_date","op":"empty"}]},
+            {"name":"All open","kind":"table","filter":[open]}
+        ]);
+        let input = NoteInput {
+            title: Some("Weekly review".into()), node_type: Some("database".into()),
+            folder: Some("databases".into()), client: client.map(str::to_owned),
+            fields: Some(Map::from_iter([
+                ("properties".into(), properties), ("views".into(), views),
+                ("source".into(), json!({"work":true,"client":client})),
+            ])), ..Default::default()
+        };
+        self.write_note(&input)?.0.node.ok_or_else(|| CoreError::NotFound("weekly review".into()))
+    }
+
     pub fn list_databases(&self) -> CoreResult<Vec<NodeSummary>> {
-        Ok(self.index.markdown_with_frontmatter()?.into_iter().filter(|(s, _)| s.node_type == "database").map(|(s, _)| s).collect())
+        self.index.list_types(None, &["database"])
     }
 }
 
@@ -755,6 +812,7 @@ impl Vault {
 fn in_source(db: &NodeSummary, src: &Source, s: &NodeSummary) -> bool {
     s.id != db.id
         && s.node_type != "database"
+        && (!src.work || super::work::WORK_TYPES.contains(&s.node_type.as_str()) || matches!(s.node_type.as_str(), "milestone" | "checkbox"))
         && src.folder.as_deref().is_none_or(|f| s.path.starts_with(&format!("{}/", f.trim_matches('/'))))
         && src.node_type.as_deref().is_none_or(|t| s.node_type.eq_ignore_ascii_case(t))
         && src.client.as_deref().is_none_or(|c| s.client.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c)))

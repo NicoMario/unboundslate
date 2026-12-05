@@ -80,18 +80,17 @@ fn nfd_names_and_all_link_forms_resolve_like_obsidian() {
 }
 
 #[test]
-fn links_to_obsidian_file_formats_resolve_and_others_do_not() {
+fn links_to_media_boards_and_ordinary_files_resolve() {
     let (_d, v) = vault(&[
         ("media/clip.mp4", b"\0"),
         ("Board.canvas", b"{\"nodes\":[],\"edges\":[]}"),
         ("data.xlsx", b"PK"),
-        ("Home.md", b"![[clip.mp4]] [[Board.canvas]] [[data.xlsx]]\n"),
+        ("Home.md", b"![[clip.mp4]] [[Board.canvas]] [[data.xlsx]] [[missing.xlsx]]\n"),
     ]);
     let home = v.index.resolve("Home").unwrap().unwrap();
     let out = v.index.outgoing(&home.id).unwrap();
     let unresolved: Vec<&str> = out.iter().filter(|l| l.target_id.is_none()).map(|l| l.target.as_str()).collect();
-    // Obsidian does not know `.xlsx` unless "Detect all file extensions" is on.
-    assert_eq!(unresolved, vec!["data.xlsx"]);
+    assert_eq!(unresolved, vec!["missing.xlsx"]);
 }
 
 #[test]
@@ -386,4 +385,91 @@ fn acceptance_on_vault_copy() {
         "labels_with_folder_hint": nodes.iter().filter(|n| n.label != n.display_title).count(),
     });
     std::fs::write(&out_path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+}
+
+#[test]
+fn nested_property_links_reach_backlinks_without_touching_yaml() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = "---\r\nup: ['[[Brief#Scope|parent]]']\r\nmetadata:\r\n  ref: '[[Brief^unused]]' # retained\r\n---\r\nBody\r\n";
+    std::fs::write(dir.path().join("Source.md"), src).unwrap();
+    std::fs::write(dir.path().join("Brief.md"), "# Brief\n## Scope\n").unwrap();
+    let v = super::Vault::open_ephemeral(dir.path()).unwrap();
+    v.full_scan().unwrap();
+    let target = v.index.resolve("Brief").unwrap().unwrap();
+    let back = v.index.backlinks(&target.id).unwrap();
+    assert!(back.iter().any(|link| link.heading.as_deref() == Some("Scope")));
+    assert_eq!(std::fs::read_to_string(dir.path().join("Source.md")).unwrap(), src);
+}
+
+#[test]
+fn utf16_notes_preserve_bytes_across_edit_history_and_conflict() {
+    use crate::core::history::Author;
+    use crate::core::note_encoding::Encoding;
+    for encoding in [Encoding::LittleEndian, Encoding::BigEndian] {
+        let base = "# Workshop\r\n\r\nCafé 🗒\r\n- [ ] Review\r\n";
+        let bytes = encoding.encode(base);
+        let (dir, v) = vault(&[("Workshop.md", &bytes)]);
+        let path = dir.path().join("Workshop.md");
+        let ctx = v.node_context("Workshop").unwrap();
+        assert!(ctx.body.contains("Café 🗒"));
+        assert!(v.index.problems().unwrap().is_empty());
+        assert_eq!(v.editor_text("Workshop.md").unwrap().0.as_deref(), Some(base));
+        let stamp = path.metadata().unwrap().modified().unwrap();
+        v.save_note_text("Workshop.md", base, Some(base)).unwrap();
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), stamp);
+        let edited = base.replace("Review", "Discuss");
+        v.save_note_text("Workshop.md", &edited, Some(base)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), encoding.encode(&edited).as_ref());
+        v.history_close("Workshop.md").unwrap();
+        let versions = v.list_versions("Workshop.md", 20).unwrap();
+        assert!(versions.iter().any(|v| v.current));
+        let first = &versions.last().unwrap().id;
+        assert_eq!(v.get_version("Workshop.md", first).unwrap(), bytes.as_ref());
+        v.restore_version("Workshop.md", first, Some(&Author::you())).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes.as_ref());
+        let remote = base.replace("Review", "Publish");
+        std::fs::write(&path, encoding.encode(&remote)).unwrap();
+        let outcome = v.save_note_text("Workshop.md", &edited, Some(base)).unwrap();
+        assert_eq!(std::fs::read(dir.path().join(outcome.conflict_copy.unwrap())).unwrap(), encoding.encode(&edited).as_ref());
+        assert!(v.write_note(&NoteInput { append: Some("new".into()), ..note("Workshop") }).is_err());
+        assert!(v.write_file("Workshop.md", "plain").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), encoding.encode(&remote).as_ref());
+    }
+}
+
+#[test]
+fn malformed_utf16_stays_read_only_and_bom_only_notes_can_be_edited() {
+    let (dir, v) = vault(&[("Odd.md", &[0xff, 0xfe, 0x41]), ("Surrogate.md", &[0xfe, 0xff, 0xd8, 0]), ("Empty.md", &[0xfe, 0xff])]);
+    for name in ["Odd.md", "Surrogate.md"] {
+        let bytes = std::fs::read(dir.path().join(name)).unwrap();
+        assert!(v.save_note_text(name, "# Repair", None).is_err());
+        assert!(v.index.problems().unwrap().iter().any(|p| p.path == name && p.kind == "encoding"));
+        assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), bytes);
+    }
+    v.save_note_text("Empty.md", "A", Some("")).unwrap();
+    assert_eq!(std::fs::read(dir.path().join("Empty.md")).unwrap(), [0xfe, 0xff, 0, 0x41]);
+}
+
+#[test]
+fn ordinary_attachments_are_link_targets_without_indexing_their_contents() {
+    let (d, v) = vault(&[
+        ("Notes/Plan.md", b"[[../Files/run.py]] [Data](../Files/Data%20set.csv) [[Workbook.xlsx]] [[LICENSE]]"),
+        ("Files/run.py", b"# synthetic script\n"),
+        ("Files/Data set.csv", b"key,value\r\nA,7\r\n"),
+        ("Files/Workbook.xlsx", b"PK\x03\x04"),
+        ("Files/LICENSE", b"Example only"),
+    ]);
+    let links = v.node_context("Notes/Plan.md").unwrap().outgoing;
+    assert_eq!(links.len(), 4);
+    for link in links {
+        let doc = v.node_context(&link.target_id.unwrap()).unwrap();
+        assert_eq!(doc.node.node_type, "file");
+        assert!(doc.body.is_empty());
+    }
+    assert_eq!(super::assets::text_preview(&d.path().join("Files/Data set.csv")).as_deref(), Some("key,value\r\nA,7\r\n"));
+    assert!(super::assets::text_preview(&d.path().join("Files/Workbook.xlsx")).is_none());
+    std::fs::write(d.path().join("Files/Binary.txt"), [0, 1, 2]).unwrap();
+    assert!(super::assets::text_preview(&d.path().join("Files/Binary.txt")).is_none());
+    let r = super::compatibility::inspect(d.path()).unwrap();
+    assert_eq!((r.matched_links, r.file_links), (4, 4));
 }

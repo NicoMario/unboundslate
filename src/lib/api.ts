@@ -111,6 +111,9 @@ export interface SaveOutcome {
 }
 
 export interface NodeDocument {
+  // --- vault continuity --- desktop document origin and encoding status
+  vault_path?: string;
+  encoding_read_only?: boolean;
   context: NodeContext;
   raw: string | null;
 }
@@ -579,12 +582,13 @@ export interface DbView {
 }
 
 export interface DatabaseDef {
-  source: { folder?: string; type?: string; client?: string; tag?: string };
+  source: { folder?: string; type?: string; client?: string; tag?: string; work?: boolean };
   properties: DbProperty[];
   views: DbView[];
 }
 
 export interface DbRow {
+  checkbox?: CheckboxRef;
   id: string;
   path: string;
   title: string;
@@ -639,7 +643,7 @@ export const api = {
     invoke<NodeSummary[]>("search_nodes", { query, filter, mode }),
   getNode: (reference: string) => invoke<NodeDocument>("get_node", { reference }),
   // --- data safety --- `base`: the text the editor started from; a change on disk meanwhile is merged or kept as a conflict copy.
-  saveNodeRaw: (path: string, raw: string, base?: string) => invoke<SaveOutcome>("save_node_raw", { path, raw, base: base ?? null }),
+  saveNodeRaw: (path: string, raw: string, base?: string, vault?: string) => invoke<SaveOutcome>("save_node_raw", { path, raw, base: base ?? null, vault: vault ?? null }),
   createNote: (title: string, folder?: string, nodeType?: string) =>
     invoke<NodeSummary>("create_note", { title, folder, nodeType }),
   listClients: () => invoke<ClientInfo[]>("list_clients"),

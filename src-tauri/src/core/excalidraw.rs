@@ -6,8 +6,8 @@
 //! Mermaid and Markdown description as for UnboundSlate boards apply:
 //! rectangles/ellipses/diamonds become shapes with their bound text, free
 //! text becomes text items, frames become frames, and arrows bound to two
-//! elements become connections (with their label). Deleted elements, free
-//! drawings and unbound lines are skipped.
+//! elements become connections (with their label). Freehand strokes and unbound lines become editable paths.
+//! Deleted elements are skipped.
 
 use serde_json::Value;
 
@@ -58,6 +58,29 @@ pub fn parse_board(path: &str, text: &str) -> CoreResult<Canvas> {
             Ok(c)
         }
         _ => canvas::parse_canvas(text),
+    }
+}
+
+impl super::Vault {
+    /// Copy the supported geometry into a native board beside the drawing.
+    /// The expected canvas binds the copy to the preview the user actually saw.
+    pub fn copy_drawing(&self, path: &str, expected: &Canvas) -> CoreResult<super::board::BoardDoc> {
+        let _guard = self.write_lock()?;
+        if !matches!(board_format(path), Some(BoardFormat::Excalidraw | BoardFormat::ObsidianCanvas)) {
+            return Err(CoreError::Invalid("Select an Excalidraw or JSON Canvas file".into()));
+        }
+        let text = self.read_tracked(path)?;
+        let mut canvas = parse_board(path, &text)?;
+        if &canvas != expected {
+            return Err(CoreError::Conflict("The drawing changed. Reopen its preview.".into()));
+        }
+        let title = format!("{} editable", canvas.title.as_deref().unwrap_or("Drawing"));
+        let dest = self.unique_path(path.rsplit_once('/').map_or("", |(dir, _)| dir), &title, ".canvas.json")?;
+        self.note_absent(&dest);
+        canvas.title = Some(title);
+        canvas.id = Some(format!("canvas-{}", uuid::Uuid::new_v4()));
+        canvas.extra.remove("source_format");
+        self.save_board(&dest, &canvas)
     }
 }
 
@@ -181,6 +204,32 @@ pub fn scene_to_canvas(scene: &Value) -> CoreResult<Canvas> {
             "frame" | "magicframe" => {
                 let mut n = node(e, CanvasNodeKind::Group);
                 n.label = Some(s(e, "name").filter(|x| !x.trim().is_empty()).unwrap_or("Frame").to_string());
+                nodes.push(n);
+            }
+            "freedraw" | "line" | "arrow" if !(e.pointer("/startBinding/elementId").is_some() && e.pointer("/endBinding/elementId").is_some()) => {
+                let points: Vec<[f64; 2]> = e.get("points").and_then(Value::as_array).into_iter().flatten()
+                    .filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?])).collect();
+                if points.len() < 2 { continue; }
+                let ink = s(e, "type") == Some("freedraw");
+                let mut n = node(e, if ink { CanvasNodeKind::Ink } else { CanvasNodeKind::Line });
+                let (min_x, min_y) = points.iter().fold((f64::INFINITY, f64::INFINITY), |(x, y), p| (x.min(p[0]), y.min(p[1])));
+                let points: Vec<_> = points.iter().map(|p| [p[0] - min_x, p[1] - min_y]).collect();
+                n.x += min_x;
+                n.y += min_y;
+                n.width = points.iter().map(|p| p[0]).fold(1.0, f64::max);
+                n.height = points.iter().map(|p| p[1]).fold(1.0, f64::max);
+                n.color = s(e, "strokeColor").map(str::to_string);
+                n.extra.insert("style".into(), serde_json::json!({"strokeWidth":num(e, "strokeWidth").clamp(1.0, 64.0)}));
+                if ink {
+                    let path = points.iter().enumerate().map(|(i, [x, y])| format!("{}{x} {y}", if i == 0 { "M" } else { "L" })).collect::<Vec<_>>().join(" ");
+                    n.extra.insert("path".into(), Value::String(path));
+                } else {
+                    n.extra.insert("points".into(), serde_json::json!(points));
+                    for (field, key) in [("startArrowhead","fromEnd"), ("endArrowhead","toEnd")] {
+                        n.extra.insert(key.into(), serde_json::json!(if s(e, field).is_some() { "arrow" } else { "none" }));
+                    }
+                    n.text = bound.get(&id).cloned();
+                }
                 nodes.push(n);
             }
             "image" => {

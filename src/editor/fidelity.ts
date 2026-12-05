@@ -86,6 +86,21 @@ function offsetMap(src: string, norm: string): (i: number) => number {
   return (i) => map[i];
 }
 
+/** Textareas normalize newlines to LF. Preserve the surrounding source bytes
+ * on each input, including mixed line endings outside the edited span. */
+export function applySourceInput(previous: string, value: string): string {
+  if (!previous.includes("\r")) return value;
+  const normalized = previous.replace(/\r\n?/g, "\n");
+  if (value === normalized) return previous;
+  const originalOffset = offsetMap(previous, normalized);
+  const newline = previous.match(/\r\n|\r|\n/)?.[0] ?? "\n";
+  return diffSegments(normalized, value).map(segment =>
+    segment.eq
+      ? previous.slice(originalOffset(segment.a0), originalOffset(segment.a1))
+      : value.slice(segment.b0, segment.b1).replace(/\n/g, newline)
+  ).join("");
+}
+
 /**
  * Parses Markdown exactly like MarkdownManager.parse and records where each
  * top-level node came from. `map` is null when the tokens do not cover the

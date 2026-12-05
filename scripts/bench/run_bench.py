@@ -49,13 +49,17 @@ QUERIES = ["Kunde", "Workshop", "Datenschutz", "Automatisierung", "Rechnung", "K
            "Angebot", "Vertrag", "Übergabe", "Pilot Messung", "Nutzen", "Schnittstelle", "Rollen", "Entscheidung",
            "Wissen", "Projekt Roadmap", "Betrieb", "Datenqualität"]
 QUESTION = "Wie haben wir beim Kunden die Datenqualität im Workshop zur Automatisierung verbessert?"
-index_path = os.path.join(a.vault, ".unboundslate", "index.sqlite")
 manifest_path = os.path.join(a.vault, ".bench-manifest.json")
 manifest = json.load(open(manifest_path)) if os.path.exists(manifest_path) else {}
 env = dict(os.environ)
 env["UNBOUNDSLATE_LOG"] = "warn"
 env["UNBOUNDSLATE_CONFIG_DIR"] = a.config_dir or os.path.join(os.path.dirname(os.path.abspath(a.vault)), ".bench-config")
 os.makedirs(env["UNBOUNDSLATE_CONFIG_DIR"], exist_ok=True)
+
+
+def current_index_path():
+    info = subprocess.check_output([a.bin, "storage", "--vault", a.vault], env=env)
+    return json.loads(info)["index"]
 
 
 def req(path, data=None, timeout=120):
@@ -145,10 +149,13 @@ def stop(p):
 
 
 out = {"label": a.label, "vault_files": manifest.get("files")}
+index_path = current_index_path()
 if a.cold:
     for suffix in ["", "-wal", "-shm"]:
         if os.path.exists(index_path + suffix):
             os.remove(index_path + suffix)
+
+index_path = current_index_path()
 
 # 1. (cold) start
 p, ready_ms, t0, health = start()

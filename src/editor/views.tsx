@@ -35,7 +35,7 @@ export function WikiLinkView({ node, editor, selected }: ReactNodeViewProps) {
         type="button"
         contentEditable={false}
         title={resolved ? `Open ${a.target}` : `${a.target} does not exist yet`}
-        onClick={() => host.open(formatLink({ target: a.target, sub: a.sub }))}
+        onClick={() => host.open(formatLink({ target: host.indexedTarget(a.target) ?? a.target, sub: a.sub }))}
         className={`wikilink ${resolved ? "" : "unresolved"} ${selected ? "is-selected" : ""}`}
       >
         {label}
@@ -50,6 +50,7 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
   const host = hostOf(editor);
   const a = node.attrs as LinkParts;
   const inner = formatLink({ target: a.target, sub: a.sub });
+  const reference = formatLink({ target: host.indexedTarget(a.target) ?? a.target, sub: a.sub });
   const [t, setT] = useState<Transclusion | null>(host.embeds.get(inner) ?? null);
   const [error, setError] = useState<string | null>(null);
   // --- editor --- a file attached in this session is shown from its path before the index has it.
@@ -58,7 +59,7 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
   useEffect(() => {
     let live = true;
     api
-      .resolveEmbed(inner)
+      .resolveEmbed(reference)
       .then((r) => {
         host.embeds.set(inner, r);
         if (live) setT(r);
@@ -67,14 +68,14 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
     return () => {
       live = false;
     };
-  }, [inner, host]);
+  }, [inner, reference, host]);
 
   const target = t?.target_id ? host.byId(t.target_id) : null;
   /** Path of an embedded file: known from the attachment, the index, or written as a path. */
   const filePath = attached?.path ?? target?.path ?? (a.target.includes("/") ? a.target : null);
   const hover = (e: React.MouseEvent) => host.onHover?.({ reference: inner, rect: (e.currentTarget as HTMLElement).getBoundingClientRect(), immediate: e.metaKey || e.ctrlKey });
   const header = (
-    <button type="button" className="embed-head" onClick={() => host.open(inner)} onMouseEnter={hover} onMouseLeave={() => host.onHover?.(null)}>
+    <button type="button" className="embed-head" onClick={() => host.open(reference)} onMouseEnter={hover} onMouseLeave={() => host.onHover?.(null)}>
       ↪ {a.target}
       {a.sub ? `#${a.sub}` : ""}
     </button>
@@ -105,7 +106,7 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
         <VideoEmbed vaultPath={host.vaultPath} path={filePath} />
       </NodeViewWrapper>
     );
-  if ((attached?.kind === "file" || (t && !t.target_id && /\.[A-Za-z0-9]{1,8}$/.test(a.target) && !/\.(md|canvas)$/i.test(a.target) && a.target.includes("/"))) && filePath)
+  if ((attached?.kind === "file" || (target?.kind === "asset" && target.node_type === "file") || (t && !t.target_id && /\.[A-Za-z0-9]{1,8}$/.test(a.target) && !/\.(md|canvas)$/i.test(a.target) && a.target.includes("/"))) && filePath)
     return (
       <NodeViewWrapper as="span" className={`embed embed-file ${selected ? "is-selected" : ""}`} contentEditable={false} data-drag-handle>
         <FileCard path={filePath} onError={host.onError} />
@@ -113,7 +114,7 @@ export function EmbedView({ node, editor, selected, updateAttributes }: ReactNod
     );
 
   let body: React.ReactNode;
-  if (AUDIO.test(a.target)) body = <AudioEmbed target={attached?.path ?? a.target} vaultPath={host.vaultPath} />;
+  if (AUDIO.test(a.target)) body = <AudioEmbed target={filePath ?? a.target} vaultPath={host.vaultPath} />;
   else if (target?.node_type === "database")
     body = (
       <span className="embed-db" onKeyDown={(e) => e.stopPropagation()}>

@@ -8,7 +8,8 @@ import "katex/dist/katex.min.css";
 import { editorExtensions } from "./extensions";
 import { createHost } from "./host";
 import { joinFrontmatter, splitFrontmatter } from "./schema";
-import { api, type NodeSummary, type SaveOutcome } from "../lib/api";
+import { documentLinks } from "../lib/pageLinks";
+import { api, type NodeContext, type NodeSummary, type SaveOutcome } from "../lib/api";
 import { listFoldKey } from "./outline";
 import { HEADING_KEY_PREFIX, headingFoldKey } from "./headingFold";
 import { HoverPreview, useHoverPreview } from "./HoverPreview";
@@ -23,6 +24,7 @@ interface Props {
   /** Raw file text (frontmatter + body). */
   raw: string;
   nodes: NodeSummary[];
+  context?: NodeContext;
   vaultPath: string;
   onOpen: (reference: string) => void;
   /** Persist the full raw text. Rejects on validation errors. `base` is the
@@ -40,11 +42,12 @@ interface Props {
 
 const AUTOSAVE_MS = 800;
 
-export function HybridEditor({ raw, nodes, vaultPath, onOpen, onSave, onState, noteId, title, client, onError, outline = true }: Props) {
+export function HybridEditor({ raw, nodes, context, vaultPath, onOpen, onSave, onState, noteId, title, client, onError, outline = true }: Props) {
   const host = useMemo(createHost, []);
   const hover = useHoverPreview();
   host.onHover = hover.onHover;
   host.nodes = nodes;
+  host.indexedTarget = useMemo(() => documentLinks(context), [context]);
   host.vaultPath = vaultPath;
   host.open = onOpen;
   host.noteId = noteId ?? null;

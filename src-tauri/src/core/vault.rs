@@ -14,6 +14,8 @@ use super::canvas::{self, Topology};
 use super::error::{CoreError, CoreResult};
 use super::index::{content_hash, FileState, Index, LinkRef, NodeFilter, NodeSummary};
 use super::markdown;
+// --- vault continuity --- preserve on-disk encoding during desktop editing
+use super::note_encoding::{self, Encoding};
 use super::node::{DueDate, Frontmatter, Node, NodeType, Relation};
 
 pub const META_DIR: &str = ".unboundslate";
@@ -26,6 +28,8 @@ pub enum FileKind {
     AnnotationLayer,
     /// PDFs, images and audio files (indexed as `pdf` / `image` / `audio` nodes).
     Asset,
+    /// A regular attachment represented by its filename and path.
+    Attachment,
     Other,
 }
 
@@ -74,6 +78,9 @@ pub fn classify(path: &Path) -> FileKind {
         FileKind::Markdown
     } else if asset_type(path).is_some() {
         FileKind::Asset
+    } else if !name.is_empty() && !name.starts_with('.') {
+        // --- vault continuity --- even an extensionless attachment can be a link target.
+        FileKind::Attachment
     } else {
         FileKind::Other
     }
@@ -287,7 +294,8 @@ impl Vault {
         // --- onboarding --- index and lock outside a synced folder
         if state_dir != meta {
             std::fs::create_dir_all(&state_dir)?;
-            super::cloud::migrate_index(&meta, &state_dir);
+            // --- vault continuity --- an ordinary mirror can deliver stale index files late
+            if location.is_some() { super::cloud::migrate_index(&meta, &state_dir); }
             let note = meta.join("SYNC-NOTE.txt");
             if !note.exists() {
                 let _ = super::writelock::atomic_write(&note, super::cloud::SYNC_NOTE.as_bytes());
@@ -680,14 +688,18 @@ impl Vault {
                 None => idx.hash_for_path(&rel),
             }
         };
-        if kind == FileKind::Asset {
-            let meta = std::fs::metadata(abs)?;
+        if matches!(kind, FileKind::Asset | FileKind::Attachment) {
+            let meta = std::fs::symlink_metadata(abs)?;
+            if !meta.is_file() {
+                self.index.remove_path(&rel)?;
+                return Ok(None);
+            }
             let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
             let hash = format!("asset-{}-{mtime}", meta.len());
             if stored_hash(&self.index)?.as_deref() == Some(hash.as_str()) {
                 return Ok(None);
             }
-            let node_type = asset_type(abs).unwrap_or("asset");
+            let node_type = asset_type(abs).unwrap_or("file");
             let mut text = super::assets::extract_text(abs, node_type);
             if node_type == "image" && !rel.ends_with(".svg") && meta.len() < 40_000_000 {
                 if let Some(rec) = self.recognizer() {
@@ -716,13 +728,9 @@ impl Vault {
                 }
             }
         }
-        // --- fidelity --- non-UTF-8 Markdown is indexed (lossily) and reported, never rewritten
+        // --- fidelity --- undecodable Markdown is reported and indexed for inspection.
         let (text, lossy) = if kind == FileKind::Markdown {
-            let bytes = std::fs::read(abs)?;
-            match String::from_utf8(bytes) {
-                Ok(t) => (t, false),
-                Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
-            }
+            note_encoding::for_display(std::fs::read(abs)?)
         } else {
             (std::fs::read_to_string(abs)?, false)
         };
@@ -777,7 +785,7 @@ impl Vault {
                 self.index.upsert_annotation_layer(&layer)?;
                 (asset_rel, "annotation_layer".to_string())
             }
-            FileKind::Asset | FileKind::Other => return Ok(None),
+            FileKind::Asset | FileKind::Attachment | FileKind::Other => return Ok(None),
         };
         if let (Some((mtime, size)), true) = (stamp, kind != FileKind::AnnotationLayer) {
             self.index.set_file_state(&rel, mtime, size)?;
@@ -855,11 +863,28 @@ impl Vault {
     // outside the vault, and refusing to overwrite a file that changed on
     // disk since this lock holder read it (`CoreError::Conflict`).
     pub fn write_file(&self, rel: &str, contents: &str) -> CoreResult<PathBuf> {
+        self.write_encoded(rel, contents, Encoding::Utf8)
+    }
+
+    // --- vault continuity --- remember physical bytes for the external-write check.
+    pub(super) fn write_encoded(&self, rel: &str, contents: &str, encoding: Encoding) -> CoreResult<PathBuf> {
         let _guard = self.write_lock()?;
         let abs = self.writable_path(rel)?;
-        if let Some(expected) = self.write_lock.expected(rel) {
-            let now = std::fs::read_to_string(&abs).ok().map(|t| content_hash(&t));
-            if now != expected {
+        if encoding != Encoding::Utf8 && self.journal_active() {
+            return Err(CoreError::Invalid("Edit UTF-16 notes in the page editor.".into()));
+        }
+        let expected = self.write_lock.expected(rel);
+        if expected.is_some() || classify(&abs) == FileKind::Markdown {
+            let disk = match std::fs::read(&abs) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            if disk.as_ref().is_some_and(|b| Encoding::detect(b) != encoding ||
+                (classify(&abs) == FileKind::Markdown && encoding == Encoding::Utf8 && std::str::from_utf8(b).is_err())) {
+                return Err(CoreError::Conflict(format!("{rel}: the file encoding differs; reopen the page to edit it.")));
+            }
+            if expected.is_some_and(|hash| disk.as_deref().map(super::index::bytes_hash) != hash) {
                 return Err(CoreError::Conflict(format!(
                     "{rel} was changed by another program while it was being edited; nothing was written. Read it again and retry."
                 )));
@@ -871,8 +896,9 @@ impl Vault {
             // create_dir_all may have followed a link created meanwhile.
             self.ensure_contained(parent, rel)?;
         }
-        super::writelock::atomic_write(&abs, contents.as_bytes())?;
-        self.write_lock.note_read(rel, Some(content_hash(contents)));
+        let bytes = encoding.encode(contents);
+        super::writelock::atomic_write(&abs, &bytes)?;
+        self.write_lock.note_read(rel, Some(super::index::bytes_hash(&bytes)));
         self.journal_after(rel, Some(contents));
         Ok(abs)
     }
@@ -1027,6 +1053,23 @@ impl Vault {
         // --- data safety --- while the write lock is held, remember what was read
         self.write_lock.note_read(rel, text.as_deref().map(content_hash));
         Ok(text)
+    }
+
+    // --- vault continuity --- desktop edits preserve the existing encoding. Agent
+    // writers still validate UTF-8 with current_text for their text journal.
+    pub(super) fn editor_text(&self, rel: &str) -> CoreResult<(Option<String>, Encoding)> {
+        let bytes = match std::fs::read(self.abs_path(rel)?) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.note_absent(rel);
+                return Ok((None, Encoding::Utf8));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let encoding = Encoding::detect(&bytes);
+        self.write_lock.note_read(rel, Some(super::index::bytes_hash(&bytes)));
+        let text = encoding.decode(bytes).map_err(|_| CoreError::Invalid(format!("{rel} has an unsupported text encoding; editing is disabled.")))?;
+        Ok((Some(text), encoding))
     }
 
     /// The id a new, id-less note at `rel` takes over from a moved file:

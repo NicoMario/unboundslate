@@ -49,7 +49,7 @@ export function onboardingInfo(): Any {
     needs_onboarding: state.needsOnboarding,
     missing_vault: params.get("missing") ? `${HOME}/Documents/Old Vault` : null,
     location,
-    state_dir: location ? cacheDir(state.vaultPath) : `${state.vaultPath}/.unboundslate`,
+    state_dir: cacheDir(state.vaultPath),
     recent_vaults: state.recent,
     stdio_command: `/Applications/UnboundSlate.app/Contents/MacOS/unboundslate mcp --vault "${state.vaultPath}"`,
   };
@@ -126,6 +126,8 @@ export function onboardingMock(cmd: string, a: Any): unknown {
     }
     case "detect_location":
       return locationOf(String(a.path));
+    case "inspect_compatibility":
+      return { notes: 12, matched_links: 7, file_links: 8, truncated: false, findings: { unmatched: { count: 1, examples: ["Notes/Brief.md"] }, mermaid: { count: 1, examples: ["Projects/Launch.md"] } } };
     case "inspect_folder": {
       const path = String(a.path);
       return {
@@ -172,7 +174,7 @@ export function onboardingMock(cmd: string, a: Any): unknown {
       return {
         location: info.location,
         state_dir: info.state_dir,
-        state_in_vault: !info.location,
+        state_in_vault: false,
         conflicts: some
           ? [
               { path: "clients/acme-corp/rfp-review (1).md", original: "clients/acme-corp/rfp-review.md", reason: "numbered copy (“Note (1)”, “Note 2”), how iCloud and Google Drive keep a second version" },

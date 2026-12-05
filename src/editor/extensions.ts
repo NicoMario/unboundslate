@@ -21,6 +21,7 @@ import { TableKeys, TableToolbar, insertTable } from "./tables";
 import { KeepTabInEditor, leaveCallout } from "./keys";
 import "./editor.css";
 import { Attachments } from "./attachments";
+import { renderCodeBlock } from "./DiagramCodeBlock";
 import { HeadingFold } from "./headingFold";
 import { moreSlashItems, rankSlash } from "./slashExtra";
 import { AudioNotes, insertStamp, recorder, startRecording, stopRecording } from "./audio";
@@ -66,16 +67,16 @@ const wikiLinkView: NodeViewRenderer = ({ node: initial, editor }) => {
     button.className = `wikilink ${resolved ? "" : "unresolved"}`;
   };
   draw();
-  // Hover preview (HoverPreview.tsx): after a pause, at once with ⌘.
+  const reference = () => {
+    const { target, sub } = node.attrs as LinkParts;
+    return formatLink({ target: hostOf(editor).indexedTarget(target) ?? target, sub });
+  };
+  // Hover and click must use the same path selected by the source note's index.
   button.addEventListener("mouseenter", (e) => {
-    const a = node.attrs as LinkParts;
-    hostOf(editor).onHover?.({ reference: formatLink({ target: a.target, sub: a.sub }), rect: button.getBoundingClientRect(), immediate: e.metaKey || e.ctrlKey });
+    hostOf(editor).onHover?.({ reference: reference(), rect: button.getBoundingClientRect(), immediate: e.metaKey || e.ctrlKey });
   });
   button.addEventListener("mouseleave", () => hostOf(editor).onHover?.(null));
-  button.addEventListener("click", () => {
-    const a = node.attrs as LinkParts;
-    hostOf(editor).open(formatLink({ target: a.target, sub: a.sub }));
-  });
+  button.addEventListener("click", () => hostOf(editor).open(reference()));
   return {
     dom,
     update: (next) => {
@@ -393,6 +394,9 @@ export function editorExtensions(host: EditorHost): AnyExtension[] {
   const views: Record<string, AnyExtension> = {};
   for (const ext of baseExtensions()) {
     switch (ext.name) {
+      case "codeBlock":
+        views[ext.name] = ext.extend({ addNodeView: () => renderCodeBlock });
+        break;
       case "wikiLink":
         views[ext.name] = ext.extend({
           addNodeView: () => wikiLinkView,

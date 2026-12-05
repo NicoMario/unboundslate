@@ -20,12 +20,17 @@ export function BoardPreview({ reference, onOpen }: { reference: string; onOpen:
   }, [reference]);
   if (error) return <span className="text-amber">{error}</span>;
   if (!board) return <span className="text-dim">Loading board…</span>;
+  return <BoardThumbnail board={board} onOpen={onOpen} />;
+}
+
+export function BoardThumbnail({ board, onOpen }: { board: BoardDoc; onOpen?: () => void }) {
+  const Container = onOpen ? "button" : "div";
   const nodes = board.canvas.nodes;
   const b = bounds(nodes) ?? { x: 0, y: 0, width: 400, height: 200 };
   const pad = 24;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   return (
-    <button type="button" onClick={onOpen} title="Open the board" className="group block w-full border border-rule bg-void text-left hover:border-steel">
+    <Container onClick={onOpen} title={onOpen ? "Open the board" : undefined} className="group block w-full border border-rule bg-void text-left hover:border-steel">
       <svg viewBox={`${b.x - pad} ${b.y - pad} ${b.width + 2 * pad} ${b.height + 2 * pad}`} className="block h-[320px] w-full" preserveAspectRatio="xMidYMid meet" aria-label={`Board ${board.canvas.title ?? ""}`}>
         {nodes
           .filter((n) => n.type === "group")
@@ -80,8 +85,8 @@ export function BoardPreview({ reference, onOpen }: { reference: string; onOpen:
         <span>
           {board.topology.nodes.length} items · {board.topology.edges.length} connections
         </span>
-        <span className="group-hover:text-bone">Open board →</span>
+        {onOpen && <span className="group-hover:text-bone">Open board →</span>}
       </span>
-    </button>
+    </Container>
   );
 }

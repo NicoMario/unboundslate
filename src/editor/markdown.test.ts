@@ -32,6 +32,15 @@ describe("demo vault", () => {
   }
 });
 
+test("relative links render in the keyboard tab order without rewriting Markdown", () => {
+  const raw = "[Workbook](../Files/Team%20plan.xlsx)";
+  const editor = new Editor({ extensions: documentExtensions(), content: raw, contentType: "markdown" });
+  try {
+    expect(editor.view.dom.querySelector("a")?.getAttribute("tabindex")).toBe("0");
+    expect(editor.getMarkdown()).toBe(raw);
+  } finally { editor.destroy(); }
+});
+
 const SAMPLES: Record<string, string> = {
   wikilinks: "See [[Acme Corp]], [[Note#Heading|alias]] and [[Note#^block-id]].",
   embeds: "![[Architecture Workshop#^ingest-flow]]\n\nInline: see ![[assets/acme-rfp.pdf]] here.",

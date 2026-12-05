@@ -12,6 +12,7 @@ export interface EditorHost {
   open: (reference: string) => void;
   /** Resolved embeds by `target#sub`. Cleared when the document reloads. */
   embeds: Map<string, Transclusion>;
+  indexedTarget: (target: string) => string | undefined;
   resolve: (target: string) => NodeSummary | null;
   byId: (id: string) => NodeSummary | null;
   /** The page being edited (fold state, `/template` titles). */
@@ -51,8 +52,11 @@ export function createHost(): EditorHost {
     vaultPath: "",
     open: () => {},
     embeds: new Map(),
+    indexedTarget: () => undefined,
     // Same order as the Rust resolver: id → path → file name → stem → title.
     resolve: (target) => {
+      const indexed = host.indexedTarget(target);
+      if (indexed) return host.byId(indexed);
       const t = norm(target);
       if (!t) return null;
       return (

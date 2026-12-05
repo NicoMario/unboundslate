@@ -14,7 +14,7 @@ use super::{activate_vault, get_app_info, AppInfo, CmdResult, SlateState};
 use crate::core::cloud::{self, CloudHealth, LocationSuggestion, SyncLocation};
 use crate::core::{starter, CoreError};
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
+pub(super) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CoreError::Invalid(e.to_string()))?
 }
 
@@ -96,6 +96,13 @@ pub async fn inspect_folder(path: String) -> CmdResult<FolderInfo> {
     })
     .await
 }
+
+#[tauri::command]
+pub async fn inspect_compatibility(path: String) -> CmdResult<crate::core::compatibility::Report> {
+    blocking(move || crate::core::compatibility::inspect(Path::new(&path))).await
+}
+
+
 
 /// Where a folder syncs (for a location the user picked with the dialog).
 #[tauri::command]

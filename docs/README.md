@@ -28,6 +28,7 @@ Every area doc is a changelog with the sections *Before*, *Now*, *Watch out for*
 - [ai-readiness.md](ai-readiness.md) — agent writes with dry run, audit and undo, data safety, semantic search, OCR, agent tooling.
 - [extensions.md](extensions.md) — the extension architecture and the first sandboxed slice.
 - [import.md](import.md) — importers: Trello, Jira, Miro, Mural, ICS, Notion (plus Obsidian and OneNote).
+- [vault-continuity.md](vault-continuity.md) — existing Obsidian folders, Drive storage, portable weekly reviews and replacement checks. The [contributor handoff](vault-continuity.md#continuing-development) gives entry points and repeatable tests.
 - [onboarding.md](onboarding.md) — first launch, vault management, cloud-synced folders.
 - [sync.md](sync.md) — end-to-end encrypted multi-device sync and the vault as a Git repository.
 

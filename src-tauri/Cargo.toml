@@ -62,7 +62,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native"] }
 dunce = "1"
 sqlite-vec = "0.1.9"
 base64 = "0.22"
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 fastembed = { version = "5.17", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"], optional = true }
 # --- canvas (Mural) ---
 # Board export: SVG pages to a vector PDF (MIT / Apache-2.0).

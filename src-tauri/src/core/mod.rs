@@ -9,6 +9,7 @@ pub mod assets;
 pub mod board;
 pub mod canvas;
 pub mod canvas_md;
+pub mod canvas_mermaid;
 // --- canvas (Mural) ---
 pub mod canvas_mural;
 // --- C1-facilitation ---

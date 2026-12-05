@@ -1,6 +1,6 @@
 [package]
 name = "unboundslate"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI-First Knowledge, Infinite Canvas & Project OS"
 authors = ["UnboundSlate contributors"]
 license = "AGPL-3.0-or-later"

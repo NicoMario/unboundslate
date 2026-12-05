@@ -1,5 +1,12 @@
 **Preview build.** UnboundSlate is young software. Try it with the sample data or a **copy** of a vault, not with the only copy of notes you care about. What is built and what is missing, row by row: [docs/parity.md](https://github.com/NicoMario/unboundslate/blob/main/docs/parity.md).
 
+## New in 0.2.0
+
+- **Existing vaults in place.** Open an Obsidian vault or any Markdown folder where it is. A compatibility check runs first; notes stay byte for byte; file links, Mermaid diagrams, properties and drawings work. Kanban columns, saved views and weekly reviews are stored in the vault and travel with it to other devices.
+- **Welcome guide in English and German.** On first launch: a local profile (no online account), where your files live, coming from Obsidian, the sync options and the workspaces. After an update: what is new. Reopen it from Guide in the top bar.
+- **Mermaid on the canvas.** Paste a Mermaid flowchart to get editable shapes; export a board as `.mmd`.
+- **Under the hood.** Tauri 2.13, Vite 8, current encryption libraries (existing encrypted sync stores keep working), a repeatable workshop and MCP smoke test.
+
 ## Downloads
 
 | System | File |

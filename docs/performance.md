@@ -245,14 +245,14 @@ An earlier integrated run recorded 114–119 ms p95 for the two widest pans at 1
 
 ## Existing vault continuity
 
-The release benchmark exercised YAML property links, UTF-16 detection and the device-local index on synthetic vaults. Cold scan completion at 25k took 34.20 s, with API latency of 19.9 ms p95 during the scan.
+The release benchmark exercised attachment lookup, YAML property links, UTF-16 detection and the device-local index on synthetic vaults. Cold scan completion at 25k took 29.70 s, with API latency of 19.9 ms p95 during the scan.
 
 | Measurement | 25k files | 50k files |
 | --- | ---: | ---: |
-| Warm startup | 0.330 s | 0.597 s |
-| Note switch, p95 | 2.0 ms | 3.9 ms |
-| Full-text search, p95 | 15.0 ms | 29.6 ms |
-| External edit visible in search | 397 ms | 395 ms |
+| Warm startup | 0.338 s | 0.381 s |
+| Note switch, p95 | 1.7 ms | 1.9 ms |
+| Full-text search, p95 | 15.2 ms | 29.9 ms |
+| External edit visible in search | 560 ms | 388 ms |
 
 The uncapped database check read 5,000 rows at each size. The MCP benchmark returned a budget-limited response. A separate WebKit check reopened a synthetic 5,000-line page three times in the packaged interface. Maximum frame intervals during those runs were 125, 116 and 109 ms.
 

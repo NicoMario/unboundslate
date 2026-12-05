@@ -885,7 +885,15 @@ export function baseExtensions(): AnyExtension[] {
       trailingNode: false,
       link: false,
     }),
-    MarkdownLink.configure({ protocols: ["obsidian", "unboundslate"], openOnClick: false, autolink: true, linkOnPaste: true }),
+    MarkdownLink.configure({
+      // Keep links keyboard-reachable at render time. Adding tabindex later
+      // makes ProseMirror replace the mark and retriggers the focus observer.
+      HTMLAttributes: { tabindex: "0" },
+      protocols: ["obsidian", "unboundslate"],
+      openOnClick: false,
+      autolink: true,
+      linkOnPaste: true,
+    }),
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
     TaskList,
     TaskItem.configure({ nested: true }),

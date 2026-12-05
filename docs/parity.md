@@ -60,7 +60,7 @@ flowchart LR
 | E1.2 | Outline pane and outgoing links | ✅ | C3a: Outline panel in the page's right column; section in view marked, click to jump; below 1280 px opened from the page header |
 | E1.2 | Daily notes (folder, format, template) | ✅ | C3a: ⌘⇧D or "today's note", previous / next day, Settings → Vault; reads Obsidian's `daily-notes.json` |
 | E1.2 | Tabs and split view | ◐ | C3a: tabs (⌘T, ⌘W, ⌘⇧[ ]) and one split to the right (⌘\), remembered per vault; no pop-out windows, no saved workspaces, no split for PDFs |
-| E1.2 | Full-text search < 50 ms at 50 000 files | ✅ | 29.6 ms p95 on the synthetic 50k vault. [Measurements](performance.md#existing-vault-continuity) |
+| E1.2 | Full-text search < 50 ms at 50 000 files | ✅ | 29.9 ms p95 on the synthetic 50k vault. [Measurements](performance.md#existing-vault-continuity) |
 | E1.2 | Semantic search with a local vector index (`sqlite-vec`) | ✅ | EmbeddingGemma 300M on device, passages in sqlite-vec; 6/8 meaning-only queries in the top 3 on the demo vault |
 | E1.3 | Highlighter, pen, note on PDFs, separate layer | ✅ | |
 | E1.3 | Annotation of images and screenshots | ◐ | Text in images is recognized and indexed; the viewer still annotates PDFs only |

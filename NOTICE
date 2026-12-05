@@ -103,6 +103,7 @@ Build and test tools (not shipped in the app)
   MPL-2.0); caniuse-lite data (CC-BY-4.0)
 
 Mermaid (MIT), bundled for offline diagram rendering: https://github.com/mermaid-js/mermaid
+robust-predicates 3.0.3 (Unlicense, public-domain original), used by Mermaid: https://github.com/mourner/robust-predicates
 Tauri deep-link and single-instance plugins (MIT or Apache-2.0): https://github.com/tauri-apps/plugins-workspace
 
 All of these licences are compatible with the AGPL-3.0-or-later.

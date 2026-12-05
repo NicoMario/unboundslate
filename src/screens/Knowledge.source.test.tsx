@@ -25,10 +25,11 @@ const doc: NodeDocument = {
 const container = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
-async function mount(document: NodeDocument) {
+async function mount(document: NodeDocument, sourceLine = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.document.body.append(container);
-  useSlate.setState({ doc: document, nodes: [node], checkboxSource: { note_id: node.id, note_path: node.path, note_title: node.title, line: 3, text: "Café 🗒" } });
+  const current = document.context.node;
+  useSlate.setState({ doc: document, nodes: [current], checkboxSource: sourceLine ? { note_id: current.id, note_path: current.path, note_title: current.title, line: 3, text: "Café 🗒" } : null });
   root = createRoot(container);
   await act(async () => root.render(<Knowledge />));
 }
@@ -84,4 +85,22 @@ test("damaged text opens as a read-only preview from a source-line link", async 
   await mount({ ...doc, encoding_read_only: true, raw: "�" });
   expect(container.textContent).toContain("Read-only preview");
   expect(container.querySelector('textarea, [contenteditable="true"]')).toBeNull();
+});
+
+
+test("relative wiki and Markdown links open the attachment selected for their source note", async () => {
+  mockIPC((cmd) => cmd === "database_row" || cmd === "daily_of" ? null : []);
+  const open = vi.fn(async () => {});
+  useSlate.setState({ openDoc: open });
+  const source = { ...node, path: "Notes/Workshop.md" };
+  const raw = "[[../Files/Team plan.csv|Wiki]] and [Markdown](../Files/Team%20plan.csv)";
+  const link = { source_id: source.id, source_path: source.path, source_title: source.title,
+    target: "Files/Team plan.csv", target_id: "attachment-in-files", target_title: "Team plan.csv",
+    kind: "link", line: 1, heading: null, block_id: null };
+  await mount({ ...doc, raw, context: { ...doc.context, node: source, body: raw, outgoing: [link] } }, false);
+  for (const selector of ["button.wikilink", "a[href]"]) {
+    const element = container.querySelector<HTMLElement>(`.tiptap ${selector}`)!;
+    await act(async () => element.click());
+  }
+  expect(open.mock.calls).toEqual([[link.target_id], [link.target_id]]);
 });

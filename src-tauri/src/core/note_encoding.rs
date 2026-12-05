@@ -23,13 +23,13 @@ impl Encoding {
         if self == Self::Utf8 {
             return String::from_utf8(bytes).map_err(|e| e.into_bytes());
         }
-        let words = bytes[2..].chunks_exact(2);
-        if !words.remainder().is_empty() {
+        let (words, tail) = bytes[2..].as_chunks::<2>();
+        if !tail.is_empty() {
             return Err(bytes);
         }
-        let chars = words.map(|w| match self {
-            Self::LittleEndian => u16::from_le_bytes([w[0], w[1]]),
-            _ => u16::from_be_bytes([w[0], w[1]]),
+        let chars = words.iter().map(|&word| match self {
+            Self::LittleEndian => u16::from_le_bytes(word),
+            _ => u16::from_be_bytes(word),
         });
         char::decode_utf16(chars).collect::<Result<String, _>>().map_err(|_| bytes)
     }

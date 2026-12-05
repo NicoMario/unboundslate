@@ -3,6 +3,7 @@ import { useSlate } from "../lib/store";
 import { clockLabel } from "../lib/format";
 import type { Screen } from "../lib/planner";
 import { useNow } from "../lib/useNow";
+import { useGuide } from "../guide/state"; // --- guide ---
 import { kbd, titleBarInset } from "../lib/platform"; // --- windows --- Cmd/Ctrl labels, title bar inset
 
 const NAV: { id: Screen; label: string }[] = [
@@ -30,6 +31,8 @@ export function Mark({ size = 20 }: { size?: number }) {
  */
 export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
   const { screen, go, openSettings, conventionsHint, info } = useSlate();
+  const openGuide = useGuide((g) => g.open); // --- guide ---
+  const guideLang = useGuide((g) => g.lang);
   const now = useNow(15_000);
   return (
     <header data-tauri-drag-region className={`flex h-14 shrink-0 items-stretch border-b border-line pr-12 ${titleBarInset}`}>
@@ -66,6 +69,10 @@ export function TopBar({ trailing }: { trailing?: React.ReactNode }) {
           </button>
         )}
         <ScopePicker />
+        {/* --- guide --- the welcome guide, in the language it was last read in */}
+        <button onClick={() => openGuide("tour")} className="text-steel hover:text-bone">
+          {guideLang === "de" ? "Anleitung" : "Guide"}
+        </button>
         <span className="font-mono text-[13px] text-steel">{clockLabel(now)}</span>
         {/* --- conventions/ux --- Settings (conventions, agents, sync, import, calendar) as the last text item */}
         <button

@@ -34,7 +34,7 @@ rusqlite = { version = "0.41", features = ["bundled", "hooks", "functions"] }
 # --- performance --- reentrant writer lock for the index (already in the dependency tree)
 parking_lot = "0.13"
 notify = "8"
-notify-debouncer-full = "0.5"
+notify-debouncer-full = "0.8"
 regex = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }

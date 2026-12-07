@@ -40,7 +40,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 walkdir = "2"
 include_dir = "0.7"
-htmd = "0.5"
+htmd = "0.7"
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"

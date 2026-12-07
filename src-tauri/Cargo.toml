@@ -67,7 +67,7 @@ fastembed = { version = "5.17", default-features = false, features = ["ort-downl
 # --- canvas (Mural) ---
 # Board export: SVG pages to a vector PDF (MIT / Apache-2.0).
 svg2pdf = "0.13"
-pdf-writer = "0.12"
+pdf-writer = "0.15"
 # --- sync ---
 # End-to-end encrypted multi-device sync (core/sync): XChaCha20-Poly1305,
 # Argon2id key derivation, HMAC for S3 SigV4 request signing.

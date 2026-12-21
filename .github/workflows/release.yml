@@ -143,7 +143,7 @@ jobs:
       # The linker ad-hoc signs arm64 binaries by itself, x86_64 ones only with
       # -adhoc_codesign; codesign refuses a bundle whose extra binaries
       # (unboundslate-cli, unboundslate-mcp) carry no signature at all.
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-Wl,-adhoc_codesign
